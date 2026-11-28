@@ -61,6 +61,10 @@ Places where the value is only part of a longer text (`'Order ' || code`) are le
 target there holds more than the column, and the row says how much room is left. The other way round, a variable's
 page lists the columns whose value it receives.
 
+Other columns may be written with the value too, and they must grow with it: the column's **Columns written from its
+value** lists them, each with its type, how the value gets there and whether Atlas is sure of it. Open a column to see
+the columns written from it in turn.
+
 The list is as complete as Atlas can make it, not a proof: what Atlas could not follow is recorded as
 [coverage notes](concepts.md#coverage-notes).
 

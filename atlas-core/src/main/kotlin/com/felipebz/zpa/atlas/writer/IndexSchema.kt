@@ -457,5 +457,10 @@ internal fun indexDdl(): List<String> = listOf(
     "CREATE INDEX dictionary_key_referenced ON dictionary_key(referenced_id)",
     "CREATE INDEX dictionary_key_column_column ON dictionary_key_column(column_id)",
     "CREATE INDEX column_place_column ON column_place(column_id)",
-    "CREATE INDEX column_place_target ON column_place(target_entity_id)"
+    "CREATE INDEX column_place_target ON column_place(target_entity_id)",
+    // What a written or passed value names: the columns written from a column's value follow them.
+    "CREATE INDEX written_value_entity ON written_value(entity_id) WHERE entity_id IS NOT NULL",
+    "CREATE INDEX written_value_column ON written_value(column_id) WHERE column_id IS NOT NULL",
+    "CREATE INDEX call_argument_entity ON call_argument(entity_id) WHERE entity_id IS NOT NULL",
+    "CREATE INDEX call_argument_column ON call_argument(column_id) WHERE column_id IS NOT NULL"
 )

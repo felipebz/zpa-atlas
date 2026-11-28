@@ -27,6 +27,9 @@ internal object McpLimits {
     const val REFERENCING_MAX = 500
     const val PLACES_DEFAULT = 100
     const val PLACES_MAX = 500
+    const val WRITTEN_DEFAULT = 100
+    const val WRITTEN_MAX = 500
+    const val WRITTEN_HOPS_MAX = 3
     const val SOURCE_CONTEXT_DEFAULT = 3
     const val SOURCE_CONTEXT_MAX = 50
     const val TEXT_DEFAULT = 50

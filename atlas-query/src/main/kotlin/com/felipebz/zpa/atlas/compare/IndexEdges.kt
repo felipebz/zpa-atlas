@@ -104,8 +104,8 @@ internal fun readIndexSide(connection: Connection, runSchema: String?, defaultOw
 private class IndexOccurrence(
     val id: Long, val entityId: Long?, val status: String, reason: String?, val written: String, val location: Location, val roles: Set<String>
 ) {
-    /** A call the project does not know still names an (external) entity: `db:~.DBMS_OUTPUT.PUT_LINE`, `db:SYS.X`. */
-    val namesEntity = status in EDGE_STATUSES || (status == "UNRESOLVED" && reason == "NOT_IN_PROJECT")
+    /** A call the project does not know, Oracle's own among them, still names an (external) entity: `db:~.DBMS_OUTPUT.PUT_LINE`, `db:SYS.X`. */
+    val namesEntity = status in EDGE_STATUSES || (status == "UNRESOLVED" && (reason == "NOT_IN_PROJECT" || reason == "ORACLE_BUILT_IN"))
 }
 
 /** The edges of the units, the evidence behind them, and their dynamic and partial-source counts, as occurrences and relations add them. */

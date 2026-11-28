@@ -130,7 +130,7 @@ class McpProjectsTest {
         projects(hr, billing) { client ->
             val tools = client.listTools().tools
             assertThat(tools.map { it.name }).containsExactly(
-                "search_entities", "get_entity", "find_referencing_keys", "find_column_places", "find_occurrences", "find_usages", "group_usages",
+                "search_entities", "get_entity", "find_referencing_keys", "find_column_places", "find_written_columns", "find_occurrences", "find_usages", "group_usages",
                 "group_occurrences", "get_source",
                 "search_text", "get_values", "find_value_sites", "find_impact", "list_projects"
             )

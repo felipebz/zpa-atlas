@@ -433,6 +433,49 @@ export interface ValueGroup {
   columnReason: string | null;
 }
 
+/** A column's declared type and its size: [length] in [unit], [scale] for a number. */
+export interface ColumnSize {
+  datatype: string | null;
+  length: number | null;
+  unit: string | null;
+  scale: number | null;
+}
+
+/** A column written with the value of [from] ([WrittenColumnsPage]): how the value gets there, how sure the index is, and whether `S` fits. */
+export interface WrittenColumn {
+  column: EntitySummary;
+  type: ColumnSize;
+  from: EntitySummary;
+  hop: number;
+  via: string;
+  through: EntitySummary | null;
+  written: string | null;
+  parameter: EntitySummary | null;
+  path: string;
+  line: number | null;
+  writes: number;
+  viaView: boolean;
+  sure: boolean;
+  doubts: string[];
+  functions: string[];
+  concatenated: boolean;
+  verdict: string | null;
+  verdictReason: string | null;
+  room: number | null;
+  again: boolean;
+}
+
+/** The columns written with a column's value, the sure ones first, and what could not be followed. */
+export interface WrittenColumnsPage {
+  column: ColumnSize;
+  size: number | null;
+  sizeGiven: boolean;
+  hops: number;
+  rows: WrittenColumn[];
+  cut: boolean;
+  notFollowed: { value: string; count: number }[];
+}
+
 /** How a place's target is declared, in the order the backend sorts places in. */
 export type PlaceClass = "FIXED_SIZE" | "UNKNOWN" | "CALLER_DECIDES" | "ANCHORED_ELSEWHERE" | "NO_SIZE" | "ANCHORED_TO_COLUMN";
 

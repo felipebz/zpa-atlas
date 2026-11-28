@@ -38,6 +38,7 @@ internal class AtlasMcpTools(
         Tool("get_entity", McpToolTexts.ENTITY, schemas.getEntity(), ::getEntity),
         Tool("find_referencing_keys", McpToolTexts.REFERENCING, schemas.findReferencingKeys(), ::findReferencingKeys),
         Tool("find_column_places", McpToolTexts.PLACES, schemas.findColumnPlaces(), ::findColumnPlaces),
+        Tool("find_written_columns", McpToolTexts.WRITTEN, schemas.findWrittenColumns(), ::findWrittenColumns),
         Tool("find_occurrences", McpToolTexts.FIND, schemas.findOccurrences(), ::findOccurrences),
         Tool("find_usages", McpToolTexts.USAGES, schemas.findUsages(), ::findUsages),
         Tool("group_usages", McpToolTexts.GROUP_USAGES, schemas.groupUsages(), ::groupUsages),
@@ -152,6 +153,18 @@ internal class AtlasMcpTools(
         )
         // The offset counts rows, so a cut page goes on right after its last row kept.
         return fitResultList(told, ROWS, nextOffset(offset))
+    }
+
+    private fun findWrittenColumns(args: Arguments): JsonElement {
+        val key = args.requiredString("key")
+        val answer = index.writtenColumns(
+            key,
+            args.int("size", 1..Int.MAX_VALUE),
+            args.int("hops", 1..McpLimits.WRITTEN_HOPS_MAX) ?: 1,
+            args.int("limit", 1..McpLimits.WRITTEN_MAX) ?: McpLimits.WRITTEN_DEFAULT
+        )
+        if (answer.result == null) throw unknownEntity(key)
+        return fitResultList(toolAnswer(answer), ROWS)
     }
 
     private fun findOccurrences(args: Arguments): JsonElement {

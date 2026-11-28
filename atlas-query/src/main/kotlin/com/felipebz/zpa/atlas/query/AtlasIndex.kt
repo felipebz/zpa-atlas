@@ -100,6 +100,18 @@ class AtlasIndex(
         }
     }
 
+    /**
+     * The columns written with the value of the column [key] ([WrittenColumnsReader]), [hops] links away at most (1 to
+     * 3) and [limit] rows (1 to 1000), each against the size [size] (the column's when null). Null when there is no such
+     * entity.
+     */
+    fun writtenColumns(key: String, size: Int? = null, hops: Int = 1, limit: Int = 100): Answer<WrittenColumnsPage?> {
+        if (size != null && size < 1) throw InvalidQueryException("size must be at least 1")
+        if (hops !in 1..3) throw InvalidQueryException("hops must be between 1 and 3")
+        if (limit !in 1..1000) throw InvalidQueryException("limit must be between 1 and 1000")
+        return read { connection, _ -> WrittenColumnsReader(connection).read(key, size, hops, limit) }
+    }
+
     /** As [columnPlaceGroups], as rows: by verdict, then by file and line, [limit] from [offset]. */
     fun columnPlaces(key: String, filter: PlaceFilter = PlaceFilter(), offset: Int = 0, limit: Int = 100): Answer<ColumnPlacePage?> {
         checkPage(filter, offset, limit)
@@ -391,7 +403,7 @@ class AtlasIndex(
         val DEFAULT_QUERY_TIMEOUT: Duration = Duration.ofSeconds(10)
 
         /** The index schema version this module reads; it must equal the writer's `SCHEMA_VERSION`. */
-        const val SCHEMA_VERSION = 36
+        const val SCHEMA_VERSION = 37
 
         /** How a place's value arrives ([ColumnPlace.source]), the values [PlaceFilter.source] takes. */
         val PLACE_SOURCES = listOf("SELECT_INTO", "FETCH", "RETURNING", "ASSIGNMENT", "IN_ARGUMENT", "OUT_ARGUMENT", "RETURNED", "BLOCK_QUERY")

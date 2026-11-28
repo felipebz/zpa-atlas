@@ -120,6 +120,13 @@ internal class McpSchemas(private val codes: Codes) {
         )
     }
 
+    fun findWrittenColumns() = schema(listOf("key")) {
+        string("key", "A COLUMN key, as search_entities or another answer gives it.")
+        integer("size", 1..Int.MAX_VALUE, null, "The size of the column's value to compare each written column with, in the column's unit; the column's by default.")
+        integer("hops", 1..McpLimits.WRITTEN_HOPS_MAX, 1, "How many links to follow: 1, the columns written from this one; 2 and 3 follow each of them on.")
+        integer("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT, "The most rows; following stops there, with cut.")
+    }
+
     fun getValues() = schema(listOf("key")) {
         string("key", "A PARAMETER or COLUMN key, as search_entities or another answer gives it.")
         integer("limit", 1..McpLimits.VALUES_MAX, McpLimits.VALUES_DEFAULT, GROUP_LIMIT_DESCRIPTION)

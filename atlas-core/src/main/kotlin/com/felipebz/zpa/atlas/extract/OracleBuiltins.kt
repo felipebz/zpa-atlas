@@ -69,4 +69,28 @@ internal object OracleBuiltins {
 
     /** Whether [name] (upper-cased) is an Oracle built-in function. */
     fun isBuiltin(name: String): Boolean = name in NAMES || name.startsWith("SYS_")
+
+    /**
+     * The packages and object types Oracle supplies, by the prefixes of their names (`DBMS_`, `UTL_`, `APEX_` …) and by
+     * name (`HTP`, `XMLTYPE`, `JSON_OBJECT_T` …): a package of the code could take such a name, which Oracle's own
+     * names keep for theirs.
+     */
+    private val SUPPLIED_PREFIXES = listOf("DBMS_", "UTL_", "OWA_", "APEX_", "CTX_", "SDO_", "ORD_", "WPG_")
+    private val SUPPLIED = hashSetOf(
+        "STANDARD", "OWA", "HTP", "HTF", "XMLTYPE", "ANYDATA", "ANYTYPE", "URITYPE", "HTTPURITYPE", "DBURITYPE", "XDBURITYPE",
+        "JSON_OBJECT_T", "JSON_ARRAY_T", "JSON_ELEMENT_T", "JSON_SCALAR_T", "JSON_KEY_LIST"
+    )
+
+    /**
+     * Whether the called name [segments] (upper-cased) is Oracle's own: a built-in function written alone, or a member
+     * of an Oracle-supplied package or type, with `SYS.` before it or not.
+     */
+    fun isOracleOwn(segments: List<String>): Boolean = when {
+        segments.size == 1 -> isBuiltin(segments[0])
+        segments.size == 2 -> isSupplied(segments[0])
+        segments.size == 3 -> segments[0] == "SYS" && isSupplied(segments[1])
+        else -> false
+    }
+
+    private fun isSupplied(name: String) = name in SUPPLIED || SUPPLIED_PREFIXES.any { name.startsWith(it) }
 }

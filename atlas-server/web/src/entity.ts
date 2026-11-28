@@ -15,7 +15,9 @@ import type {
     PlaceSource,
     TableKey,
     ValueGroup,
-    Verdict
+    Verdict,
+    WrittenColumn,
+    WrittenColumnsPage
 } from "./api";
 import {api, ApiFailure, columnPlaceGroups, errorMessage} from "./api";
 import {codeLineNode} from "./code-line";
@@ -65,6 +67,7 @@ import {
     getOrPut,
     impactHref,
     lineHref,
+    lineLink,
     lineTitle,
     literalText,
     nameBreaksHtml,
@@ -617,6 +620,7 @@ function renderEntity(entity: EntityDetail) {
   const placeCount = entity.kind === "COLUMN" ? placesTotal(entity.placesByClass) : 0;
   const joinedCount = entity.kind === "COLUMN" ? entity.concatenatedPlaces : 0;
   if (placeCount + joinedCount > 0) setupPlaces(placeCount === 0);
+  if (entity.kind === "COLUMN") loadWritten();
 
   // The list leads to every section of the content column; the usage count becomes the scope's total once it loads,
   // and values have no count until they load.
@@ -629,6 +633,7 @@ function renderEntity(entity: EntityDetail) {
     { id: "overloads", label: t("entity.overloads"), count: overloads.length >= 2 ? overloads.length : -1 },
     { id: "values", label: valuesTitle ? t(valuesTitle) : "", count: valuesTitle ? null : -1 },
     { id: "places", label: t("places.title"), count: placeCount + joinedCount > 0 ? placeCount : -1 },
+    { id: "written", label: t("written.title"), count: entity.kind === "COLUMN" ? null : -1 },
     { id: "receives", label: t("receives.title"), count: entity.receives.length || -1 },
     { id: "usage", label: t("usage.title"), count: direct },
     { id: "relations", label: t("entity.relations"), count: entity.relations.length || -1 },
@@ -777,6 +782,35 @@ async function loadValueSites(group: ValueGroup, block: UsesBlock, row: Element,
   const more = row.querySelector<HTMLButtonElement>("button.more")!;
   more.hidden = page.nextAfter === null;
   if (page.nextAfter !== null) more.dataset.after = String(page.nextAfter);
+}
+
+// ---- the columns written with a column's value -------------------------------------------------------------------------
+
+/** One column written with the page column's value: the column and its type, how the value gets there, and how sure. */
+function writtenRowHtml(row: WrittenColumn) {
+  const through = row.through ? " " + fillHtml("written.through", { entity: entityLink(row.through) }) : "";
+  const parameter = row.parameter ? " " + fillHtml("written.parameter", { entity: entityLink(row.parameter) }) : "";
+  const how = `${esc(t("written.via." + row.via))}${through}${parameter}`;
+  const sure = row.sure ? `<span class="badge">${esc(t("written.sure"))}</span>`
+    : `<span class="muted">${esc(t("written.notSure", { reasons: row.doubts.map(d => t("written.doubt." + d)).join("; ") }))}</span>`;
+  const steps = [...row.functions, ...(row.concatenated ? ["||"] : [])];
+  const changed = steps.length > 0 ? ` <span class="muted mono">${esc(steps.join(", "))}</span>` : "";
+  const where = row.line === null ? `<span class="mono">${esc(row.path)}</span>` : `${esc(row.path)} ${lineLink(row.path, row.line, t("written.lineTitle"))}`;
+  const type = `<span class="mono">${esc(row.type.datatype ?? "")}</span>`;
+  return `<tr>${stackCell(entityLink(row.column, { partBreaks: true }), null, "grow")}${stackCell(type, t("written.type"))}` +
+    `${stackCell(how, t("written.how"))}${stackCell(sure + changed, t("written.sureness"))}${stackCell(where, t("written.where"))}</tr>`;
+}
+
+/** The columns written with the page column's value, one link away: the sure ones first, the others with their reason. */
+async function loadWritten() {
+  const target = document.getElementById("written")!;
+  const head = sectionHead(t("written.title"), t("written.line"));
+  const page = (await api<Answer<WrittenColumnsPage>>("api/written-columns", { key, limit: 1000 })).result;
+  const notFollowed = page.notFollowed.reduce((sum, c) => sum + c.count, 0);
+  const note = (page.cut ? `<p class="muted">${esc(t("written.cut", { count: page.rows.length }))}</p>` : "") +
+    (notFollowed > 0 ? `<p class="muted">${esc(t("written.notFollowed", { count: notFollowed }))}</p>` : "");
+  target.innerHTML = head + (page.rows.length === 0 ? `<p class="muted">${esc(t("written.none"))}</p>`
+    : `<div class="scroll"><table class="compact stack"><tbody>${page.rows.map(writtenRowHtml).join("")}</tbody></table></div>`) + note;
 }
 
 // ---- the places a column's value is read into ------------------------------------------------------------------------

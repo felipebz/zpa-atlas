@@ -1,0 +1,91 @@
+//
+// SPDX-FileCopyrightText: 2026 Felipe Zorzo
+// SPDX-License-Identifier: Apache-2.0
+//
+
+package com.felipebz.zpa.atlas.query
+
+import kotlinx.serialization.Serializable
+
+/**
+ * How a column's value gets to a column written with it ([WrittenColumn.via]): [SAME_STATEMENT] the value of one
+ * statement (`insert … select`, `update … set b = a`, `merge`), [TRIGGER_ROW] a row trigger's `:new.a` or `:old.a`,
+ * [TARGET] through a target the column is read into (a variable, a record's field, a Forms item or global, a cursor
+ * loop's record), [PARAMETER] through a parameter of a routine it is passed to, [RECORD] through a record written whole
+ * (`insert … values r`, `update … set row = r`), its field at the column's position.
+ */
+enum class WrittenVia { SAME_STATEMENT, TRIGGER_ROW, TARGET, PARAMETER, RECORD }
+
+/**
+ * Why a link is not sure: [TARGET_WRITTEN_ELSEWHERE] the target in between is written at other places too, so what it
+ * holds when it is written to the column may be something else; [TARGET_HOLDS_OTHER_COLUMNS] other columns are read
+ * into it too; [FORMS_GLOBAL] it is a Forms global, which any module may set; [VALUE_CHANGED] the value goes through
+ * functions or a concatenation on the way ([WrittenColumn.functions], [WrittenColumn.concatenated]);
+ * [EXPRESSION] it is one part of an expression written to the column; [TYPE_ONLY] the record's field stands for the
+ * column by its type, and the index sees no read of the column into that record.
+ */
+enum class LinkDoubt { TARGET_WRITTEN_ELSEWHERE, TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED, EXPRESSION, TYPE_ONLY }
+
+/**
+ * Why a write of a column's value is not followed to the columns it may reach ([WrittenColumnsPage.notFollowed]):
+ * [TARGET_NOT_KNOWN] a place whose target has no entity (a declaration the index does not key); [ARGUMENT_NOT_BOUND]
+ * the value passed to a routine the index knows without tying the argument to one of its parameters (a Forms program
+ * unit's call); [CALL_NOT_RESOLVED] passed to a call the index does not resolve (a Forms built-in among them);
+ * [CALLERS_NOT_FOLLOWED] read into an `OUT` or `IN OUT` parameter of Forms code, whose callers' arguments the index
+ * does not follow; [ROUTINE_NOT_INDEXED] passed to a parameter of a routine whose body is not in the index (outside the
+ * sources, or a specification without its body). Each argument counts once; a call of Oracle's own (a built-in function,
+ * a routine of an Oracle-supplied package) is not counted.
+ */
+enum class NotFollowed { TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND, CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED, ROUTINE_NOT_INDEXED }
+
+/**
+ * A column [column] written with the value of [from] (the column asked about at [hop] 1, a column written from it at
+ * the next): [type] its size, [via] how the value gets there ([WrittenVia]), through the entity in between ([through],
+ * as written in [written]; the [parameter] written to it for [WrittenVia.PARAMETER]), and the first write of it at
+ * [path] and [line], of [writes]. [viaView] when the value is read through a view column computed from [from].
+ *
+ * [sure] when at least one of those writes is; else [doubts] ([LinkDoubt]), with the [functions] the value goes
+ * through, outer first, and whether it is [concatenated]. Against a size `S` of [from]'s value: [verdict] (`FITS`,
+ * `SMALLER`, `UNKNOWN` with [verdictReason]), and [room] for a concatenated value that fits. [again] for a column a link
+ * reached at an earlier hop (or the column asked about), not followed on from there.
+ */
+@Serializable
+data class WrittenColumn(
+    val column: EntitySummary,
+    val type: ColumnSize,
+    val from: EntitySummary,
+    val hop: Int,
+    val via: String,
+    val through: EntitySummary?,
+    val written: String?,
+    val parameter: EntitySummary?,
+    val path: String,
+    val line: Int?,
+    val writes: Int,
+    val viaView: Boolean,
+    val sure: Boolean,
+    val doubts: List<String>,
+    val functions: List<String>,
+    val concatenated: Boolean,
+    val verdict: String?,
+    val verdictReason: String? = null,
+    val room: Int? = null,
+    val again: Boolean = false
+)
+
+/**
+ * The columns written with the value of a column ([column] its size), up to [hops] links away: [size] the `S` compared
+ * ([sizeGiven] when the reader gave it; null when the column's is not known and none was given), the [rows] in hop order,
+ * the sure ones first; [cut] when following stopped at the limit of rows. [notFollowed] counts the writes of the values
+ * followed that the index cannot follow further ([NotFollowed]).
+ */
+@Serializable
+data class WrittenColumnsPage(
+    val column: ColumnSize,
+    val size: Int?,
+    val sizeGiven: Boolean,
+    val hops: Int,
+    val rows: List<WrittenColumn>,
+    val cut: Boolean,
+    val notFollowed: List<Count>
+)

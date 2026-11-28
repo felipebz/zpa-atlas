@@ -158,8 +158,11 @@ internal class PlSqlNames(
             CallArgumentFact(index + 1, label?.let { normalizeIdentifier(it) },
                 if (outcome.status == Status.RESOLVED) outcome.bindings[index + 1] else null, spanOf(expression), value.kind, value.value)
         }
+        // A name the project does not have that is Oracle's own says so: no code of the sources is missing there.
+        val reason = if (outcome.status == Status.UNRESOLVED && outcome.reason == Reason.NOT_IN_PROJECT.name &&
+            OracleBuiltins.isOracleOwn(segments.map { normalizeIdentifier(it) })) Reason.ORACLE_BUILT_IN.name else outcome.reason
         state.occurrences += OccurrenceFact(context.unitIndex, context.container, statementId, spanOf(callee), writtenText(callee), outcome.entityKey,
-            setOf(Role.CALL), status(outcome.status, context.partial), context.origin, outcome.reason, outcome.candidateKeys, argumentFacts)
+            setOf(Role.CALL), status(outcome.status, context.partial), context.origin, reason, outcome.candidateKeys, argumentFacts)
     }
 
     /**

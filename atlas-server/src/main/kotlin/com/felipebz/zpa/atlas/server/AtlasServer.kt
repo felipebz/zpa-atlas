@@ -235,6 +235,10 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
         val answer = index.columnPlaceGroups(call.required("key"), filter, call.int("offset") ?: 0, call.int("limit") ?: 15)
         call.respondEntityAnswer(answer)
     }
+    get("/written-columns") {
+        val answer = index.writtenColumns(call.required("key"), call.int("size"), call.int("hops") ?: 1, call.int("limit") ?: 100)
+        call.respondEntityAnswer(answer)
+    }
     get("/source") {
         val answer = index.source(call.required("path"), call.int("line") ?: throw InvalidQueryException("Missing parameter: line"),
             call.int("context") ?: 3, colors = call.optional("colors")?.toBooleanStrictOrNull() ?: false)

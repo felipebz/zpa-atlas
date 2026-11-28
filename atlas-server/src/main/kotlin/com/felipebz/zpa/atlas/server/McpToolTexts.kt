@@ -19,8 +19,8 @@ internal object McpToolTexts {
             "- get_entity: kind, definitions, members or columns, declaration, docs, views; a routine's " +
             "spec and bodies; a column's datatype, NOT NULL, keys. find_referencing_keys: all foreign keys to them.\n" +
             "- find_column_places: every variable, parameter or field a column's value is read into, how each is " +
-            "declared and whether it holds a size. For a new size, pass it as size: without it, places are compared with " +
-            "the column's size today.\n" +
+            "declared and whether it holds a size (a new size as size, else the column's today); find_written_columns: " +
+            "the columns written with its value, which must grow too.\n" +
             "- find_usages: who uses one entity, following its spec and body, its members and the views built on " +
             "it; group_usages counts them by routine, file or view.\n" +
             "- find_occurrences, group_occurrences: questions across the code: every write in a package, calls by " +
@@ -104,6 +104,26 @@ internal object McpToolTexts {
         "into this target. formsBlock: source, target, operations DONE (by Forms, no code), REPLACED (trigger), " +
         "NOT_ALLOWED, NOT_FOLLOWED; formsItem: column, read, insertWrite, updateWrite; formsGlobal: the modules using " +
         "it, writes, reads. $PATHS $KEYS"
+
+    const val WRITTEN =
+        "The other columns written with a column's value, which must grow when it grows: needs a COLUMN key. Each row is " +
+            "a column, its type (datatype, length, unit, scale, as find_column_places gives a column's) and how the value " +
+            "gets there, via: SAME_STATEMENT (insert ... select, update ... set b = a, merge), TRIGGER_ROW (:new.a), TARGET " +
+            "(a variable, record field, Forms item or global it is read into, through; a block's own insert or update " +
+            "has no line), PARAMETER (through the target passed, parameter written), RECORD (a record written whole, " +
+            "its field at the column's position); written: the value as the code writes it; path and line of the first " +
+            "of writes. sure, or doubts: TARGET_WRITTEN_ELSEWHERE (the target is written at other places too), " +
+            "TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED (functions, outer first, or concatenated, on the way), " +
+            "EXPRESSION (a part of an expression written), TYPE_ONLY (a record's field stands for the column by its type, " +
+            "and no read of the column into it is seen). verdict: a value of size S (size, else the column's today) " +
+            "against the column's type, as find_column_places decides it: FITS, SMALLER, UNKNOWN with verdictReason; " +
+            "room for a concatenated value. viaView: read through a view column computed from it. The column itself is " +
+            "left out. notFollowed counts the writes the index cannot follow on: TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND (a " +
+            "Forms program unit's call), CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED (OUT parameters of Forms code), " +
+            "ROUTINE_NOT_INDEXED (a routine whose body is not in the index); calls of Oracle's own are not counted. " +
+            "A short list is not all. hops 2 " +
+            "or 3 follow each column on (from, hop); again marks a column reached at an earlier hop, not followed again; cut when " +
+            "limit stopped it. Rows by hop, the sure first."
 
     const val PLACES =
         "Where a column's value is read into in PL/SQL, for what a size change breaks: needs a COLUMN key. Each " +
