@@ -121,17 +121,17 @@ internal object McpToolTexts {
             "against the column's type, as find_column_places does: FITS, SMALLER, UNKNOWN with verdictReason, FOLLOWS (in growing); " +
             "room for a concatenated value. viaView: via a view column. parents: the columns its foreign keys reference, " +
             "with type (they must grow too). The column itself is " +
-            "left out. notFollowed counts the writes the index cannot follow on: TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND (a " +
-            "Forms program unit's call), CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED (OUT parameters of Forms code), " +
+            "left out. notFollowed counts the writes the index cannot follow on: TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND (" +
+            "resolved: undecided overload, arguments not taken), CALL_NOT_RESOLVED (no routine known), CALLERS_NOT_FOLLOWED (OUT parameter an unbound Forms call reaches), " +
             "ROUTINE_NOT_INDEXED (no body in the index), FIELD_NOT_KNOWN (an element's field inside an expression); calls " +
             "of Oracle's own are not counted. " +
-            "notFollowed covers the rows up to the end of this page: the last page has it all, do not add pages up. " +
+            "notFollowed covers rows up to this page's end: the last page has it all. " +
             "A short list is not all. hops 2 or 3 follow each column on (from, hop); again (true only) marks a column " +
             "reached at an earlier hop, not followed again. Rows by hop, then by the column followed on, the sure first, " +
             "a page at a time (nextOffset, absent on the last page)."
 
     const val PLACES =
-        "Where a column's value lands in PL/SQL, for a resize: needs a COLUMN key. Each row: a variable, parameter or " +
+        "Where a column's value lands in PL/SQL: needs a COLUMN key. Each row: a variable, parameter or " +
             "field (or Forms item, parameter, global) it lands in: placeClass, how it is declared, verdict, that " +
             "declaration against a size S (size, else the column's today; a number's: digits before the point), and " +
             "fitsUpTo, the largest S it fits (none if the verdict ignores S). Rows by verdict, file, line; viaView: via a " +
@@ -139,14 +139,14 @@ internal object McpToolTexts {
             "with type (they must grow too). placeClass (verdicts it gives): FIXED_SIZE (own length, precision, " +
             "PLS_INTEGER): SMALLER, FITS, UNKNOWN, or OWN_SIZE without S; ANCHORED_ELSEWHERE (%TYPE of another column, " +
             "typeSource): its size against S, FITS without one, FOLLOWS in growing; NO_SIZE (NUMBER, CLOB, DATE): FITS; " +
-            "ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor record of this column): FOLLOWS; CALLER_DECIDES (OUT or IN OUT " +
-            "parameter: each caller's argument is a row; callersNotFollowed FORMS_CODE: find_usages on its container " +
-            "lists the calls): CALLER_DECIDES; UNKNOWN (reason): UNKNOWN. verdict: SMALLER (< S), FITS (>= S, or the most " +
+            "ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor record of it): FOLLOWS; CALLER_DECIDES (OUT or IN OUT " +
+            "parameter: each caller's argument is a row; callersNotFollowed FORMS_CODE: some call binds no argument, " +
+            "find_usages on its container lists them): CALLER_DECIDES; UNKNOWN (reason): UNKNOWN. verdict: SMALLER (< S), FITS (>= S, or the most " +
             "SUBSTR keeps fits), UNKNOWN with verdictReason UNIT_MISMATCH (< 4 bytes per CHAR), " +
             "OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (number vs text). source: SELECT_INTO, FETCH, RETURNING (bulk), " +
             "ASSIGNMENT (:= r.f), OUT_ARGUMENT and IN_ARGUMENT (argumentOf, routine; callCount, one at callPath, " +
             "callLine), RETURNED (a function's result; callCount), BLOCK_QUERY (a Forms item; no line). line: " +
-            "where the value lands; shownLine, the line shown (argument, column read or target); Forms code: code, " +
+            "where the value lands; shownLine, the line shown (argument, column read, target); Forms code: code, " +
             "shownCode (unit, line in it). declaredType, length, unit (BYTE, CHAR, DIGITS), unitSource (WRITTEN; " +
             "COMPILED: unitCompiledIn; OPTION: optionUnit), comparedSize and comparedUnit, " +
             "functions, outer first (SUBSTR a part: kept in keptUnit), concatenated (part of a ||; room: what is " +

@@ -49,7 +49,7 @@ class CallerPlacesTest {
         |</FormModule></Module>""".trimMargin().replace("@", "&amp;#10;")
 
     @Test
-    fun `a caller-decided place lists its callers, or says that Forms module code is not followed to them`() {
+    fun `a caller-decided place lists its callers, in database code and in Forms module code`() {
         val sources = temp.resolve("src").also { it.toFile().mkdirs() }
         sources.resolve("shop.sql").writeText(sql)
         sources.resolve("yard_fmb.xml").writeText(module)
@@ -58,7 +58,8 @@ class CallerPlacesTest {
         val rows = AtlasIndex(db, sources).columnPlaces("db:SHOP.CRATE.LABEL").result!!.rows
         assertThat(rows.map { "${it.targetWritten} ${it.verdict} ${it.callersNotFollowed}" }).containsExactlyInAnyOrder(
             "p_label CALLER_DECIDES null", "l_label SMALLER null",
-            "p_label CALLER_DECIDES FORMS_CODE", "p_tag CALLER_DECIDES FORMS_CODE"
+            // The module's calls bind their arguments: each caller's argument is a place of its own.
+            "p_label CALLER_DECIDES null", "p_tag CALLER_DECIDES null", "l_a SMALLER null", "l_b SMALLER null"
         )
     }
 }

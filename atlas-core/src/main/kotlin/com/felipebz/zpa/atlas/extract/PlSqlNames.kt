@@ -270,8 +270,9 @@ internal class PlSqlNames(
     }
 
     /**
-     * A call in a Forms module whose name is the module's own ([FormsNames.own]): one `CALL` of the program unit, its
-     * actuals bound to no parameter (the module's code is not zpa's project); true when the name is one of the module or a
+     * A call in a Forms module whose name is the module's own ([FormsNames.own]): one `CALL` of the program unit (a
+     * package's member has no entity of its own: its call is the package's), each actual bound to the parameter of the
+     * routine it decides ([FormsNames.bindings]), with that parameter's mode; true when the name is one of the module or a
      * Forms built-in, which gives nothing itself: only the object its first argument names ([FormsReferences.builtInCall]).
      * An element of a variable of a package's specification (`pks.g_tab(1)`) is no call: a use of the package, read or
      * written as the variable is, as a database package's variable is.
@@ -293,10 +294,13 @@ internal class PlSqlNames(
                 roles.valueRoles(callee, segments))
             return true
         }
-        val argumentFacts = arguments.mapIndexed { index, (label, expression) ->
+        val labels = arguments.map { (label, _) -> label?.let { normalizeIdentifier(it) } }
+        val bindings = forms.bindings(target, labels)
+        val argumentFacts = arguments.mapIndexed { index, (_, expression) ->
+            bindings[index + 1]?.let { (_, mode) -> state.argumentModes[expression] = mode }
             val value = ExpressionValues.of(expression, context::hasHoles)
             state.nameValue(expression, value, context)
-            CallArgumentFact(index + 1, label?.let { normalizeIdentifier(it) }, null, spanOf(expression), value.kind, value.value)
+            CallArgumentFact(index + 1, labels[index], bindings[index + 1]?.first, spanOf(expression), value.kind, value.value)
         }
         state.occurrences += OccurrenceFact(context.unitIndex, context.container, statementId, spanOf(callee), writtenText(callee), target.key,
             setOf(Role.CALL), status(Status.RESOLVED, context.partial), context.origin, null, emptyList(), argumentFacts)

@@ -19,6 +19,7 @@ internal class WrittenColumnsReader(private val connection: Connection) {
     private val summaries = HashMap<Long, EntitySummary>()
     private val paths = HashMap<Long, String>()
     private val optionUnit = connection.query("SELECT nls_length_semantics FROM run") { it.getString(1) }.single()
+    private val formsCallers = FormsCallers(connection)
 
     private fun entity(id: Long) = summaries.getOrPut(id) { summary(connection, id) }
 
@@ -120,7 +121,7 @@ internal class WrittenColumnsReader(private val connection: Connection) {
 
         fun links(): List<Link> {
             notFollowed.mergeCount(NotFollowed.TARGET_NOT_KNOWN, places.count { it.target == null })
-            notFollowed.mergeCount(NotFollowed.CALLERS_NOT_FOLLOWED, places.count { it.placeClass == "CALLER_DECIDES" && it.targetKey?.startsWith("forms:") == true })
+            notFollowed.mergeCount(NotFollowed.CALLERS_NOT_FOLLOWED, places.count { it.placeClass == "CALLER_DECIDES" && it.targetKey?.let { key -> key.startsWith("forms:") && formsCallers.notFollowed(key) } == true })
             val candidates = own() + throughTargets() + recordFields() + throughParameters(targets, byTarget, viewed, doubts, notFollowed, ::viaView) +
                 formsBlocks(targets.filter { target -> byTarget[target]?.first()?.targetKind == "FORMS_ITEM" }, byTarget, doubts, ::viaView) +
                 expressions(viewed, targets, byTarget, doubts, notFollowed, ::viaView)
@@ -207,7 +208,8 @@ internal class WrittenColumnsReader(private val connection: Connection) {
             val record: Long? = null, val field: String? = null
         )
         val passed = ArrayList<Passed>()
-        val argument = "a.occurrence_id, a.ordinal, a.parameter_entity_id, o.entity_id IS NOT NULL"
+        // A call the index did not resolve may still name a placeholder entity (`db:~.PKG.RUN`): not a routine it knows.
+        val argument = "a.occurrence_id, a.ordinal, a.parameter_entity_id, o.entity_id IS NOT NULL AND o.status <> 'UNRESOLVED'"
         val call = "FROM call_argument a JOIN occurrence o ON o.id = a.occurrence_id AND coalesce(o.reason, '') <> '$ORACLE_BUILT_IN'"
         for (chunk in targets.chunked(CHUNK)) connection.query("SELECT $argument, a.entity_id, a.field $call WHERE a.entity_id IN (${marks(chunk)})", chunk) { rs ->
             val (target, field) = rs.getLong(5) to rs.getString(6)

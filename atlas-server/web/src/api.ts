@@ -578,7 +578,7 @@ export interface ColumnPlace {
   code?: CodeAt | null;
   /** Likewise for [callLine]. */
   callCode?: CodeAt | null;
-  /** For a CALLER_DECIDES place whose callers are not listed: why (FORMS_CODE, Forms module code); null where they are. */
+  /** For a CALLER_DECIDES place whose callers are not all listed: why (FORMS_CODE, a call of its Forms routine binds no argument); null where they are. */
   callersNotFollowed?: "FORMS_CODE" | null;
 }
 

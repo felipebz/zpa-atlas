@@ -87,8 +87,8 @@ data class ColumnPlace(
      */
     val fitsUpTo: Int? = null,
     /**
-     * For a [Verdict.CALLER_DECIDES] place whose callers' arguments are not listed as places of their own, why
-     * ([FORMS_CODE]: the parameter is in Forms module code); null where the callers are followed.
+     * For a [Verdict.CALLER_DECIDES] place whose callers' arguments are not all listed as places of their own, why
+     * ([FORMS_CODE]: a call of its Forms routine binds no argument to it); null where the callers are followed.
      */
     val callersNotFollowed: String? = null
 )

@@ -29,10 +29,11 @@ enum class LinkDoubt { TARGET_WRITTEN_ELSEWHERE, TARGET_HOLDS_OTHER_COLUMNS, FOR
 /**
  * Why a write of a column's value is not followed to the columns it may reach ([WrittenColumnsPage.notFollowed]):
  * [TARGET_NOT_KNOWN] a place whose target has no entity (a declaration the index does not key); [ARGUMENT_NOT_BOUND]
- * the value passed to a routine the index knows without tying the argument to one of its parameters (a Forms program
- * unit's call); [CALL_NOT_RESOLVED] passed to a call the index does not resolve (a Forms built-in among them);
- * [CALLERS_NOT_FOLLOWED] read into an `OUT` or `IN OUT` parameter of Forms code, whose callers' arguments the index
- * does not follow; [ROUTINE_NOT_INDEXED] passed to a parameter of a routine whose body is not in the index (outside the
+ * the value passed to a routine the index resolves without tying the argument to one of its parameters (an overload the
+ * arguments do not decide, an argument list the routine does not take, a member with no routine in the body);
+ * [CALL_NOT_RESOLVED] passed to a call the index does not resolve, with a placeholder entity or none (a routine in no
+ * source, a Forms built-in); [CALLERS_NOT_FOLLOWED] read into an `OUT` or `IN OUT` parameter of
+ * Forms code that a call reaches without binding its arguments ([FormsCallers]); [ROUTINE_NOT_INDEXED] passed to a parameter of a routine whose body is not in the index (outside the
  * sources, or a specification without its body); [FIELD_NOT_KNOWN] an element's field read inside an expression
  * (`nvl(l(i).f, 0)`) of a collection the column is read into field by field, whose field the index cannot tell. Each
  * argument counts once; a call of Oracle's own (a built-in function,

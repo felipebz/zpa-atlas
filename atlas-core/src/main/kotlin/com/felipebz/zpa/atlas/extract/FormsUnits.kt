@@ -6,10 +6,8 @@
 package com.felipebz.zpa.atlas.extract
 
 import com.felipebz.flr.api.AstNode
-import com.felipebz.zpa.api.DdlGrammar
-import com.felipebz.zpa.api.DmlGrammar
-import com.felipebz.zpa.api.PlSqlGrammar
-import com.felipebz.zpa.api.TclGrammar
+import com.felipebz.zpa.api.*
+import com.felipebz.zpa.api.project.ProjectParameterMode
 import com.felipebz.zpa.api.semantics.NameDeclarationKind
 import com.felipebz.zpa.atlas.forms.FormsLayout
 import com.felipebz.zpa.atlas.model.*
@@ -38,7 +36,7 @@ internal class FormsUnits(
     val parameters = ArrayList<Parameter>()
 
     /** The names the module's code gives the declarations of its packages ([FormsEntities.names]). */
-    fun names(root: AstNode): FormsNames = entities.names(modulePackages(root), specifiedMembers(root))
+    fun names(root: AstNode): FormsNames = entities.names(modulePackages(root), specifiedMembers(root), moduleRoutines(root))
 
     /**
      * The units of the module's text [root]: each top-level node is the code of the unit of [layout] at its first line.
@@ -191,6 +189,43 @@ internal class FormsUnits(
         }
         bodyGlobals.declareRoutine(routine, parentKey, keyBase, null, index, false, taken::contains)
     }
+
+    /**
+     * The routines of the module's text whose parameters [routine] makes entities, for the calls that bind to them
+     * ([FormsNames.bindings]): each standalone procedure or function by its name, each routine of a package body by
+     * `PKG.NAME`, overloads together.
+     */
+    private fun moduleRoutines(root: AstNode): Map<String, List<FormsNames.Routine>> {
+        val result = HashMap<String, MutableList<FormsNames.Routine>>()
+        fun name(node: AstNode?) = node?.let { normalizeIdentifier(it.tokenOriginalValue) }
+        for (child in root.getChildren(PlSqlGrammar.COMPILATION_UNIT)) {
+            val unit = child.firstChild
+            when (unit.type) {
+                PlSqlGrammar.PROCEDURE_DECLARATION, PlSqlGrammar.FUNCTION_DECLARATION -> name(unit.getFirstChildOrNull(PlSqlGrammar.IDENTIFIER_NAME))
+                    ?.let { result.getOrPut(it) { ArrayList() } += FormsNames.Routine("", formals(unit)) }
+                PlSqlGrammar.CREATE_PACKAGE_BODY -> {
+                    val packageName = name(unit.getFirstChildOrNull(PlSqlGrammar.UNIT_NAME)?.getChildren(PlSqlGrammar.IDENTIFIER_NAME)?.lastOrNull()) ?: continue
+                    for (item in unit.getFirstChildOrNull(PlSqlGrammar.DECLARE_SECTION)?.children.orEmpty()) {
+                        if (item.type != PlSqlGrammar.PROCEDURE_DECLARATION && item.type != PlSqlGrammar.FUNCTION_DECLARATION) continue
+                        val routineName = name(item.getFirstChildOrNull(PlSqlGrammar.IDENTIFIER_NAME)) ?: continue
+                        result.getOrPut("$packageName.$routineName") { ArrayList() } += FormsNames.Routine(".$routineName${BodyGlobals.signature(item)}", formals(item))
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private fun formals(routine: AstNode): List<FormsNames.Formal> =
+        routine.getFirstChildOrNull(PlSqlGrammar.PARAMETER_DECLARATIONS)?.getChildren(PlSqlGrammar.PARAMETER_DECLARATION).orEmpty().mapNotNull { parameter ->
+            val name = parameter.getFirstChildOrNull(PlSqlGrammar.IDENTIFIER_NAME) ?: return@mapNotNull null
+            val mode = when {
+                !parameter.hasDirectChildren(PlSqlKeyword.OUT) -> ProjectParameterMode.IN
+                parameter.hasDirectChildren(PlSqlKeyword.IN) -> ProjectParameterMode.IN_OUT
+                else -> ProjectParameterMode.OUT
+            }
+            FormsNames.Formal(normalizeIdentifier(name.tokenOriginalValue), mode, parameter.hasDirectChildren(PlSqlGrammar.DEFAULT_VALUE_ASSIGNMENT))
+        }
 
     /**
      * What the packages of the module's text declare, by package name: each name its specification and its body

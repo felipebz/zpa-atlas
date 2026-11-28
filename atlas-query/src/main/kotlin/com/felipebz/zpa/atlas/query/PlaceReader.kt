@@ -16,6 +16,7 @@ import java.util.*
  */
 internal class PlaceReader(private val connection: Connection) {
     private val forms = FormsLines(connection)
+    private val formsCallers = FormsCallers(connection)
     /**
      * The class of each place, in the order of [CLASS_ORDER]: with [concatenated], only the places where the value lands
      * alone (false) or as a part of a concatenation (true).
@@ -251,7 +252,7 @@ internal class PlaceReader(private val connection: Connection) {
             int(47), rs.getString(48), int(49), concatenated,
             decided.verdict.name, decided.reason?.name, shown, shownUnit, unitSource, compiledIn, decided.room, kept = limit?.length, keptUnit = limit?.unit,
             fitsUpTo = fitsUpTo,
-            callersNotFollowed = FORMS_CODE.takeIf { placeClass == "CALLER_DECIDES" && rs.getString(18)?.startsWith("forms:") == true }
+            callersNotFollowed = FORMS_CODE.takeIf { placeClass == "CALLER_DECIDES" && rs.getString(18)?.let { it.startsWith("forms:") && formsCallers.notFollowed(it) } == true }
         )
         return Row(rs.getLong(57), place, rs.getString(56)).also { placeIds[place] = it.id }
     }
@@ -332,5 +333,30 @@ internal fun growingColumns(connection: Connection, keys: Set<String>): Set<Long
     return found.values.toSet()
 }
 
-/** [ColumnPlace.callersNotFollowed] of a parameter of Forms module code, whose calls the index does not follow to their arguments. */
+/**
+ * [ColumnPlace.callersNotFollowed] of a parameter of Forms module code that a call of its routine reaches without
+ * binding its arguments ([FormsCallers]): those callers' arguments are not places.
+ */
 const val FORMS_CODE = "FORMS_CODE"
+
+/**
+ * Whether a call of the routine of a Forms code parameter leaves its arguments bound to no parameter: an overload the
+ * arguments do not decide, an argument list the routine does not take. A package's member has no entity of its own,
+ * so its calls are the package's, told apart by the name written.
+ */
+internal class FormsCallers(private val connection: Connection) {
+    private val known = HashMap<String, Boolean>()
+
+    fun notFollowed(parameterKey: String): Boolean = known.getOrPut(parameterKey) {
+        val calls = connection.query(
+            """SELECT r.key, o.written FROM entity p JOIN entity r ON r.id = p.parent_id
+               JOIN occurrence o ON o.entity_id = r.id AND instr(',' || o.roles || ',', ',CALL,') > 0
+               WHERE p.key = ? AND EXISTS (SELECT 1 FROM call_argument a WHERE a.occurrence_id = o.id AND a.parameter_entity_id IS NULL)""",
+            listOf(parameterKey)
+        ) { it.getString(1) to it.getString(2) }
+        calls.any { (routine, written) ->
+            val member = parameterKey.removePrefix("$routine.").substringBefore('(', "").ifEmpty { null } ?: return@any true
+            written.substringAfterLast('.').trim().uppercase(Locale.ROOT) == member
+        }
+    }
+}

@@ -7,6 +7,7 @@ package com.felipebz.zpa.atlas.extract
 
 import com.felipebz.flr.api.AstNode
 import com.felipebz.zpa.api.PlSqlGrammar
+import com.felipebz.zpa.api.project.ProjectParameterMode
 import com.felipebz.zpa.atlas.forms.*
 import com.felipebz.zpa.atlas.model.*
 
@@ -135,7 +136,9 @@ internal class FormsEntities(private val layout: FormsLayout) {
      * tree, the specification's and the body's together), a subprogram or not; and what each package's specification
      * declares as entities ([specified]: its variables, constants and types, each declaration by its name).
      */
-    fun names(packages: Map<String, Map<String, Boolean>>, specified: Map<String, Map<String, AstNode>>): FormsNames {
+    fun names(
+        packages: Map<String, Map<String, Boolean>>, specified: Map<String, Map<String, AstNode>>, routines: Map<String, List<FormsNames.Routine>> = emptyMap()
+    ): FormsNames {
         val own = HashMap<String, FormsNames.Own>()
         for (unit in layout.units) {
             if (unit.kind != FormsLayout.Kind.PROGRAM_UNIT) continue
@@ -144,7 +147,7 @@ internal class FormsEntities(private val layout: FormsLayout) {
             val existing = own[name]
             if (existing == null || isPackage && existing.packageName == null) own[name] = FormsNames.Own(unitKeys.getValue(unit), if (isPackage) name else null)
         }
-        return FormsNames(own, packages, specified)
+        return FormsNames(own, packages, specified, routines)
     }
 
     private fun entity(kind: EntityKind, path: String, name: String, parentKey: String?, contained: Boolean = true): String {
@@ -201,8 +204,19 @@ internal class FormsNames(
     private val own: Map<String, Own>,
     private val packages: Map<String, Map<String, Boolean>>,
     /** The declarations each package's specification declares as entities ([BodyGlobals.declare]), by name, by package name. */
-    private val specified: Map<String, Map<String, AstNode>>
+    private val specified: Map<String, Map<String, AstNode>>,
+    /** The routines whose parameters are entities ([FormsUnits]): a standalone unit's by its name, a package body's by `PKG.NAME`. */
+    private val routines: Map<String, List<Routine>> = emptyMap()
 ) {
+    /**
+     * A routine of the module a call binds its arguments to: its parameters are keyed under its unit's key followed by
+     * [suffix] (nothing for a standalone procedure or function, `.NAME(signature)` for a routine of a package body),
+     * [formals] in their order.
+     */
+    class Routine(val suffix: String, val formals: List<Formal>)
+
+    class Formal(val name: String, val mode: ProjectParameterMode, val hasDefault: Boolean)
+
     /** A program unit's entity, and for a package its name. */
     class Own(val key: String, val packageName: String?)
 
@@ -211,7 +225,7 @@ internal class FormsNames(
      * not declare (`PKG.NOPE`), recorded as a database package's missing member is. [member] is the declaration of the
      * package's specification the name names, which the size of what it holds follows.
      */
-    class Target(val key: String, val subprogram: Boolean?, val known: Boolean = true, val member: Member? = null)
+    class Target(val key: String, val subprogram: Boolean?, val known: Boolean = true, val member: Member? = null, val routines: List<Routine> = emptyList())
 
     /**
      * A variable, constant or type of a package's specification ([key]), its [declaration] in the module's text, and the
@@ -226,13 +240,45 @@ internal class FormsNames(
         enclosingPackage(node)?.let { name ->
             val declared = packages[name]?.get(names[0])
             val unit = own[name]
-            if (declared != null && unit != null) return Target(unit.key, declared, member = specMember(unit, name, names, 0))
+            if (declared != null && unit != null) {
+                return Target(unit.key, declared, member = specMember(unit, name, names, 0), routines = routines["$name.${names[0]}"].orEmpty())
+            }
         }
         val unit = own[names[0]] ?: return null
-        val packageName = unit.packageName ?: return Target(unit.key, true)
+        val packageName = unit.packageName ?: return Target(unit.key, true, routines = routines[names[0]].orEmpty())
         val member = names.getOrNull(1) ?: return Target(unit.key, false)
         val declared = packages[packageName]?.get(member) ?: return Target(unit.key, null, known = false)
-        return Target(unit.key, declared, member = specMember(unit, packageName, names, 1))
+        return Target(unit.key, declared, member = specMember(unit, packageName, names, 1), routines = routines["$packageName.$member"].orEmpty())
+    }
+
+    /**
+     * The parameters a call of [target] with arguments labelled [labels] (null for a positional one) binds them to, by
+     * 1-based ordinal, with their modes: those of its one routine whose parameters take the arguments (positional
+     * first, named by name, every parameter without a default given). None when no routine or several take them: an
+     * overload the arguments do not decide stays unbound, as the index cannot weigh their types.
+     */
+    fun bindings(target: Target, labels: List<String?>): Map<Int, Pair<String, ProjectParameterMode>> {
+        val (routine, bound) = target.routines.mapNotNull { routine -> bind(routine.formals, labels)?.let { routine to it } }.singleOrNull()
+            ?: return emptyMap()
+        return bound.mapValues { (_, formal) -> "${target.key}${routine.suffix}.${formal.name}" to formal.mode }
+    }
+
+    private fun bind(formals: List<Formal>, labels: List<String?>): Map<Int, Formal>? {
+        val bound = LinkedHashMap<Int, Formal>()
+        val given = HashSet<String>()
+        var named = false
+        for ((index, label) in labels.withIndex()) {
+            val formal = if (label == null) {
+                if (named) return null
+                formals.getOrNull(index)
+            } else {
+                named = true
+                formals.firstOrNull { it.name == label }
+            } ?: return null
+            if (!given.add(formal.name)) return null
+            bound[index + 1] = formal
+        }
+        return bound.takeIf { formals.all { it.hasDefault || it.name in given } }
     }
 
     /** The member of the package [packageName] (its program unit [unit]) the name [names] names at [at], when its specification declares it. */
