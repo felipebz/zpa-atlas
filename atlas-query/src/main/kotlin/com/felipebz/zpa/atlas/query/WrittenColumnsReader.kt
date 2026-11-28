@@ -41,7 +41,7 @@ internal class WrittenColumnsReader(private val connection: Connection) {
         val more = walk.rows.size > offset + limit
         return WrittenColumnsPage(
             ColumnSize(own?.datatype, own?.length, own?.unit, own?.scale), compared, size != null, hops, walk.rows.drop(offset).take(limit),
-            offset, (offset + limit).takeIf { more }, walk.notFollowed.map { (reason, count) -> Count(reason, count) }
+            offset, (offset + limit).takeIf { more }, walk.notFollowed.map { (reason, count) -> Count(reason, count) }, EntityReader(connection).parentColumns(key)
         )
     }
 

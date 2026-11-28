@@ -217,7 +217,7 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
         val dimensions = (call.list("groupBy") ?: throw InvalidQueryException("Missing parameter: groupBy")).map { value ->
             GroupDimension.entries.firstOrNull { it.name == value } ?: throw InvalidQueryException("Unknown groupBy dimension: $value")
         }
-        call.respondJson(index.groupOccurrences(call.occurrenceQuery(), dimensions, call.int("limit") ?: 100))
+        call.respondJson(index.groupOccurrences(call.occurrenceQuery(), dimensions, call.int("limit") ?: 100, call.int("offset") ?: 0))
     }
     get("/values") {
         val answer = index.values(call.required("key"))

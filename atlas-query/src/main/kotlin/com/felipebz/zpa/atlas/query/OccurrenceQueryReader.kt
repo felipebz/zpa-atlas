@@ -32,21 +32,21 @@ internal class OccurrenceQueryReader(private val connection: Connection) {
     }
 
     /** [AtlasIndex.groupOccurrences] after its checks. */
-    fun groupOccurrences(query: OccurrenceQuery, dimensions: List<GroupDimension>, limit: Int): GroupPage =
-        group(sql(query), query, query.roles.ifEmpty { ROLES.toSet() }, dimensions, limit)
+    fun groupOccurrences(query: OccurrenceQuery, dimensions: List<GroupDimension>, offset: Int, limit: Int): GroupPage =
+        group(sql(query), query, query.roles.ifEmpty { ROLES.toSet() }, dimensions, offset, limit)
 
     /**
      * The occurrences of [hits] (`[occurrence id, matched entity id]` pairs) grouped as [groupOccurrences] groups, `ROLE`
      * counting each occurrence under each of its roles in [roles].
      */
-    fun groupHits(hits: List<Hit>, roles: Set<String>, dimensions: List<GroupDimension>, limit: Int): GroupPage {
+    fun groupHits(hits: List<Hit>, roles: Set<String>, dimensions: List<GroupDimension>, offset: Int, limit: Int): GroupPage {
         val query = OccurrenceQuery()
         val sql = OccurrenceQuerySql(query, null, null)
         sql.restrictToHits(hits.joinToString(",", "[", "]") { "[${it.id},${it.matched}]" })
-        return group(sql, query, roles, dimensions, limit)
+        return group(sql, query, roles, dimensions, offset, limit)
     }
 
-    private fun group(sql: OccurrenceQuerySql, query: OccurrenceQuery, roles: Set<String>, dimensions: List<GroupDimension>, limit: Int): GroupPage {
+    private fun group(sql: OccurrenceQuerySql, query: OccurrenceQuery, roles: Set<String>, dimensions: List<GroupDimension>, offset: Int, limit: Int): GroupPage {
         val joins = ArrayList<String>()
         val joinParameters = ArrayList<Any?>()
         val valueRows = GroupDimension.VALUE in dimensions
@@ -97,11 +97,17 @@ internal class OccurrenceQueryReader(private val connection: Connection) {
         fun raw(rs: ResultSet): RawGroup = RawGroup((1..width).map { rs.getObject(it) }, rs.getLong(width + orders.size + 1))
         var totalGroups = 0L
         val rawGroups = connection.query(
-            "${sql.with} SELECT *, count(*) OVER () FROM ($select) ORDER BY n DESC, ${orders.indices.joinToString { "${width + it + 1}" }} LIMIT ?",
-            sql.withParameters + joinParameters + sql.whereParameters + limit
+            "${sql.with} SELECT *, count(*) OVER () FROM ($select) ORDER BY n DESC, ${orders.indices.joinToString { "${width + it + 1}" }} LIMIT ? OFFSET ?",
+            sql.withParameters + joinParameters + sql.whereParameters + limit + offset
         ) { rs -> totalGroups = rs.getLong(width + orders.size + 2); raw(rs) }
-        return GroupPage(dimensions.map { it.name }, groupValues(dimensions, rawGroups), totalGroups)
+        totalGroups = pastTheEnd(rawGroups.isEmpty() && offset > 0, "${sql.with} SELECT count(*) FROM ($select)", sql.withParameters + joinParameters + sql.whereParameters)
+            ?: totalGroups
+        return GroupPage(dimensions.map { it.name }, groupValues(dimensions, rawGroups), totalGroups, offset, (offset + rawGroups.size).takeIf { it < totalGroups })
     }
+
+    /** The groups [countSql] counts, for a page past the last group, whose rows carry no count; null for any other page. */
+    private fun pastTheEnd(past: Boolean, countSql: String, parameters: List<Any?>): Long? =
+        if (past) connection.query(countSql, parameters) { it.getLong(1) }.single() else null
 
     private class RawGroup(val values: List<Any?>, val count: Long)
 

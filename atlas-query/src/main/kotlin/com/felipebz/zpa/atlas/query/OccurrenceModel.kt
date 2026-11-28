@@ -204,6 +204,9 @@ data class GroupValue(
 @Serializable
 data class OccurrenceGroup(val values: List<GroupValue>, val count: Long)
 
-/** The first groups by count, descending, then by their values; [totalGroups] counts them all. */
+/**
+ * The groups by count, descending, then by their values, from [offset]; [totalGroups] counts them all, and [nextOffset]
+ * is where the next page starts, null on the last.
+ */
 @Serializable
-data class GroupPage(val dimensions: List<String>, val groups: List<OccurrenceGroup>, val totalGroups: Long)
+data class GroupPage(val dimensions: List<String>, val groups: List<OccurrenceGroup>, val totalGroups: Long, val offset: Int = 0, val nextOffset: Int? = null)

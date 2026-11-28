@@ -21,7 +21,7 @@ import kotlinx.serialization.Serializable
  * callers' arguments decide the size, and [reason] for `UNKNOWN`.
  *
  * Against the size `S` of the page ([PlaceGroupsPage.size]): its [verdict] ([Verdict]), [verdictReason] ([VerdictReason])
- * for an `UNKNOWN` one whose declaration is known, the [size] compared in [sizeUnit] (the target's own, or the other
+ * for an `UNKNOWN` one whose declaration is known, the [comparedSize] in [comparedUnit] (the target's own, or the other
  * column's for `ANCHORED_ELSEWHERE`), where a character unit comes from ([unitSource]: `WRITTEN`, `COMPILED` with
  * [unitCompiledIn], `OPTION`), and for a concatenated place that fits, the [room] its size leaves for the other text.
  * Through `SUBSTR` or `SUBSTRB`, the most of the value they keep, [kept] in [keptUnit] (`CHAR`, `BYTE`), which the size
@@ -67,8 +67,8 @@ data class ColumnPlace(
     val concatenated: Boolean,
     val verdict: String = Verdict.UNKNOWN.name,
     val verdictReason: String? = null,
-    val size: Int? = null,
-    val sizeUnit: String? = null,
+    val comparedSize: Int? = null,
+    val comparedUnit: String? = null,
     val unitSource: String? = null,
     val unitCompiledIn: CompiledIn? = null,
     val room: Int? = null,
@@ -113,6 +113,15 @@ data class PlaceLine(
     /** The target as written, to find on the line in place of [from] and [to] (an assignment's span is its `:=`). */
     @kotlinx.serialization.Transient val target: String? = null
 )
+
+/**
+ * The column a column's foreign key [foreignKey] (`OWNER.NAME`) references, at the same position of the referenced key
+ * [references] (`OWNER.NAME`): the [column] and its [type] when the index has the referenced key, else only the key's
+ * name. The referenced column must take a value the column takes: a longer value cannot be inserted while it keeps
+ * its size.
+ */
+@Serializable
+data class ParentColumn(val foreignKey: String, val references: String?, val column: EntitySummary? = null, val type: ColumnSize? = null)
 
 /** The PL/SQL unit whose `NLS_LENGTH_SEMANTICS` gave a length its unit: `ALL_PLSQL_OBJECT_SETTINGS`'s [owner], [name] and [type]. */
 @Serializable
@@ -207,7 +216,9 @@ data class PlaceGroupsPage(
     val offset: Int,
     val groups: List<PlaceGroup>,
     val nextOffset: Int?,
-    val groupsLeft: Int
+    val groupsLeft: Int,
+    /** The columns the column's foreign keys reference ([ParentColumn]); null when it is in none. */
+    val parents: List<ParentColumn>? = null
 )
 
 /**
@@ -230,5 +241,7 @@ data class ColumnPlacePage(
     val fitsUpTo: List<SizeCount>,
     val offset: Int,
     val rows: List<ColumnPlace>,
-    val nextOffset: Int?
+    val nextOffset: Int?,
+    /** The columns the column's foreign keys reference ([ParentColumn]); null when it is in none. */
+    val parents: List<ParentColumn>? = null
 )

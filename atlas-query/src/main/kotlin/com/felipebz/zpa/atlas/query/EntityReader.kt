@@ -292,6 +292,23 @@ internal class EntityReader(private val connection: Connection) {
             .sortedWith(compareBy({ kindOrder.indexOf(it.kind) }, { it.name }, { it.owner }))
     }
 
+    /**
+     * The columns the foreign keys of the column [key] reference, one per foreign key, by key name: the column at the
+     * same position of the referenced key, with its type; only the referenced key's name when the index does not have
+     * that key. Null when the column is in no foreign key.
+     */
+    fun parentColumns(key: String): List<ParentColumn>? {
+        val rows = connection.query(
+            """SELECT k.owner || '.' || k.name, k.referenced_owner || '.' || k.referenced_name, r.key, r.kind, r.display, r.external, r.name
+               FROM entity e JOIN dictionary_key_column c ON c.column_id = e.id JOIN dictionary_key k ON k.id = c.key_id AND k.kind = 'FOREIGN_KEY'
+               LEFT JOIN dictionary_key_column rc ON rc.key_id = k.referenced_id AND rc.position = c.position LEFT JOIN entity r ON r.id = rc.column_id
+               WHERE e.key = ? ORDER BY k.owner, k.name""", listOf(key)
+        ) { rs -> ParentColumn(rs.getString(1), rs.getString(2), rs.getString(3)?.let { EntitySummary(it, rs.getString(4), rs.getString(5), rs.getInt(6) == 1, rs.getString(7)) }) }
+        if (rows.isEmpty()) return null
+        val types = columnTypes(rows.mapNotNull { it.column?.key }.toSet())
+        return rows.map { it.copy(type = it.column?.let { column -> types[column.key] }) }
+    }
+
     /** The columns of the keys [ids] in key order, by key id. */
     private fun keyColumns(ids: Collection<Long>): Map<Long, List<KeyColumn>> = connection.query(
         """SELECT c.key_id, c.column_name, e.key, e.kind, e.display, e.external, e.name

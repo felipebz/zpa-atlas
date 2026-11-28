@@ -220,7 +220,7 @@ class FormsPagesTest {
             .containsExactly(null, null, null, null, "forms:SHOP_DESK/ORDERS/STATUS", "forms:SHOP_DESK/ORDERS/STATUS", "SHOP_DESK/ORDERS/STATUS")
         // The items shorter than VARCHAR2(10): the block's, then those the code reads it into, each on its line.
         val smaller = shop.columnPlaces(key, PlaceFilter(verdicts = setOf(Verdict.SMALLER))).result!!.rows
-        assertThat(smaller.map { "${it.source} ${it.targetWritten} ${it.declaredType} ${it.size} ${it.sizeUnit} ${it.unitSource}" }).containsExactly(
+        assertThat(smaller.map { "${it.source} ${it.targetWritten} ${it.declaredType} ${it.comparedSize} ${it.comparedUnit} ${it.unitSource}" }).containsExactly(
             "BLOCK_QUERY SHOP_DESK/ORDERS/STATUS CHAR 4 BYTE OPTION",
             "SELECT_INTO :ctrl.short_status CHAR 5 BYTE OPTION",
             "FETCH :ctrl.short_status CHAR 5 BYTE OPTION",

@@ -174,12 +174,14 @@ class AtlasIndex(
         key: String,
         dimensions: List<GroupDimension>,
         filter: UsageFilter = UsageFilter(),
-        limit: Int = 100
+        limit: Int = 100,
+        offset: Int = 0
     ): Answer<GroupPage?> {
         checkGroups(dimensions, limit)
+        checkOffset(offset)
         val roleFilter = usageRoles(filter.roles, filter.statuses)
         return read(timed = true) { connection, _ ->
-            UsageReader(connection).groupUsages(key, roleFilter, filter, dimensions, limit)
+            UsageReader(connection).groupUsages(key, roleFilter, filter, dimensions, offset, limit)
         }
     }
 
@@ -408,10 +410,11 @@ class AtlasIndex(
      * `BIND` and `EXPRESSION` one group each). `ENTITY` is the matched entity: the candidate for an occurrence matched
      * through one, null for an occurrence without entity.
      */
-    fun groupOccurrences(query: OccurrenceQuery, dimensions: List<GroupDimension>, limit: Int = 100): Answer<GroupPage> {
+    fun groupOccurrences(query: OccurrenceQuery, dimensions: List<GroupDimension>, limit: Int = 100, offset: Int = 0): Answer<GroupPage> {
         checkGroups(dimensions, limit)
+        checkOffset(offset)
         validate(query)
-        return read(timed = true) { connection, _ -> OccurrenceQueryReader(connection).groupOccurrences(query, dimensions, limit) }
+        return read(timed = true) { connection, _ -> OccurrenceQueryReader(connection).groupOccurrences(query, dimensions, offset, limit) }
     }
 
     private fun <T> read(timed: Boolean = false, body: (Connection, RunStamp) -> T): Answer<T> = readIndex(database, queryTimeout, timed, body)

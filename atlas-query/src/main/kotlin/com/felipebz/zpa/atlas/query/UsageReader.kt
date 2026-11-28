@@ -59,9 +59,9 @@ internal class UsageReader(private val connection: Connection) {
     ) { UsesGap(it.getString(1), it.getString(2).split(',')) }.ifEmpty { null }
 
     /** [AtlasIndex.groupUsages] after its checks: the rows [occurrences] lists, grouped. */
-    fun groupUsages(key: String, roleFilter: Set<String>, filter: UsageFilter, dimensions: List<GroupDimension>, limit: Int): GroupPage? {
+    fun groupUsages(key: String, roleFilter: Set<String>, filter: UsageFilter, dimensions: List<GroupDimension>, offset: Int, limit: Int): GroupPage? {
         val (_, filtered) = usageHits(key, roleFilter, filter) ?: return null
-        return OccurrenceQueryReader(connection).groupHits(filtered, roleFilter, dimensions, limit)
+        return OccurrenceQueryReader(connection).groupHits(filtered, roleFilter, dimensions, offset, limit)
     }
 
     /**

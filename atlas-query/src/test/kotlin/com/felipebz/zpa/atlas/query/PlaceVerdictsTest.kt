@@ -61,8 +61,8 @@ class PlaceVerdictsTest {
     }
 
     /** Each place of [key] with a size: the size compared, its unit and where the unit comes from. */
-    private fun sizes(index: AtlasIndex, key: String): List<String> = rows(index, key, null).filter { it.size != null }.map {
-        listOfNotNull(it.targetWritten, it.size, it.sizeUnit, it.unitSource).joinToString(" ")
+    private fun sizes(index: AtlasIndex, key: String): List<String> = rows(index, key, null).filter { it.comparedSize != null }.map {
+        listOfNotNull(it.targetWritten, it.comparedSize, it.comparedUnit, it.unitSource).joinToString(" ")
     }
 
     @Test

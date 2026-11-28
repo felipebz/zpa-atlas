@@ -215,4 +215,17 @@ class EntityPageTest {
         assertThat(orders.children.map { "${it.entity.name} ${it.declared?.type}" }).contains("CODE VARCHAR2(30 CHAR) NOT NULL", "SHAPE HR.TY_SHAPE")
         assertThat(index.entity("db:HR.COMPANY").result!!.keys).isEmpty()
     }
+
+    @Test
+    fun `a column of a foreign key names the column it references, once per answer, in its places and its written columns`() {
+        fun parents(list: List<ParentColumn>?) = list?.map { "${it.foreignKey} -> ${it.references} ${it.column?.key} ${it.type?.datatype} ${it.type?.length}" }
+        val lineNo = listOf("HR.FK_KY_LINES_ORDER -> HR.PK_KY_ORDERS db:HR.KY_ORDERS.LINE_NO NUMBER(4) 4")
+        assertThat(parents(index.columnPlaces("db:HR.KY_LINES.LINE_NO").result!!.parents)).isEqualTo(lineNo)
+        assertThat(parents(index.columnPlaceGroups("db:HR.KY_LINES.LINE_NO").result!!.parents)).isEqualTo(lineNo)
+        assertThat(parents(index.writtenColumns("db:HR.KY_LINES.LINE_NO").result!!.parents)).isEqualTo(lineNo)
+        // A key the index does not have: the referenced key by name alone.
+        assertThat(parents(index.columnPlaces("db:HR.KY_LINES.CURRENCY").result!!.parents)).containsExactly("HR.FK_KY_LINES_CURRENCY -> FIN.PK_CURRENCIES null null null")
+        // In no foreign key, a referenced column among them: nothing.
+        assertThat(index.columnPlaces("db:HR.KY_ORDERS.LINE_NO").result!!.parents).isNull()
+    }
 }

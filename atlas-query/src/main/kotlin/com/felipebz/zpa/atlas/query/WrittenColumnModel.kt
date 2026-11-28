@@ -93,5 +93,7 @@ data class WrittenColumnsPage(
     val rows: List<WrittenColumn>,
     val offset: Int,
     val nextOffset: Int?,
-    val notFollowed: List<Count>
+    val notFollowed: List<Count>,
+    /** The columns the column's foreign keys reference ([ParentColumn]); null when it is in none. */
+    val parents: List<ParentColumn>? = null
 )

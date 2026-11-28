@@ -84,7 +84,8 @@ internal class McpSchemas(private val codes: Codes) {
             minItems = 1,
             maxItems = 3
         )
-        size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT, GROUP_LIMIT_DESCRIPTION)
+        integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
+        size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT, GROUP_PAGE_DESCRIPTION)
     }
 
     fun findImpact() = schema(listOf("key")) {
@@ -186,7 +187,8 @@ internal class McpSchemas(private val codes: Codes) {
             minItems = 1,
             maxItems = 3
         )
-        size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT, GROUP_LIMIT_DESCRIPTION)
+        integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
+        size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT, GROUP_PAGE_DESCRIPTION)
     }
 
     fun searchText() = schema(listOf("text")) {
@@ -273,6 +275,7 @@ internal class McpSchemas(private val codes: Codes) {
             "size S: the referencing columns (find_referencing_keys), the written columns (find_written_columns) the " +
             "change also widens. The column asked about may be among them; a key that is not a column is refused."
         private const val GROUP_LIMIT_DESCRIPTION = "The first groups by count; totalGroups counts them all."
+        private const val GROUP_PAGE_DESCRIPTION = "The groups by count, a page at a time (nextOffset); totalGroups counts them all."
 
         /** The scopes find_usages, group_usages and find_impact can add to the entity asked for (`include`). */
         val USAGE_SCOPES = listOf(Scope.IMPLEMENTATIONS, Scope.CHILDREN, Scope.VIEWS)

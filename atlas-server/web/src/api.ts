@@ -561,8 +561,8 @@ export interface ColumnPlace {
   /** Why the verdict is UNKNOWN when the target's declaration is known: a unit, a length or a kind that does not compare. */
   verdictReason: "UNIT_MISMATCH" | "OTHER_COLUMN_UNKNOWN" | "NO_LENGTH" | "OTHER_KIND" | null;
   /** The size compared: the target's own, or the other column's for ANCHORED_ELSEWHERE. */
-  size: number | null;
-  sizeUnit: SizeUnit | null;
+  comparedSize: number | null;
+  comparedUnit: SizeUnit | null;
   /** Where an unwritten unit came from: the setting a unit was compiled with, or the index's default; null for numbers and sizeless targets. */
   unitSource: "WRITTEN" | "COMPILED" | "OPTION" | null;
   /** For COMPILED: the unit whose setting gave it (`type` such as `PACKAGE BODY`, `PACKAGE`, `PROCEDURE`). */

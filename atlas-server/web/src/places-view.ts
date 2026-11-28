@@ -108,16 +108,16 @@ export function sizeText(say: Say, place: { length: number | null; unit: SizeUni
  * not the column's ([columnUnit]), and how much of S it holds (0 to 1, full at S or more; null when S is not known or
  * the target has no size). A target with no size of its own reads `—`.
  */
-export function sizeShown(say: Say, place: Pick<ColumnPlace, "verdict" | "parameterMode" | "size" | "sizeUnit">, size: number | null,
+export function sizeShown(say: Say, place: Pick<ColumnPlace, "verdict" | "parameterMode" | "comparedSize" | "comparedUnit">, size: number | null,
                           columnUnit: SizeUnit | null): { text: string; fill: number | null } {
   if (place.verdict === "FOLLOWS") return { text: "%TYPE", fill: null };
   if (place.verdict === "CALLER_DECIDES") return { text: place.parameterMode ?? "OUT", fill: null };
   if (place.verdict === "UNKNOWN") return { text: "?", fill: null };
-  if (place.size === null) return { text: "—", fill: null };
-  const text = place.sizeUnit !== null && place.sizeUnit !== columnUnit
-    ? sizeText(say, { length: place.size, unit: place.sizeUnit, scale: null })!
-    : say("places.size.NONE", { length: place.size });
-  return { text, fill: size === null || size <= 0 ? null : Math.min(1, Math.max(0, place.size / size)) };
+  if (place.comparedSize === null) return { text: "—", fill: null };
+  const text = place.comparedUnit !== null && place.comparedUnit !== columnUnit
+    ? sizeText(say, { length: place.comparedSize, unit: place.comparedUnit, scale: null })!
+    : say("places.size.NONE", { length: place.comparedSize });
+  return { text, fill: size === null || size <= 0 ? null : Math.min(1, Math.max(0, place.comparedSize / size)) };
 }
 
 /** The unit a column's size counts in, for "Compare with [ ] bytes"; empty when the column has none. */
@@ -171,8 +171,8 @@ export function compiledUnitName(say: Say, unit: { name: string; type: string })
  * Where a size's unit came from when none is written: the setting its unit was compiled with (`no unit written: CHAR,
  * as PK_LV body was compiled`) or the index's default; null when the unit is written or the size has none.
  */
-export function unitSourceText(say: Say, place: Pick<ColumnPlace, "unitSource" | "unitCompiledIn" | "unit" | "sizeUnit">): string | null {
-  const unit = place.sizeUnit ?? place.unit;
+export function unitSourceText(say: Say, place: Pick<ColumnPlace, "unitSource" | "unitCompiledIn" | "unit" | "comparedUnit">): string | null {
+  const unit = place.comparedUnit ?? place.unit;
   if (unit === null) return null;
   if (place.unitSource === "OPTION") return say("places.unit.OPTION", { unit });
   if (place.unitSource !== "COMPILED") return null;
@@ -298,8 +298,8 @@ function fill(say: Say, key: string, parts: Record<string, DetailPart>, params: 
  * came from as its hint.
  */
 function declaredLine(say: Say, p: ColumnPlace): DetailLine | null {
-  const length = p.length ?? p.size;
-  const unit = p.length !== null ? p.unit : p.sizeUnit;
+  const length = p.length ?? p.comparedSize;
+  const unit = p.length !== null ? p.unit : p.comparedUnit;
   const hint = unitSourceText(say, p);
   const unitPart = (u: string): DetailPart => hint === null ? { text: u } : { hint: u, title: hint };
   const parts: DetailPart[] = [{ text: say("places.declaredType") }];

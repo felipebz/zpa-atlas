@@ -61,21 +61,21 @@ internal object McpToolTexts {
             "forms:ORDERS/PARAMETER/P, forms::GLOBAL.G (a global)."
 
     private const val STATUSES =
-        "status: RESOLVED is proven. The others say why the index is not sure: UNVERIFIED (not checked, no " +
-            "dictionary), AMBIGUOUS (several candidates, in candidates if any), UNRESOLVED (named but not found; " +
-            "reason says why), EXTERNAL (beyond a database link), DYNAMIC (dynamic SQL), PARTIAL_SOURCE (in code " +
-            "the parser recovered)."
+        "status: RESOLVED is proven; the others say why the index is not sure: UNVERIFIED (not checked, no " +
+            "dictionary), AMBIGUOUS (several candidates, in candidates), UNRESOLVED (not found; reason says why), " +
+            "EXTERNAL (beyond a database link), DYNAMIC (dynamic SQL), PARTIAL_SOURCE (code the parser recovered)."
 
     private const val ROLES =
-        "roles: DEFINITION, DECLARATION; READ, WRITE (a variable, or a column in SQL); CALL; SQL_SELECT, " +
-            "SQL_INSERT, SQL_UPDATE, SQL_DELETE, SQL_MERGE, SQL_LOCK (a table, view or column in that statement); " +
-            "TYPE_USE (as a type, %TYPE, %ROWTYPE); RAISE, HANDLE (exceptions); IMPLICIT (used without being " +
-            "named: select *, insert without a column list); DDL_CREATE, DDL_ALTER, DDL_DROP, DDL_TRUNCATE, " +
-            "DDL_ANALYZE (the object a DDL statement acts on)."
+        "roles: DECLARATION (a package spec and what it declares), DEFINITION (any other declaration: a local, a " +
+            "type, a body); READ, WRITE (a variable, or a column in SQL); CALL; SQL_SELECT, SQL_INSERT, SQL_UPDATE, " +
+            "SQL_DELETE, SQL_MERGE, SQL_LOCK (a table, view or column in that statement); TYPE_USE (as a type, %TYPE, " +
+            "%ROWTYPE); RAISE, HANDLE (exceptions); IMPLICIT: its other roles, made without the name written (select *, " +
+            "insert without a column list); DDL_CREATE, DDL_ALTER, DDL_DROP, " +
+            "DDL_TRUNCATE, DDL_ANALYZE (the object of a DDL statement)."
 
     private const val IMPLICIT_USES =
-        "origin FORMS_IMPLICIT: a use Forms makes without code (a data block's query, insert, update or delete of its " +
-            "table; an item's read or write of its column), with no span, unit or line; container is the block or " +
+        "origin FORMS_IMPLICIT: a use Forms makes without code (a data block's query or DML of its table; an item's " +
+            "read or write of its column), with no span, unit or line; container is the block or " +
             "item, path the module's file."
 
     private const val FORMS_NAMES =
@@ -110,16 +110,17 @@ internal object McpToolTexts {
     const val WRITTEN =
         "The other columns written with a column's value, which must grow when it grows: needs a COLUMN key. Each row is " +
             "a column, its type (datatype, length, unit, scale, as find_column_places gives a column's) and how the value " +
-            "gets there, via: SAME_STATEMENT (insert ... select, update ... set b = a, merge), TRIGGER_ROW (:new.a), TARGET " +
+            "gets there, via: SAME_STATEMENT (insert...select, update set b = a, merge), TRIGGER_ROW (:new.a), TARGET " +
             "(a variable, record field, Forms item or global it is read into, through; a block's own insert or update " +
             "has no line), PARAMETER (through the target passed, parameter written), RECORD (a record written whole, " +
             "its field at the column's position); written: the value as the code writes it; path and line of the first " +
-            "of writes, the line of its value. sure, or doubts: TARGET_WRITTEN_ELSEWHERE (the target is written at other places too), " +
+            "write's value. sure, or doubts: TARGET_WRITTEN_ELSEWHERE (written at other places too), " +
             "TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED (functions, outer first, or a concatenation), " +
-            "EXPRESSION (a part of an expression written), TYPE_ONLY (a record's field stands for the column by its type, " +
-            "and no read of any column into it is seen). verdict: a value of size S (size, else the column's today) " +
+            "EXPRESSION (part of an expression), TYPE_ONLY (a record's field, by its type alone: no column is read into " +
+            "it). verdict: a value of size S (size, else the column's today) " +
             "against the column's type, as find_column_places does: FITS, SMALLER, UNKNOWN with verdictReason, FOLLOWS (in growing); " +
-            "room for a concatenated value. viaView: via a view column computed from it. The column itself is " +
+            "room for a concatenated value. viaView: via a view column. parents: the columns its foreign keys reference, " +
+            "with type (they must grow too). The column itself is " +
             "left out. notFollowed counts the writes the index cannot follow on: TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND (a " +
             "Forms program unit's call), CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED (OUT parameters of Forms code), " +
             "ROUTINE_NOT_INDEXED (no body in the index), FIELD_NOT_KNOWN (an element's field inside an expression); calls " +
@@ -130,27 +131,26 @@ internal object McpToolTexts {
             "a page at a time (nextOffset, absent on the last page)."
 
     const val PLACES =
-        "Where a column's value lands in PL/SQL, for what a size change breaks: needs a COLUMN key. Each row: a " +
-            "variable, parameter or field (or Forms item, parameter, global) it lands in: placeClass, how it is " +
-            "declared, verdict, that declaration against a size S (size, else the column's today; a number's: digits " +
-            "before the point), and fitsUpTo, the largest S it fits (absent if the verdict ignores S). Rows by verdict, " +
-            "file, line; viaView: via a view column; counts: per verdict; fitsUpTo: per largest S. " +
-            "placeClass (verdicts it gives): FIXED_SIZE (own length or precision, or PLS_INTEGER): SMALLER, FITS, " +
-            "UNKNOWN, or OWN_SIZE without S; ANCHORED_ELSEWHERE (%TYPE of another column, typeSource): its size against " +
-            "S, FITS without one, FOLLOWS in growing; NO_SIZE (NUMBER, CLOB, DATE): FITS; ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE or cursor " +
-            "record of this column): FOLLOWS; CALLER_DECIDES (OUT or IN OUT parameter: each caller's argument is a " +
-            "row; callersNotFollowed FORMS_CODE: find_usages on its container lists the calls): CALLER_DECIDES; " +
-            "UNKNOWN (reason): UNKNOWN. verdict: SMALLER (less than S), FITS (S or more, or the most SUBSTR keeps " +
-            "fits), UNKNOWN with verdictReason UNIT_MISMATCH (under 4 bytes per CHAR character), " +
-            "OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (number vs text). source: SELECT_INTO, " +
-            "FETCH, RETURNING (bulk), ASSIGNMENT (:= r.f), OUT_ARGUMENT and IN_ARGUMENT (argumentOf, routine; " +
-            "callCount calls, one at callPath, callLine), RETURNED (a function's result; callCount), BLOCK_QUERY (a " +
-            "Forms item; no line). Each row: line, where the value lands; shownLine, the line shown (argument, column " +
-            "read or target); in Forms code, code and shownCode: the unit and the line in it. declaredType, length, " +
-            "unit (BYTE, CHAR, DIGITS), unitSource (WRITTEN; COMPILED: unitCompiledIn; OPTION: optionUnit, the unit of " +
-            "a length without one), size and sizeUnit compared, functions, outer first (SUBSTR a part: kept in " +
-            "keptUnit), concatenated (part of a ||; room: what is left). A text column also has optionUnit and " +
-            "optionSized (places sized by it)."
+        "Where a column's value lands in PL/SQL, for a resize: needs a COLUMN key. Each row: a variable, parameter or " +
+            "field (or Forms item, parameter, global) it lands in: placeClass, how it is declared, verdict, that " +
+            "declaration against a size S (size, else the column's today; a number's: digits before the point), and " +
+            "fitsUpTo, the largest S it fits (none if the verdict ignores S). Rows by verdict, file, line; viaView: via a " +
+            "view column; counts: per verdict; fitsUpTo: per largest S; parents: the columns its foreign keys reference, " +
+            "with type (they must grow too). placeClass (verdicts it gives): FIXED_SIZE (own length, precision, " +
+            "PLS_INTEGER): SMALLER, FITS, UNKNOWN, or OWN_SIZE without S; ANCHORED_ELSEWHERE (%TYPE of another column, " +
+            "typeSource): its size against S, FITS without one, FOLLOWS in growing; NO_SIZE (NUMBER, CLOB, DATE): FITS; " +
+            "ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor record of this column): FOLLOWS; CALLER_DECIDES (OUT or IN OUT " +
+            "parameter: each caller's argument is a row; callersNotFollowed FORMS_CODE: find_usages on its container " +
+            "lists the calls): CALLER_DECIDES; UNKNOWN (reason): UNKNOWN. verdict: SMALLER (< S), FITS (>= S, or the most " +
+            "SUBSTR keeps fits), UNKNOWN with verdictReason UNIT_MISMATCH (< 4 bytes per CHAR), " +
+            "OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (number vs text). source: SELECT_INTO, FETCH, RETURNING (bulk), " +
+            "ASSIGNMENT (:= r.f), OUT_ARGUMENT and IN_ARGUMENT (argumentOf, routine; callCount, one at callPath, " +
+            "callLine), RETURNED (a function's result; callCount), BLOCK_QUERY (a Forms item; no line). line: " +
+            "where the value lands; shownLine, the line shown (argument, column read or target); Forms code: code, " +
+            "shownCode (unit, line in it). declaredType, length, unit (BYTE, CHAR, DIGITS), unitSource (WRITTEN; " +
+            "COMPILED: unitCompiledIn; OPTION: optionUnit), comparedSize and comparedUnit, " +
+            "functions, outer first (SUBSTR a part: kept in keptUnit), concatenated (part of a ||; room: what is " +
+            "left). A text column also has optionUnit (unit of a length without one) and optionSized (places sized by it)."
 
     const val REFERENCING = "Every foreign key that references the keys of a table or view, or those a column is in: needs the key " +
         "of the TABLE, VIEW or COLUMN. get_entity's referencedBy cuts this list; here it is whole, by table then name, " +
@@ -160,13 +160,13 @@ internal object McpToolTexts {
         "length, unit, scale, as find_column_places gives a column's; absent when not known): for a column, the " +
         "row's column whose references is that column is the one that must follow its type and size. total counts them " +
         "all; incomplete (TABLES_NOT_VISIBLE): there may be more, the loading user could not see every table's " +
-        "constraints. $KEYS"
+        "constraints. Only keys the dictionary declares are here: for columns that hold a key without one, search_entities " +
+        "with the column's name, exact true and kind COLUMN. $KEYS"
 
-    const val FIND = "Occurrences across the code, where entities are defined, called, read or written, matching filters " +
-        "combined with AND: needs at least one filter; for the whole index, use group_occurrences. Rows in id order, " +
-        "a page at a time (nextAfter, absent on the last page); total and facets count every match, facets.byStatus " +
-        "their statuses. Each row has its status and reason. A call's arguments name their parameter (P_A); its key " +
-        "is the row's entity key, a dot and that name. $IMPLICIT_USES $FORMS_NAMES $PATHS $STATUSES $ROLES $NOT_ANSWERED"
+    const val FIND = "Occurrences across the code (definitions, calls, reads, writes) matching filters " +
+        "ANDed: needs at least one filter; for the whole index, use group_occurrences. Rows in id order, " +
+        "a page at a time (nextAfter, absent on the last page); total and facets count every match, facets.byStatus their statuses. Rows carry status and reason. A call's arguments name their parameter (P_A): its key " +
+        "is the row's entity key plus .P_A. $IMPLICIT_USES $FORMS_NAMES $PATHS $STATUSES $ROLES $NOT_ANSWERED"
 
     const val USAGES = "Who calls, reads or writes one entity, for impact analysis: needs its key. It follows the entity's spec " +
         "or body, its contents and the views built on it (include; by kind by default), so use it rather than " +
@@ -202,7 +202,8 @@ internal object McpToolTexts {
         "the entity a row matched, so on a row through a view it names the view or view column. Example, who uses a " +
         "table through views, by view and routine, in one call: key the table, include [VIEWS], via THROUGH_VIEWS, " +
         "group_by ENTITY, CONTAINER. For a table, CHILDREN with VIEWS also follows the view columns computed from its " +
-        "columns. include defaults by kind as in find_usages; the answer's included lists what was followed."
+        "columns. include defaults by kind as in find_usages; the answer's included lists what was followed. A page at a " +
+        "time (nextOffset)."
 
     private const val VALUE_WHY =
         "Use it, not the value_kind and value filters of find_occurrences, for one parameter or column: those " +

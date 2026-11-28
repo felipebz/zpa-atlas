@@ -54,7 +54,7 @@ internal class PlaceReader(private val connection: Connection) {
         return PlaceGroupsPage(
             read.column, read.size, filter.size != null, read.counts, read.verdicts, read.listed.size, groups.size, read.filtered.size,
             read.filtered.mapTo(HashSet()) { it.groupKey }.size, read.concatenatedCount, read.optionUnit, read.optionSized, read.fitsUpTo, offset, page, next,
-            (ordered.size - offset - page.size).coerceAtLeast(0)
+            (ordered.size - offset - page.size).coerceAtLeast(0), EntityReader(connection).parentColumns(key)
         )
     }
 
@@ -66,7 +66,7 @@ internal class PlaceReader(private val connection: Connection) {
         val shown = shown(rows)
         val page = rows.map { located(it, shown[it]) }
         return ColumnPlacePage(read.column, read.size, filter.size != null, read.counts, read.verdicts, sorted.size, read.concatenatedCount,
-            read.optionUnit, read.optionSized, read.fitsUpTo, offset, page, (offset + page.size).takeIf { it < sorted.size })
+            read.optionUnit, read.optionSized, read.fitsUpTo, offset, page, (offset + page.size).takeIf { it < sorted.size }, EntityReader(connection).parentColumns(key))
     }
 
     /** [place] with the line it [shows], and in a Forms module the code its lines are in. */

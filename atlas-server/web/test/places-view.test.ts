@@ -62,7 +62,7 @@ function place(over: Partial<ColumnPlace>): ColumnPlace {
     container: summary("SHOP.PK_ORD.LOAD", "PROCEDURE"), targetWritten: "l_code", target: L_CODE, field: null,
     placeClass: "FIXED_SIZE", declaredType: "varchar2(12)", length: 12, unit: "CHAR", scale: null, typeSource: L_CODE,
     parameterMode: null, reason: null, functions: [], argumentOf: null, routine: null, callCount: null, callPath: null, callLine: null, concatenated: false,
-    verdict: "FITS", verdictReason: null, size: 12, sizeUnit: "CHAR", unitSource: "WRITTEN", unitCompiledIn: null, room: null, shown: null, ...over
+    verdict: "FITS", verdictReason: null, comparedSize: 12, comparedUnit: "CHAR", unitSource: "WRITTEN", unitCompiledIn: null, room: null, shown: null, ...over
   };
 }
 
@@ -107,13 +107,13 @@ describe("verdict buttons", () => {
 
 describe("sizeShown", () => {
   it("shows the size compared with a bar of how much of S it holds, full at S or more", () => {
-    expect(sizeShown(say, place({ verdict: "SMALLER", size: 5, sizeUnit: "BYTE" }), 10, "BYTE")).toEqual({ text: "5", fill: 0.5 });
-    expect(sizeShown(say, place({ verdict: "FITS", size: 40, sizeUnit: "BYTE" }), 10, "BYTE")).toEqual({ text: "40", fill: 1 });
+    expect(sizeShown(say, place({ verdict: "SMALLER", comparedSize: 5, comparedUnit: "BYTE" }), 10, "BYTE")).toEqual({ text: "5", fill: 0.5 });
+    expect(sizeShown(say, place({ verdict: "FITS", comparedSize: 40, comparedUnit: "BYTE" }), 10, "BYTE")).toEqual({ text: "40", fill: 1 });
   });
 
   it("adds the unit only when it is not the column's", () => {
-    expect(sizeShown(say, place({ verdict: "FITS", size: 12, sizeUnit: "CHAR" }), 10, "BYTE").text).toBe("12 CHAR");
-    expect(sizeShown(say, place({ verdict: "FITS", size: 12, sizeUnit: "CHAR" }), 10, "CHAR").text).toBe("12");
+    expect(sizeShown(say, place({ verdict: "FITS", comparedSize: 12, comparedUnit: "CHAR" }), 10, "BYTE").text).toBe("12 CHAR");
+    expect(sizeShown(say, place({ verdict: "FITS", comparedSize: 12, comparedUnit: "CHAR" }), 10, "CHAR").text).toBe("12");
   });
 
   it("says %TYPE, the parameter's mode or ? for the verdicts that have no size", () => {
@@ -123,8 +123,8 @@ describe("sizeShown", () => {
   });
 
   it("shows an own size without a bar when S is not known, and a dash for a target without a size", () => {
-    expect(sizeShown(say, place({ verdict: "OWN_SIZE", size: 12, sizeUnit: "BYTE" }), null, null)).toEqual({ text: "12 BYTE", fill: null });
-    expect(sizeShown(say, place({ verdict: "FITS", size: null, sizeUnit: null }), 10, "BYTE")).toEqual({ text: "—", fill: null });
+    expect(sizeShown(say, place({ verdict: "OWN_SIZE", comparedSize: 12, comparedUnit: "BYTE" }), null, null)).toEqual({ text: "12 BYTE", fill: null });
+    expect(sizeShown(say, place({ verdict: "FITS", comparedSize: null, comparedUnit: null }), 10, "BYTE")).toEqual({ text: "—", fill: null });
   });
 });
 
@@ -188,10 +188,10 @@ describe("unitSourceText", () => {
   });
 
   it("says the index's default, and nothing for a written unit or a size without one", () => {
-    expect(unitSourceText(say, place({ unitSource: "OPTION", sizeUnit: "BYTE", unit: "BYTE" }))).toBe("no unit written: BYTE, the index's default");
-    expect(unitSourceText(sayPt, place({ unitSource: "OPTION", sizeUnit: "BYTE", unit: "BYTE" }))).toBe("sem unidade escrita: BYTE, o padrão do índice");
+    expect(unitSourceText(say, place({ unitSource: "OPTION", comparedUnit: "BYTE", unit: "BYTE" }))).toBe("no unit written: BYTE, the index's default");
+    expect(unitSourceText(sayPt, place({ unitSource: "OPTION", comparedUnit: "BYTE", unit: "BYTE" }))).toBe("sem unidade escrita: BYTE, o padrão do índice");
     expect(unitSourceText(say, place({ unitSource: "WRITTEN" }))).toBeNull();
-    expect(unitSourceText(say, place({ unitSource: null, unit: null, sizeUnit: null }))).toBeNull();
+    expect(unitSourceText(say, place({ unitSource: null, unit: null, comparedUnit: null }))).toBeNull();
   });
 });
 
@@ -404,7 +404,7 @@ describe("placeDetail", () => {
     "text" in p ? p.text : "code" in p ? "`" + p.code + "`" : "hint" in p ? `[${p.hint} | ${p.title}]` : "entity" in p ? p.label : "view" in p ? "view" : `${p.path}:${p.line}`).join(""));
 
   const vCode = place({ targetWritten: "v_code", container: FILL, path: "mc.sql", line: 28, declaredType: "varchar2(5)", length: 5, unit: "BYTE",
-    size: 5, sizeUnit: "BYTE", unitSource: "OPTION", typeSource: null, verdict: "SMALLER" });
+    comparedSize: 5, comparedUnit: "BYTE", unitSource: "OPTION", typeSource: null, verdict: "SMALLER" });
 
   it("says a written length once, and an unwritten unit as a word with where it came from as its hint", () => {
     expect(text(placeDetail(say, vCode))).toEqual(["declared `varchar2(5)` · [BYTE | no unit written: BYTE, the index's default]", "mc.sql:28"]);
@@ -412,13 +412,13 @@ describe("placeDetail", () => {
     expect(text(placeDetail(say, compiled))[0]).toBe("declared `varchar2(5)` · [BYTE | no unit written: BYTE, as PK_MC body was compiled]");
     expect(text(placeDetail(sayPt, compiled))[0]).toBe("declarado `varchar2(5)` · [BYTE | sem unidade escrita: BYTE, como corpo de PK_MC foi compilado]");
     // The unit written: nothing follows.
-    const c3 = place({ targetWritten: "c3", declaredType: "varchar2(10 char)", length: 10, unit: "CHAR", size: 10, sizeUnit: "CHAR", unitSource: "WRITTEN", typeSource: null });
+    const c3 = place({ targetWritten: "c3", declaredType: "varchar2(10 char)", length: 10, unit: "CHAR", comparedSize: 10, comparedUnit: "CHAR", unitSource: "WRITTEN", typeSource: null });
     expect(text(placeDetail(say, c3))).toEqual(["declared `varchar2(10 char)`", "pk_ord.pkb:12"]);
   });
 
   it("gives the size a type name does not write, its unit with the hint when not written, and the anchor by its short name", () => {
     const c6 = place({ targetWritten: "c6", placeClass: "ANCHORED_ELSEWHERE", declaredType: "orders.label%type", length: null, unit: null,
-      size: 10, sizeUnit: "BYTE", unitSource: "OPTION", typeSource: LABEL });
+      comparedSize: 10, comparedUnit: "BYTE", unitSource: "OPTION", typeSource: LABEL });
     expect(text(placeDetail(say, c6))).toEqual([
       "declared `orders.label%type` · 10 [BYTE | no unit written: BYTE, the index's default]", "anchored to ORDERS.LABEL", "pk_ord.pkb:12"]);
     expect(shortName(LABEL)).toBe("ORDERS.LABEL");
@@ -427,7 +427,7 @@ describe("placeDetail", () => {
 
   it("links a parameter's row to the call that passes the column, and keeps the target's line in the detail", () => {
     const value = place({ targetWritten: "g_macros(v_pos).value", container: ADD_MACRO, path: "mc.sql", line: 17, source: "IN_ARGUMENT",
-      declaredType: "varchar2(5)", length: 5, unit: "BYTE", size: 5, sizeUnit: "BYTE", unitSource: "OPTION", typeSource: null,
+      declaredType: "varchar2(5)", length: 5, unit: "BYTE", comparedSize: 5, comparedUnit: "BYTE", unitSource: "OPTION", typeSource: null,
       argumentOf: P_VALUE, routine: ADD_MACRO, callCount: 1, callPath: "mc.sql", callLine: 26,
       shown: { path: "mc.sql", line: 26, from: 40, to: 46, text: null, stale: null, colors: null } });
     expect(rowAt(say, value, "mc.sql")).toEqual({ path: "mc.sql", line: 26, code: null, text: "l. 26" });
@@ -447,7 +447,7 @@ describe("placeDetail", () => {
 
   it("names the function a result comes from by its short name, and leaves out its call when it is on the row's line", () => {
     const vText = place({ targetWritten: "v_text", container: FILL, path: "mc.sql", line: 26, source: "RETURNED", declaredType: "varchar2(200)",
-      length: 200, unit: "BYTE", size: 200, sizeUnit: "BYTE", unitSource: "OPTION", typeSource: null, functions: ["REPLACE"], concatenated: true, room: 190,
+      length: 200, unit: "BYTE", comparedSize: 200, comparedUnit: "BYTE", unitSource: "OPTION", typeSource: null, functions: ["REPLACE"], concatenated: true, room: 190,
       argumentOf: null, routine: ADD_MACRO, callCount: 1, callPath: "mc.sql", callLine: 26 });
     expect(text(placeDetail(say, vText))).toEqual([
       "declared `varchar2(200)` · [BYTE | no unit written: BYTE, the index's default]",
@@ -497,7 +497,7 @@ describe("placeDetail", () => {
     const STATUS = { key: "forms:SHOP_DESK/ORDERS/STATUS", kind: "FORMS_ITEM", display: "SHOP_DESK/ORDERS/STATUS", external: false, name: "STATUS" };
     const module = "shop_desk_fmb.xml";
     const queried = place({ source: "BLOCK_QUERY", path: module, line: null, column: null, container: STATUS, target: STATUS,
-      targetWritten: "SHOP_DESK/ORDERS/STATUS", declaredType: "CHAR", length: 30, unit: "CHAR", size: 30, sizeUnit: "CHAR", typeSource: null });
+      targetWritten: "SHOP_DESK/ORDERS/STATUS", declaredType: "CHAR", length: 30, unit: "CHAR", comparedSize: 30, comparedUnit: "CHAR", typeSource: null });
 
     it("lists the block's query as a way the value arrives, in both languages", () => {
       expect(PLACE_SOURCES).toContain("BLOCK_QUERY");

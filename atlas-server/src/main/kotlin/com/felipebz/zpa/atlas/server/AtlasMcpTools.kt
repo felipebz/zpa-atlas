@@ -102,19 +102,24 @@ internal class AtlasMcpTools(
         var full = toolAnswer(Answer(read.run, detail.copy(partners = emptyList())))
         if (bodies.isNotEmpty()) full = full.withResult(BODIES, JsonArray(bodies.map(::place)))
         specs.firstOrNull()?.let { full = full.withResult("spec", place(it)) }
-        // Over the size cap, every list is cut further, halving the limit, down to one item each; the marker says the
-        // limit kept and the one asked for.
-        fun marked(fitted: JsonObject, limit: Int) = if (limit == listLimit) fitted else McpAnswers.markCut(
-            fitted, JsonObject(mapOf("listLimit" to JsonPrimitive(limit), "asked" to JsonPrimitive(listLimit)))
-        )
-        val budget = budget(args)
-        var limit = listLimit
-        var fitted = truncateLists(full, limit)
-        while (McpAnswers.length(marked(fitted, limit)) > budget && limit > 1) {
-            limit /= 2
-            fitted = truncateLists(full, limit)
+        // Over the size cap, every list is cut to the largest limit that fits, down to one item each; the marker says the
+        // limit kept and the one asked for. A smaller limit never gives a longer answer, so the largest is searched by halves.
+        fun marked(limit: Int): JsonObject {
+            val fitted = truncateLists(full, limit)
+            return if (limit == listLimit) fitted else McpAnswers.markCut(
+                fitted, JsonObject(mapOf("listLimit" to JsonPrimitive(limit), "asked" to JsonPrimitive(listLimit)))
+            )
         }
-        return marked(fitted, limit)
+        val budget = budget(args)
+        fun fits(limit: Int) = McpAnswers.length(marked(limit)) <= budget
+        if (fits(listLimit)) return marked(listLimit)
+        var low = 1
+        var high = listLimit - 1
+        while (low < high) {
+            val middle = (low + high + 1) / 2
+            if (fits(middle)) low = middle else high = middle - 1
+        }
+        return marked(low)
     }
 
     private fun findReferencingKeys(args: Arguments): JsonElement {
@@ -216,15 +221,18 @@ internal class AtlasMcpTools(
         val key = args.requiredString("key")
         val dimensions = dimensions(args)
         val include = include(args, key)
+        val offset = args.int("offset", 0..Int.MAX_VALUE) ?: 0
         val answer = index.groupUsages(
             key,
             dimensions,
             usageFilter(args, include),
-            args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT)
+            args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT),
+            offset
         )
         if (answer.result == null) throw unknownEntity(key)
         val answered = JsonObject(toolAnswer(answer) + ("included" to included(include)))
-        return fitResultList(args, answered, GROUPS)
+        // The groups are in a fixed order, so a cut page goes on at the offset after its last group kept.
+        return fitResultList(args, answered, GROUPS, nextOffset(offset))
     }
 
     private fun unknownEntity(key: String) =
@@ -264,15 +272,17 @@ internal class AtlasMcpTools(
     private fun groupOccurrences(args: Arguments): JsonElement {
         val dimensions = dimensions(args)
         val query = args.occurrenceQuery()
+        val offset = args.int("offset", 0..Int.MAX_VALUE) ?: 0
         val answer = index.groupOccurrences(
             query,
             dimensions,
-            args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT)
+            args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT),
+            offset
         )
         // Without a filter the groups are the whole index's: said in the answer, for an agent that thought it sent one.
         val answered =
             toolAnswer(answer).let { if (filtered(query)) it else JsonObject(it + ("wholeIndex" to JsonPrimitive(true))) }
-        return fitResultList(args, answered, GROUPS)
+        return fitResultList(args, answered, GROUPS, nextOffset(offset))
     }
 
     /** Whether [query] narrows the occurrences: a modifier alone (inside, container_inside, candidates) does not. */

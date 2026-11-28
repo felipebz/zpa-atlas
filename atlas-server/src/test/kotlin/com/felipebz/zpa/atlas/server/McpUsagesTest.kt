@@ -157,4 +157,25 @@ class McpUsagesTest {
         assertThat(JsonObject(whole - "wholeIndex")).isEqualTo(toolAnswer(index.groupOccurrences(OccurrenceQuery(), listOf(GroupDimension.ROLE), McpLimits.GROUP_DEFAULT)))
         assertThat(client.call("group_occurrences", args { put("group_by", strings("ROLE")); put("path", "hr/") }).json().jsonObject).doesNotContainKey("wholeIndex")
     }
+
+    @Test
+    fun `group_usages pages on from nextOffset, each group once, in the order of one page`() = mcp { client ->
+        fun call(offset: Int?, limit: Int) = args {
+            put("key", "db:HR.PACK_PROCESS"); put("include", strings("CHILDREN")); put("group_by", strings("CONTAINER", "ROLE")); put("limit", limit)
+            offset?.let { put("offset", it) }
+        }
+        val whole = client.call("group_usages", call(null, 100)).json().jsonObject["result"]!!.jsonObject
+        val all = whole["groups"]!!.jsonArray.toList()
+        assertThat(all.size).isGreaterThan(2)
+        assertThat(whole).doesNotContainKey("nextOffset")
+        val paged = ArrayList<JsonElement>()
+        var offset: Int? = 0
+        while (offset != null) {
+            val page = client.call("group_usages", call(offset, 2)).json().jsonObject["result"]!!.jsonObject
+            assertThat(page["totalGroups"]).isEqualTo(whole["totalGroups"])
+            paged.addAll(page["groups"]!!.jsonArray)
+            offset = page["nextOffset"]?.jsonPrimitive?.content?.toInt()
+        }
+        assertThat(paged).isEqualTo(all)
+    }
 }
