@@ -135,7 +135,7 @@ internal class AtlasMcpTools(
         val offset = args.int("offset", 0..Int.MAX_VALUE) ?: 0
         val concatenated = args.boolean("concatenated") ?: false
         val verdicts = args.list("verdicts").takeIf { it.isNotEmpty() }?.let(PlaceFilter::verdicts)
-        val filter = PlaceFilter(args.int("size", 1..Int.MAX_VALUE), verdicts, concatenated = concatenated)
+        val filter = PlaceFilter(args.int("size", 1..Int.MAX_VALUE), verdicts, concatenated = concatenated, growing = args.list("growing").toSet())
         val answer = index.columnPlaces(
             key,
             filter,
@@ -167,7 +167,8 @@ internal class AtlasMcpTools(
             args.int("size", 1..Int.MAX_VALUE),
             args.int("hops", 1..McpLimits.WRITTEN_HOPS_MAX) ?: 1,
             offset,
-            args.size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT)
+            args.size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT),
+            args.list("growing").toSet()
         )
         if (answer.result == null) throw unknownEntity(key)
         // again is false on almost every row: left out then, as a null field is.

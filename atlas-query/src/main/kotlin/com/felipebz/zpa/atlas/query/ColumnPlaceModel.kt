@@ -132,14 +132,16 @@ data class SizeCount(val size: Int, val count: Int)
 /**
  * Which places of a column to list: compared with [size] (the column's when null), those of [verdicts] (all but
  * [Verdict.FOLLOWS] when null), whose target, routine, package or file has every word of [text], read by [source], and
- * with [concatenated] those where the value is one part of a concatenation too.
+ * with [concatenated] those where the value is one part of a concatenation too. The [growing] columns (keys) grow to
+ * hold `S` in the same change: a place anchored to one of them follows it.
  */
 data class PlaceFilter(
     val size: Int? = null,
     val verdicts: Set<Verdict>? = null,
     val text: String? = null,
     val source: String? = null,
-    val concatenated: Boolean = false
+    val concatenated: Boolean = false,
+    val growing: Set<String> = emptySet()
 ) {
     val listed: Set<Verdict> get() = verdicts ?: (Verdict.entries.toSet() - Verdict.FOLLOWS)
 

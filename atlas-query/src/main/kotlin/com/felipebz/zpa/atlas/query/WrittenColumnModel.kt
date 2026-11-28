@@ -47,7 +47,8 @@ enum class NotFollowed { TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND, CALL_NOT_RESOLVED
  *
  * [sure] when at least one of those writes is; else [doubts] ([LinkDoubt]), with the [functions] the value goes
  * through, outer first, and whether it is [concatenated]. Against a size `S` of [from]'s value: [verdict] (`FITS`,
- * `SMALLER`, `UNKNOWN` with [verdictReason]), and [room] for a concatenated value that fits. [again] for a column a link
+ * `SMALLER`, `UNKNOWN` with [verdictReason]; `FOLLOWS` for a column of the set that grows with [from]), and [room]
+ * for a concatenated value that fits. [again] for a column a link
  * reached at an earlier hop (or the column asked about), not followed on from there.
  */
 @Serializable

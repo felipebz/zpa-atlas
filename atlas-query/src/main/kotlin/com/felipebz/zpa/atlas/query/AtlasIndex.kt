@@ -107,15 +107,17 @@ class AtlasIndex(
 
     /**
      * The columns written with the value of the column [key] ([WrittenColumnsReader]), [hops] links away at most (1 to
-     * 3), [limit] rows (1 to 1000) from [offset], each against the size [size] (the column's when null). Null when there
-     * is no such entity.
+     * 3), [limit] rows (1 to 1000) from [offset], each against the size [size] (the column's when null); a column of
+     * [growing] (keys of the columns that grow with it) follows. Null when there is no such entity.
      */
-    fun writtenColumns(key: String, size: Int? = null, hops: Int = 1, offset: Int = 0, limit: Int = 100): Answer<WrittenColumnsPage?> {
+    fun writtenColumns(
+        key: String, size: Int? = null, hops: Int = 1, offset: Int = 0, limit: Int = 100, growing: Set<String> = emptySet()
+    ): Answer<WrittenColumnsPage?> {
         if (size != null && size < 1) throw InvalidQueryException("size must be at least 1")
         if (hops !in 1..3) throw InvalidQueryException("hops must be between 1 and 3")
         checkOffset(offset)
         if (limit !in 1..1000) throw InvalidQueryException("limit must be between 1 and 1000")
-        return read { connection, _ -> WrittenColumnsReader(connection).read(key, size, hops, offset, limit) }
+        return read { connection, _ -> WrittenColumnsReader(connection).read(key, size, hops, offset, limit, growing) }
     }
 
     /** As [columnPlaceGroups], as rows: by verdict, then by file and line, [limit] from [offset]. */

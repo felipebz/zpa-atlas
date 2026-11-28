@@ -231,12 +231,13 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
     }
     get("/places") {
         val filter = PlaceFilter(call.int("size"), call.list("verdicts")?.let(PlaceFilter::verdicts), call.optional("text"), call.optional("source"),
-            call.boolean("concatenated") ?: false)
+            call.boolean("concatenated") ?: false, call.list("growing")?.toSet().orEmpty())
         val answer = index.columnPlaceGroups(call.required("key"), filter, call.int("offset") ?: 0, call.int("limit") ?: 15)
         call.respondEntityAnswer(answer)
     }
     get("/written-columns") {
-        val answer = index.writtenColumns(call.required("key"), call.int("size"), call.int("hops") ?: 1, call.int("offset") ?: 0, call.int("limit") ?: 100)
+        val answer = index.writtenColumns(call.required("key"), call.int("size"), call.int("hops") ?: 1, call.int("offset") ?: 0, call.int("limit") ?: 100,
+            call.list("growing")?.toSet().orEmpty())
         call.respondEntityAnswer(answer)
     }
     get("/source") {

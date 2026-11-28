@@ -100,6 +100,16 @@ class WrittenColumnsTest {
           update other set bank_no = nvl(v_acct.bank_no, 1);
         end;
         /
+        create table site (site_no number(6));
+        create table lot (lot_id number(8), site_no number(6));
+        create table site_copy (site_no number(6));
+        create or replace procedure take_site(p_id number) is
+          v_site lot.site_no%type;
+        begin
+          select site_no into v_site from site where site_no = p_id;
+          insert into site_copy (site_no) select site_no from site;
+        end;
+        /
     """.trimIndent() + "\n"
 
     private lateinit var index: AtlasIndex
@@ -167,6 +177,22 @@ class WrittenColumnsTest {
         val page = index.writtenColumns("db:SHOP.PARCEL.SKU").result!!
         assertThat(page.rows.map { short(it.column.key) }).containsExactly("SHELF.LABEL")
         assertThat(page.notFollowed).containsExactly(Count("CALL_NOT_RESOLVED", 1), Count("ROUTINE_NOT_INDEXED", 1))
+    }
+
+    @Test
+    fun `a column of the growing set follows the change, in the places anchored to it and as a written column`() {
+        val all = PlaceFilter(size = 8, verdicts = Verdict.entries.toSet())
+        fun verdicts(filter: PlaceFilter) = index.columnPlaces("db:SHOP.SITE.SITE_NO", filter).result!!.rows.map { "${it.targetWritten} ${it.placeClass} ${it.verdict} ${it.fitsUpTo}" }
+        assertThat(verdicts(all)).containsExactly("v_site ANCHORED_ELSEWHERE SMALLER 6")
+        val growing = setOf("db:SHOP.LOT.SITE_NO", "db:SHOP.SITE.SITE_NO")
+        assertThat(verdicts(all.copy(growing = growing))).containsExactly("v_site ANCHORED_ELSEWHERE FOLLOWS null")
+        val groups = index.columnPlaceGroups("db:SHOP.SITE.SITE_NO", PlaceFilter(size = 8, growing = growing)).result!!
+        assertThat(groups.counts.single { it.name == "FOLLOWS" }.count to groups.fitsUpTo).isEqualTo(1 to emptyList<SizeCount>())
+        fun written(growing: Set<String>) = index.writtenColumns("db:SHOP.SITE.SITE_NO", 8, growing = growing).result!!.rows.map { "${short(it.column.key)} ${it.verdict}" }
+        assertThat(written(emptySet())).containsExactly("SITE_COPY.SITE_NO SMALLER")
+        assertThat(written(setOf("db:SHOP.SITE_COPY.SITE_NO"))).containsExactly("SITE_COPY.SITE_NO FOLLOWS")
+        assertThatThrownBy { written(setOf("db:SHOP.SITE", "db:SHOP.NO_SUCH.COL")) }.isInstanceOf(InvalidQueryException::class.java)
+            .hasMessage("Not a column of the index, in growing: db:SHOP.SITE, db:SHOP.NO_SUCH.COL")
     }
 
     @Test

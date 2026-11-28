@@ -60,6 +60,7 @@ internal class McpSchemas(private val codes: Codes) {
             "false (the default): the places the value lands in alone; true: those where it is one part " +
                 "of a concatenation (a message built from several columns) too, which a column may have thousands of."
         )
+        stringArray("growing", GROWING_DESCRIPTION + " A place anchored to one of them (%TYPE) then has verdict FOLLOWS, as one anchored to this column.")
     }
 
     fun findOccurrences() = schema(emptyList()) {
@@ -128,6 +129,7 @@ internal class McpSchemas(private val codes: Codes) {
         integer("hops", 1..McpLimits.WRITTEN_HOPS_MAX, 1, "How many links to follow: 1, the columns written from this one; 2 and 3 follow each of them on.")
         integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
         size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT)
+        stringArray("growing", GROWING_DESCRIPTION + " A written column among them has verdict FOLLOWS: it needs no look of its own.")
     }
 
     fun getValues() = schema(listOf("key")) {
@@ -267,6 +269,9 @@ internal class McpSchemas(private val codes: Codes) {
         private const val KEY_DESCRIPTION = "An entity key, as search_entities or another answer gives it."
         private const val AFTER_DESCRIPTION = "The nextAfter of the previous page."
         private const val OFFSET_DESCRIPTION = "The nextOffset of the previous page."
+        private const val GROWING_DESCRIPTION = "The COLUMN keys that grow in the same change, each to hold a value of " +
+            "size S: the referencing columns (find_referencing_keys), the written columns (find_written_columns) the " +
+            "change also widens. The column asked about may be among them; a key that is not a column is refused."
         private const val GROUP_LIMIT_DESCRIPTION = "The first groups by count; totalGroups counts them all."
 
         /** The scopes find_usages, group_usages and find_impact can add to the entity asked for (`include`). */

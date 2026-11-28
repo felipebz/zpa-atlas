@@ -182,6 +182,7 @@ internal class PlaceReader(private val connection: Connection) {
         val own = PlaceVerdicts.size(datatype, optionUnit)
         val column = ColumnSize(own?.datatype, own?.length, own?.unit, own?.scale)
         val size = filter.size ?: own?.length
+        val growing = growingColumns(connection, filter.growing)
         val rows = connection.query(
             """$SCOPE SELECT r.key, r.kind, r.display, r.external, r.name, p.column_id <> ?, p.source, p.bulk, f.path, p.start_line, p.start_col,
                       c.key, c.kind, c.display, c.external, c.name, p.target_written,
@@ -190,7 +191,7 @@ internal class PlaceReader(private val connection: Connection) {
                       a.key, a.kind, a.display, a.external, a.name, g.key, g.kind, g.display, g.external, g.name,
                       p.call_count, p.call_path, p.call_line, p.concatenated,
                       p.unit_source, p.unit_compiled_owner, p.unit_compiled_name, p.unit_compiled_type, sd.datatype, cp.name, p.id,
-                      p.kept_length, p.kept_unit, p.skipped, p.skipped_unit
+                      p.kept_length, p.kept_unit, p.skipped, p.skipped_unit, p.type_source_id
                FROM column_place p JOIN entity r ON r.id = p.column_id JOIN source_file f ON f.id = p.file_id
                LEFT JOIN entity c ON c.id = p.container_entity_id LEFT JOIN entity cp ON cp.id = c.parent_id
                LEFT JOIN entity t ON t.id = p.target_entity_id
@@ -198,7 +199,7 @@ internal class PlaceReader(private val connection: Connection) {
                LEFT JOIN entity a ON a.id = p.argument_parameter_id LEFT JOIN entity g ON g.id = p.argument_routine_id
                WHERE p.column_id IN (SELECT id FROM viewed)""",
             listOf(id, id)
-        ) { rs -> row(rs, optionUnit, size, column) }
+        ) { rs -> row(rs, optionUnit, size, column, growing) }
         val words = filter.text?.lowercase(Locale.ROOT)?.split(WHITESPACE)?.filter { it.isNotEmpty() }.orEmpty()
         val matching = rows.filter { matches(it, filter, words) }
         val filtered = if (filter.concatenated) matching else matching.filter { !it.place.concatenated }
@@ -215,11 +216,15 @@ internal class PlaceReader(private val connection: Connection) {
         )
     }
 
-    /** The place on the current row of [rs], with its verdict against [size] and [column], recorded in [placeIds]. */
-    private fun row(rs: ResultSet, optionUnit: String, size: Int?, column: ColumnSize): Row {
+    /**
+     * The place on the current row of [rs], with its verdict against [size] and [column], recorded in [placeIds]; one
+     * anchored to a column of [growing] follows the change, as one anchored to [column] does.
+     */
+    private fun row(rs: ResultSet, optionUnit: String, size: Int?, column: ColumnSize, growing: Set<Long>): Row {
         fun summary(first: Int) = rs.getString(first)?.let { EntitySummary(it, rs.getString(first + 1), rs.getString(first + 2), rs.getInt(first + 3) == 1, rs.getString(first + 4)) }
         fun int(index: Int) = (rs.getObject(index) as Number?)?.toInt()
         val placeClass = rs.getString(24)
+        val decidedClass = if (placeClass == "ANCHORED_ELSEWHERE" && (rs.getObject(62) as Number?)?.toLong() in growing) "ANCHORED_TO_COLUMN" else placeClass
         val length = int(26)
         val unit = rs.getString(27)
         val concatenated = rs.getInt(50) == 1
@@ -227,10 +232,10 @@ internal class PlaceReader(private val connection: Connection) {
         // What SUBSTR keeps is compared where a size is.
         val kept = Kept(int(58), rs.getString(59), int(60), rs.getString(61)).takeIf { it.length != null || it.skipped != null }
         val limit = PlaceVerdicts.limit(kept, size, column.unit).takeIf { placeClass == "FIXED_SIZE" || placeClass == "ANCHORED_ELSEWHERE" }
-        val decided = PlaceVerdicts.decide(placeClass, length, unit, other, Against(size, column.unit, limit), concatenated)
+        val decided = PlaceVerdicts.decide(decidedClass, length, unit, other, Against(size, column.unit, limit), concatenated)
         val fitsUpTo = PlaceVerdicts.fitsUpTo { s ->
             val keptAt = PlaceVerdicts.limit(kept, s, column.unit).takeIf { placeClass == "FIXED_SIZE" || placeClass == "ANCHORED_ELSEWHERE" }
-            PlaceVerdicts.decide(placeClass, length, unit, other, Against(s, column.unit, keptAt), concatenated).verdict
+            PlaceVerdicts.decide(decidedClass, length, unit, other, Against(s, column.unit, keptAt), concatenated).verdict
         }
         val (shown, shownUnit, unitSource) = when {
             placeClass == "FIXED_SIZE" -> Triple(length, unit, rs.getString(51))
@@ -311,6 +316,20 @@ internal class PlaceReader(private val connection: Connection) {
         private const val SCOPE = """WITH RECURSIVE viewed(id) AS (
             SELECT ? UNION SELECT r.from_id FROM relation r JOIN viewed v ON r.to_id = v.id AND r.kind = 'VIEW_BASE')"""
     }
+}
+
+/**
+ * The ids of the columns [keys] names, which grow with the column asked about; a key that is not a column of the index
+ * is refused, by name.
+ */
+internal fun growingColumns(connection: Connection, keys: Set<String>): Set<Long> {
+    if (keys.isEmpty()) return emptySet()
+    val found = connection.query(
+        "SELECT key, id FROM entity WHERE kind = 'COLUMN' AND key IN (${keys.joinToString(",") { "?" }})", keys.toList()
+    ) { it.getString(1) to it.getLong(2) }.toMap()
+    val unknown = keys.filter { it !in found }
+    if (unknown.isNotEmpty()) throw InvalidQueryException("Not a column of the index, in growing: ${unknown.joinToString(", ")}")
+    return found.values.toSet()
 }
 
 /** [ColumnPlace.callersNotFollowed] of a parameter of Forms module code, whose calls the index does not follow to their arguments. */
