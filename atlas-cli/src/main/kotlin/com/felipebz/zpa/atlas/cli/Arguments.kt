@@ -62,6 +62,13 @@ class IndexArguments {
     )
     var incremental: Boolean = false
 
+    @Parameter(
+        names = ["--oracle-offline"],
+        description = "Load the Oracle dictionary from the one an earlier --incremental run with the database kept beside the index " +
+            "(<index>.dictionary), without connecting to the database or checking that it did not change; no password is needed"
+    )
+    var oracleOffline: Boolean = false
+
     @Parameter(names = ["--phase-times"], description = "Print to stderr, after the usual lines, the time and peak heap of each phase of the run")
     var phaseTimes: Boolean = false
 

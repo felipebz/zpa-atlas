@@ -73,7 +73,9 @@ class ProjectFile(
         private val REQUIRED = listOf("sources", "index")
 
         /** The options of `index` that belong to the machine, by the key a project file might give them under. */
-        private val MACHINE_OPTIONS = mapOf("threads" to "--threads", "incremental" to "--incremental", "phaseTimes" to "--phase-times")
+        private val MACHINE_OPTIONS = mapOf(
+            "threads" to "--threads", "incremental" to "--incremental", "phaseTimes" to "--phase-times", "offline" to "--oracle-offline"
+        )
 
         /** The keys whose value is a list: a YAML list, or the comma-separated text the option takes. */
         private val LISTS = setOf("extensions", "oracle.schemas", "oracle.relations")

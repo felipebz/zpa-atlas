@@ -38,11 +38,13 @@ class OracleSettings(
 
         /**
          * The settings when Oracle metadata is requested (`--oracle-url`), null otherwise. [about] gives the message of a
-         * value that does not name its option, with that option: unchanged by default.
+         * value that does not name its option, with that option: unchanged by default. Without [passwordRequired] (a run
+         * that does not connect), a password variable that is not set gives an empty password.
          */
         fun from(
             args: OracleOptions,
             about: (option: String, message: String) -> String = { _, message -> message },
+            passwordRequired: Boolean = true,
             environment: (String) -> String?
         ): OracleSettings? {
             val anyOption = args.oracleUrl.isNotBlank() || args.oracleUser.isNotBlank() || args.oracleSchemas.isNotBlank() ||
@@ -69,6 +71,7 @@ class OracleSettings(
             val variable = args.oraclePasswordEnv
             if (variable.isBlank()) throw CliValidationException("--oracle-password-env must name an environment variable")
             val password = environment(variable)
+            if (password.isNullOrEmpty() && !passwordRequired) return OracleSettings(args.oracleUrl, args.oracleUser, "", schemas, relations)
             if (password.isNullOrEmpty()) {
                 throw CliValidationException(about("--oracle-password-env", "The database password environment variable '$variable' is not set"))
             }

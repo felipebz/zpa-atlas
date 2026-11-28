@@ -20,6 +20,7 @@ zpa-atlas stats atlas.db
 | `--oracle-…` | Read the Oracle dictionary: see [Using the Oracle dictionary](#using-the-oracle-dictionary). |
 | `--project` | Take the options from a project file: see [Project files](#project-files). |
 | `--incremental` | Walk only the files a change can affect: see [Incremental indexing](#incremental-indexing). |
+| `--oracle-offline` | Away from the database, use the dictionary an earlier `--incremental` run kept, without connecting or checking that the database did not change; give the Oracle options it was kept with, no password. The run stops, saying why, when the kept dictionary cannot answer it. |
 | `--threads` | How many files to read at once. Default: the number of processors. |
 | `--phase-times` | Print how long each phase took, and the slowest files. |
 

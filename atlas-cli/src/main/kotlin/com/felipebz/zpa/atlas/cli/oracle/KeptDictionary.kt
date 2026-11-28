@@ -52,6 +52,49 @@ internal object KeptDictionary {
 
     fun pathFor(index: Path): Path = index.toAbsolutePath().resolveSibling(index.fileName.toString() + ".dictionary")
 
+    /** A kept dictionary an offline run replays ([offline]), read and checked before the sources are read. */
+    class Offline internal constructor(internal val path: Path, internal val kept: Kept, internal val settings: OracleSettings, internal val compilationSchema: String?)
+
+    private const val REFRESH = "index once with the database and --incremental to keep it again"
+
+    /**
+     * The file kept beside [index], for a run that does not read the database at all ([loadOffline]): it must be whole
+     * and kept with the same [inputs], but the JDBC driver, which a replay does not use. What it holds is checked
+     * against the sources only by the replay.
+     *
+     * @throws CliExecutionException when there is no usable kept file, or it was kept with other inputs
+     */
+    fun offline(settings: OracleSettings, compilationSchema: String?, index: Path): Offline {
+        val path = pathFor(index)
+        var unreadable = "cut short, altered, or of another format"
+        val kept = read(path) { unreadable = it } ?: throw CliExecutionException(
+            if (Files.exists(path)) "The kept dictionary $path cannot be used ($unreadable): $REFRESH"
+            else "--oracle-offline: there is no kept dictionary $path; $REFRESH"
+        )
+        val inputs = inputs(settings, compilationSchema, null)
+        inputs.keys.firstOrNull { kept.inputs[it] != inputs[it] }?.let { input ->
+            throw CliExecutionException("The kept dictionary $path was loaded with another $input: $REFRESH, or give the options it was kept with")
+        }
+        return Offline(path, kept, settings, compilationSchema)
+    }
+
+    /**
+     * The dictionary replayed from [offline] without reading the database: no connection, no check that the database
+     * did not change since the file was kept.
+     *
+     * @throws CliExecutionException when the sources' [writtenNames] ask the dictionary for something it does not hold
+     */
+    fun loadOffline(offline: Offline, writtenNames: Set<String>): Outcome {
+        val (path, kept) = offline.path to offline.kept
+        var miss = ""
+        val (loaded, replayed) = replay(offline.settings, offline.compilationSchema, writtenNames, kept) { miss = it }
+            ?: throw CliExecutionException("The kept dictionary $path does not answer this run ($miss): $REFRESH")
+        val keptOn = java.time.LocalDateTime.ofInstant(Files.getLastModifiedTime(path).toInstant(), java.time.ZoneId.systemDefault())
+            .truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toString().replace('T', ' ')
+        return Outcome(loaded, "Oracle dictionary: the one kept on $keptOn, ${kept.callCount} calls replayed in $replayed ms, without the database " +
+            "(what changed in it since is not seen)")
+    }
+
     /** The dictionary loaded, and how: what the phase notes say. */
     class Outcome(val loaded: LoadedMetadata, val note: String)
 
@@ -79,18 +122,22 @@ internal object KeptDictionary {
         return Outcome(loadAndKeep(settings, compilationSchema, writtenNames, live, path, inputs, kept?.owners.orEmpty()), "Oracle dictionary: loaded, as $reason")
     }
 
-    /** The dictionary replayed from [kept], and how long it took; null when the load asked for anything else. */
-    private fun replay(settings: OracleSettings, compilationSchema: String?, writtenNames: Set<String>, kept: Kept): Pair<LoadedMetadata, Long>? {
+    /** The dictionary replayed from [kept], and how long it took; null when the load asked for anything else, which [missed] is told. */
+    private fun replay(
+        settings: OracleSettings, compilationSchema: String?, writtenNames: Set<String>, kept: Kept, missed: (String) -> Unit = {}
+    ): Pair<LoadedMetadata, Long>? {
         val started = System.nanoTime()
         val replaying = ReplayingDataSource(InflaterInputStream(ByteArrayInputStream(kept.bytes)), kept.callCount)
         val loaded = try {
             OracleMetadataLoader.load(settings, compilationSchema, replaying, writtenNames)
         } catch (e: ReplayMismatch) {
             LOG.info("The kept dictionary does not answer this load: ${e.message}")
+            missed("the sources ask the dictionary for something it does not hold")
             return null
         }
         if (!replaying.complete) {
             LOG.info("The kept dictionary does not answer this load: it holds calls this load did not make")
+            missed("the sources no longer ask the dictionary for everything it holds")
             return null
         }
         return loaded to (System.nanoTime() - started) / 1_000_000
@@ -133,17 +180,21 @@ internal object KeptDictionary {
             OracleMetadataLoader.redact(e.message, settings))
     }
 
-    /** What the load depends on besides the database: the password is never one of them. */
-    private fun inputs(settings: OracleSettings, compilationSchema: String?, driver: Driver): Map<String, String> = linkedMapOf(
+    /**
+     * What the load depends on besides the database: the password is never one of them. Without a [driver] (a run that
+     * does not connect), the JDBC driver is left out.
+     */
+    private fun inputs(settings: OracleSettings, compilationSchema: String?, driver: Driver?): Map<String, String> = linkedMapOf(
         "format" to FORMAT.toString(),
         "URL" to settings.url,
         "user" to settings.user,
         "schemas" to settings.schemas.joinToString(","),
         "relations" to settings.relations.joinToString(",") { "${it.first}.${it.second}" },
-        "compilation schema" to compilationSchema.orEmpty(),
-        "JDBC driver" to "${driver.javaClass.name} ${driver.majorVersion}.${driver.minorVersion} ${jarDigest(driver.javaClass)}",
-        "ZPA build" to listOf(AstScanner::class.java, OracleMetadataAcquisition::class.java).joinToString(" ") { jarDigest(it) }
-    )
+        "compilation schema" to compilationSchema.orEmpty()
+    ).apply {
+        if (driver != null) put("JDBC driver", "${driver.javaClass.name} ${driver.majorVersion}.${driver.minorVersion} ${jarDigest(driver.javaClass)}")
+        put("ZPA build", listOf(AstScanner::class.java, OracleMetadataAcquisition::class.java).joinToString(" ") { jarDigest(it) })
+    }
 
     private fun jarDigest(type: Class<*>): String {
         val location = type.protectionDomain?.codeSource?.location ?: return "unknown"
@@ -153,7 +204,7 @@ internal object KeptDictionary {
     }
 
     /** A kept dictionary: its inputs, the database check it gave, the schemas the load read, and the calls, compressed. */
-    private class Kept(val inputs: Map<String, String>, val fingerprint: String, val owners: Set<String>, val callCount: Long, val bytes: ByteArray)
+    internal class Kept(val inputs: Map<String, String>, val fingerprint: String, val owners: Set<String>, val callCount: Long, val bytes: ByteArray)
 
     private fun write(target: Path, kept: Kept) {
         val temporary = Files.createTempFile(target.parent, target.fileName.toString(), ".tmp")
@@ -180,8 +231,8 @@ internal object KeptDictionary {
         }
     }
 
-    /** The kept dictionary at [source]; null when there is none, or it is not a whole file of this format. */
-    private fun read(source: Path): Kept? {
+    /** The kept dictionary at [source]; null when there is none, or it is not a whole file of this format, after telling [unreadable] why it cannot be read. */
+    private fun read(source: Path, unreadable: (String) -> Unit = { LOG.info("The kept dictionary cannot be read: $it") }): Kept? {
         if (!Files.isRegularFile(source)) return null
         return try {
             DataInputStream(Files.newInputStream(source).buffered(1 shl 16)).use { input ->
@@ -199,7 +250,7 @@ internal object KeptDictionary {
                 Kept(inputs, fingerprint, owners, calls, bytes)
             }
         } catch (e: IOException) {
-            LOG.info("The kept dictionary cannot be read: ${e.message}")
+            unreadable(if (e is EOFException) "it ends early" else e.message ?: e.javaClass.simpleName)
             null
         }
     }

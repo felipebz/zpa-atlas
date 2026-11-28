@@ -34,6 +34,14 @@ class OracleSettingsTest {
     }
 
     @Test
+    fun `a run that does not connect needs no password, and one that connects does`() {
+        val args = arguments(schemas = "test")
+        assertThat(OracleSettings.from(args.oracle, passwordRequired = false) { null }!!.password).isEmpty()
+        assertThatThrownBy { OracleSettings.from(args.oracle) { null } }.isInstanceOf(CliValidationException::class.java)
+            .hasMessageContaining("ZPA_ORACLE_PASSWORD")
+    }
+
+    @Test
     fun `malformed quoted names are rejected`() {
         assertThatThrownBy { settings(arguments(schemas = "\"\"")) }.isInstanceOf(CliValidationException::class.java)
         assertThatThrownBy { settings(arguments(schemas = "te\"st")) }.isInstanceOf(CliValidationException::class.java)

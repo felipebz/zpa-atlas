@@ -46,7 +46,10 @@ private fun index(args: IndexArguments, environment: (String) -> String?, given:
             validated("--database-version") { ConditionalCompilationSettings.parseVersion(it) }
         }
         val flags = validated("--ccflags") { ConditionalCompilationSettings.parseFlags(args.ccflags) }
-        val settings = OracleSettings.from(args.oracle, ::about, environment)
+        val settings = OracleSettings.from(args.oracle, ::about, passwordRequired = !args.oracleOffline, environment = environment)
+        if (args.oracleOffline && settings == null) {
+            throw CliValidationException("--oracle-offline requires the Oracle options the dictionary was kept with: --oracle-url, --oracle-user and --oracle-schemas or --oracle-relations")
+        }
         val compilationSchema = OracleSettings.compilationSchema(args)
         val schemaPaths = args.schemaPaths.trim().also { validated("--schema-paths") { ProjectSchemaPaths.parse(sources, it) } }
         val lengthSemantics = args.nlsLengthSemantics.trim().uppercase().takeIf { it in LENGTH_SEMANTICS }
@@ -59,10 +62,15 @@ private fun index(args: IndexArguments, environment: (String) -> String?, given:
     // The readers' JARs stay open for the whole run, and are closed when it ends.
     RunProgress(System.err).use { progress ->
         moduleReaders().use { readers ->
-            // Before the sources are read: what is wrong with the database fails the run at once.
-            val database = checked.settings?.let { settings ->
+            // Before the sources are read: what is wrong with the database fails the run at once. Offline, there is none.
+            val database = checked.settings?.takeUnless { args.oracleOffline }?.let { settings ->
                 val step = progress.start("dictionary", "connecting to the database as ${settings.user}")
                 OracleMetadataLoader.connect(settings, applicationHome().resolve("drivers"), args.incremental).also { step.end("connected") }
+            }
+            // The kept file stands for the database: what is wrong with it fails the run at once too. The replay waits for the sources.
+            val offline = checked.settings?.takeIf { args.oracleOffline }?.let { settings ->
+                val step = progress.start("dictionary", "checking the kept dictionary")
+                KeptDictionary.offline(settings, checked.compilationSchema, Path.of(args.out)).also { step.end("kept with these options") }
             }
             val indexer = Indexer(progress = progress)
             // Read while the dictionary loads: the cache does not need it until the plan.
@@ -71,7 +79,7 @@ private fun index(args: IndexArguments, environment: (String) -> String?, given:
             // The sources first, so that the build of their text index overlaps the dictionary load too.
             phases?.start(PhaseTimes.READING)
             indexer.readSources(sources, extensions, encoding, Path.of(args.out), readers, keepText = args.incremental, threads = args.threads).use { read ->
-                return index(Run(args, project, phases, progress, indexer, cache, read, extensions, readers), checked, database)
+                return index(Run(args, project, phases, progress, indexer, cache, read, extensions, readers), checked, database, offline)
             }
         }
     }
@@ -83,7 +91,7 @@ private data class Run(
     val cache: PendingFactsCache?, val read: Indexer.ReadSources, val extensions: List<String>, val readers: FormsModuleReaders
 )
 
-private fun index(run: Run, checked: CheckedIndex, database: OracleMetadataLoader.ConnectedDatabase?): Int {
+private fun index(run: Run, checked: CheckedIndex, database: OracleMetadataLoader.ConnectedDatabase?, offline: KeptDictionary.Offline?): Int {
     val (args, project, phases, progress, indexer, cache, read, extensions, readers) = run
     val (sources, encoding, explicitVersion, flags, settings, compilationSchema, schemaPaths, lengthSemantics) = checked
     val oracle = settings?.let {
@@ -93,16 +101,25 @@ private fun index(run: Run, checked: CheckedIndex, database: OracleMetadataLoade
         names.end("${writtenNames.size} names found")
         phases?.start(PhaseTimes.DICTIONARY_METADATA)
         val schemas = (it.schemas + it.relations.map { relation -> relation.first }).distinct()
-        val step = progress.start("dictionary", "loading the dictionary of ${schemas.joinToString()} as ${it.user}" +
-            if (args.incremental) ", or the kept one when the database did not change" else "")
+        val step = progress.start("dictionary", when {
+            args.oracleOffline -> "loading the kept dictionary of ${schemas.joinToString()}, without the database"
+            args.incremental -> "loading the dictionary of ${schemas.joinToString()} as ${it.user}, or the kept one when the database did not change"
+            else -> "loading the dictionary of ${schemas.joinToString()} as ${it.user}"
+        })
+        var loadedNote = "loaded"
         val loaded = DictionaryLog.lines(step).use { _ ->
-            if (args.incremental) {
+            if (args.oracleOffline) {
+                KeptDictionary.loadOffline(offline!!, writtenNames).also { outcome ->
+                    phases?.notes?.add(outcome.note)
+                    loadedNote = outcome.note
+                }.loaded
+            } else if (args.incremental) {
                 KeptDictionary.load(it, compilationSchema, database!!, writtenNames, Path.of(args.out)).also { outcome -> phases?.notes?.add(outcome.note) }.loaded
             } else {
                 OracleMetadataLoader.load(it, compilationSchema, database!!, writtenNames)
             }
         }
-        step.end("loaded")
+        step.end(loadedNote)
         it to loaded
     }
     val dictionary = oracle?.let { (oracleSettings, loaded) ->
