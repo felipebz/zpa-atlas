@@ -220,7 +220,11 @@ enum class DocShape : StoredEnum {
     END_OF_LINE
 }
 
-/** What a call argument passes or a column write writes; see `ExpressionValues`. `DEFAULT` is only written. */
+/**
+ * What a call argument passes or a column write writes; see `ExpressionValues`. `DEFAULT` is only written, and so is
+ * `FIELD`: the field of a record written whole (`insert into t values r`, `update t set row = r`) at the column's
+ * position, which has no text of its own in the code.
+ */
 enum class ValueKind : StoredEnum {
     STRING,
     NUMBER,
@@ -229,7 +233,8 @@ enum class ValueKind : StoredEnum {
     NAME,
     BIND,
     EXPRESSION,
-    DEFAULT
+    DEFAULT,
+    FIELD
 }
 
 enum class StatementKind : StoredEnum {

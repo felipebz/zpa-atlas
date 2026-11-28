@@ -8,10 +8,9 @@ package com.felipebz.zpa.atlas.extract
 import com.felipebz.flr.api.AstNode
 import com.felipebz.zpa.api.DmlGrammar
 import com.felipebz.zpa.api.PlSqlGrammar
-import com.felipebz.zpa.api.PlSqlKeyword
 import com.felipebz.zpa.api.PlSqlPunctuator
-import com.felipebz.zpa.api.squid.SemanticAstNode
-import com.felipebz.zpa.atlas.model.*
+import com.felipebz.zpa.atlas.model.Role
+import com.felipebz.zpa.atlas.model.Status
 
 /** The columns read or written without being named, and the `REF`/`VALUE` correlation calls. */
 internal class ImplicitColumns(
@@ -67,7 +66,7 @@ internal class ImplicitColumns(
                     values = values?.let { statement.writtenValues(it, position) }.orEmpty())
             }
         } else {
-            // No value without the relation's columns, unless the statement has none to give anyway (`SET ROW`, a record).
+            // No value without the relation's columns: none is paired with a position.
             if (written != null) statement.unvalued((written as? WriteSource.None)?.reason ?: WrittenValues.COLUMNS_INCOMPLETE)
             val status = when (target.resolved.status) {
                 Status.EXTERNAL, Status.UNRESOLVED -> target.resolved.status

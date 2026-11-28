@@ -193,27 +193,29 @@ internal class IntoTargets(
      */
     fun record(field: AstNode, bySpan: Map<SourceSpan, List<OccurrenceFact>>, shapes: TypeShapes): IntoTarget? {
         val name = field.firstChild
-        val declaration = (nameBinding(name) as? NameBinding.Local)?.declaration
-        if (declaration?.kind == NameDeclarationKind.LOOP_INDEX) {
-            val iterator =
-                declaration.takeIf { it.fileId == null }?.let { shapes.iterand(it.line, it.column) }?.parentOrNull
-                    ?: return null
-            return IntoTarget(
-                spanOf(name),
-                writtenText(name),
-                null,
-                emptyList(),
-                false,
-                loopRow(iterator, bySpan, shapes),
-                null,
-                null
-            )
-        }
+        if (isLoopIndex(name)) return loopRecord(name, bySpan, shapes)
         val whole = target(field, bySpan, shapes)
         if (whole.entityKey == null && whole.local == null) return null
         // The field itself has an entity (a field of a record type): not a row record.
         if (whole.path.size != 1) return null
         return whole.copy(span = spanOf(name), written = writtenText(name), path = emptyList())
+    }
+
+    /**
+     * A record written whole ([node]: `r`, `l(i)`, `pk.g_rec`): a cursor `FOR` loop record, its row the loop's query or
+     * cursor, else the target as [target] finds it.
+     */
+    fun wholeRecord(node: AstNode, bySpan: Map<SourceSpan, List<OccurrenceFact>>, shapes: TypeShapes): IntoTarget =
+        (if (node.type == PlSqlGrammar.VARIABLE_NAME && isLoopIndex(node)) loopRecord(node, bySpan, shapes) else null)
+            ?: target(node, bySpan, shapes)
+
+    private fun isLoopIndex(name: AstNode) = (nameBinding(name) as? NameBinding.Local)?.declaration?.kind == NameDeclarationKind.LOOP_INDEX
+
+    /** The record of the cursor `FOR` loop whose index [name] names, its row the loop's query or cursor; null for a loop of another file. */
+    private fun loopRecord(name: AstNode, bySpan: Map<SourceSpan, List<OccurrenceFact>>, shapes: TypeShapes): IntoTarget? {
+        val declaration = (nameBinding(name) as? NameBinding.Local)?.declaration
+        val iterator = declaration?.takeIf { it.fileId == null }?.let { shapes.iterand(it.line, it.column) }?.parentOrNull ?: return null
+        return IntoTarget(spanOf(name), writtenText(name), null, emptyList(), false, loopRow(iterator, bySpan, shapes), null, null)
     }
 
     /**

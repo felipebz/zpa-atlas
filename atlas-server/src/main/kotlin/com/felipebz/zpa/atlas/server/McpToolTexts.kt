@@ -188,21 +188,22 @@ internal object McpToolTexts {
             "count too."
 
     private const val VALUE_KIND_NOTES =
-        "STRING, NUMBER, BOOLEAN and NAME carry a value: a string without its quotes (S, not 'S'), a number as a " +
-            "canonical number (1.5 for 1.50), TRUE or FALSE, a name as an identifier, upper case unless quoted (a " +
-            "variable, constant, column or record field: R.CODE). BIND, EXPRESSION, NULL and DEFAULT carry none, and each is one " +
-            "group: BIND a bind variable, EXPRESSION anything computed (a call, a concatenation, a sum), NULL " +
-            "null or '', DEFAULT a column written with the keyword DEFAULT (insert ... values (default), update " +
-            "... set c = default), so the column's default applies. An argument left out of a call is not indexed, " +
-            "so a parameter's default is not counted."
+        "STRING, NUMBER, BOOLEAN, NAME and FIELD carry a value: a string without its quotes (S, not 'S'), a number " +
+            "as a canonical number (1.5 for 1.50), TRUE or FALSE, a name as an identifier, upper case unless quoted (a " +
+            "variable, constant, column or record field: R.CODE). FIELD is a column written by a record whole (insert " +
+            "... values r, update ... set row = r, values l(i)), with no text of its own: value is the record (R), " +
+            "field its field at the column's position (Oracle pairs them by position, not by name). BIND, EXPRESSION, " +
+            "NULL and DEFAULT carry none, and each is one group: BIND a bind variable, EXPRESSION anything computed, " +
+            "NULL null or '', DEFAULT the keyword DEFAULT, so the column's default applies. An argument left out of a " +
+            "call is not indexed."
 
     private const val VALUE_NAMES =
-        "A NAME is grouped by what it names too, when the index knows it: entity (a variable, constant, parameter, " +
-            "column, Forms item or global; for a field R.CODE the record, with field CODE); for a field of a row record " +
-            "(cursor FOR loop record, %ROWTYPE variable, cursor's row), column, the column it stands for, or " +
-            "columnReason, why not (ROWTYPE, CURSOR, REF_CURSOR, STAR, NO_COLUMN, COLUMN_UNRESOLVED, INLINE_VIEW, " +
-            "EXPRESSION_*, SEVERAL_COLUMNS, FUNCTION_RESULT, COLUMN_NOT_INDEXED, OTHER). Two variables V of two " +
-            "routines are two groups; a name the index does not resolve has only its value."
+        "A NAME or FIELD is grouped by what it names too, when the index knows it: entity (a variable, constant, " +
+            "parameter, column, Forms item or global; for a field R.CODE, or a FIELD, the record), field; for a field " +
+            "of a row record (cursor FOR loop record, %ROWTYPE variable, cursor's row), column, the column it stands " +
+            "for, or columnReason, why not (ROWTYPE, CURSOR, STAR, NO_COLUMN, EXPRESSION_*, SEVERAL_COLUMNS, " +
+            "FUNCTION_RESULT, RECORD_NOT_KNOWN, OTHER, ...). A local V of each of two routines is two groups; an " +
+            "unresolved name has only its value."
 
     const val VALUES = "The values passed to a PARAMETER or written to a COLUMN: needs its key. Groups by valueKind and value, " +
         "most frequent first, each with its count; totalGroups counts every group. $VALUE_NAMES $VALUE_WHY " +
@@ -210,13 +211,13 @@ internal object McpToolTexts {
         "lists where it comes from. Any other kind of entity is refused."
 
     const val VALUE_SITES = "Where a PARAMETER is passed or a COLUMN is written with one value: needs key and value_kind (and " +
-        "value for STRING, NUMBER, BOOLEAN and NAME), from one get_values group; for BIND, EXPRESSION, NULL and " +
-        "DEFAULT every row of the kind matches. For a NAME, also the group's entity and column keys, field and " +
+        "value for STRING, NUMBER, BOOLEAN, NAME and FIELD), from one get_values group; for BIND, EXPRESSION, NULL " +
+        "and DEFAULT every row of the kind matches. For a NAME or FIELD, also the group's entity and column keys, field and " +
         "column_reason, each left out when the group has none: a group without entity lists only its own rows. " +
         "$VALUE_WHY Rows as in find_usages, in source order, a page at a time (nextAfter). On a parameter's row, " +
         "arguments keeps only the argument bound to that parameter (or to its spec or body twin): the call's other " +
         "arguments are left out. A column's row is whole, with the values written. An argument or value that is a " +
-        "NAME carries entity, field, column and columnReason as get_values groups do. " +
+        "NAME or FIELD carries entity, field, column and columnReason as get_values groups do. " +
         "Any other kind of entity is refused. $PATHS"
 
     const val GROUP = "Counts occurrences across the code, by routine, entity, role, file, status or value: needs group_by " +

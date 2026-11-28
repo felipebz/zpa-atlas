@@ -478,6 +478,6 @@ internal class AtlasMcpTools(
         private val VALUE_ENTITY_KINDS = setOf("PARAMETER", "COLUMN")
 
         /** The value kinds that carry a value: find_value_sites needs one for them. */
-        private val VALUE_TEXT_KINDS = setOf("STRING", "NUMBER", "BOOLEAN", "NAME")
+        private val VALUE_TEXT_KINDS = setOf("STRING", "NUMBER", "BOOLEAN", "NAME", "FIELD")
     }
 }

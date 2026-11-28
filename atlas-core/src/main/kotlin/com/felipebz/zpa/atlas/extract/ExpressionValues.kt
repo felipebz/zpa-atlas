@@ -34,6 +34,10 @@ object ExpressionValues {
         }
     }
 
+    /** [node] as written, its names normalized as a `NAME`'s are: `R`, `L(I)`, `PK.G_REC`. */
+    fun text(node: AstNode): String =
+        tokensOf(node).joinToString("") { if (it.type is PlSqlPunctuator) it.originalValue else normalizeIdentifier(it.originalValue) }
+
     /** The node [expression] is once its parentheses are unwrapped: for a `NAME` value, the name the code reads. */
     fun nameNode(expression: AstNode): AstNode = unwrapped(expression)
 

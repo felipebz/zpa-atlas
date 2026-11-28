@@ -6617,6 +6617,10 @@ hr/it_writers.sql	3:25	id	db:HR.IT_ORDERS.ID	1	NAME	P_ID	3:45-3:49
 hr/it_writers.sql	3:29	status	db:HR.IT_ORDERS.STATUS	1	STRING	NEW	3:51-3:56
 hr/it_writers.sql	13:23	status	db:HR.IT_ORDERS.STATUS	1	STRING	DONE	13:32-13:38
 hr/it_writers.sql	18:23	amount	db:HR.IT_ORDERS.AMOUNT	1	NUMBER	0	18:32-18:33
+hr/it_writers.sql	23:9	it_orders	db:HR.IT_ORDERS.AMOUNT	1	FIELD	R	23:29-23:30
+hr/it_writers.sql	23:9	it_orders	db:HR.IT_ORDERS.ID	1	FIELD	R	23:29-23:30
+hr/it_writers.sql	23:9	it_orders	db:HR.IT_ORDERS.NOTE	1	FIELD	R	23:29-23:30
+hr/it_writers.sql	23:9	it_orders	db:HR.IT_ORDERS.STATUS	1	FIELD	R	23:29-23:30
 hr/it_writers.sql	35:31	o.status	db:HR.IT_ORDERS.STATUS	1	NAME	S.STATUS	35:42-35:50
 hr/it_writers.sql	36:32	id	db:HR.IT_ORDERS.ID	1	NAME	S.ID	36:52-36:56
 hr/it_writers.sql	36:36	status	db:HR.IT_ORDERS.STATUS	1	NAME	S.STATUS	36:58-36:66
@@ -6638,6 +6642,10 @@ hr/pack_process.pkb	11:25	e.st_active	db:HR.COMPANY.ST_ACTIVE	1	STRING	N	11:39-1
 hr/pack_process.pkb	12:25	x.st_active	-	1	STRING	N	12:39-12:42
 hr/pack_process.pkb	13:24	company_name	db:HR.COMPANY.COMPANY_NAME	1	STRING	a	13:59-13:62
 hr/pack_process.pkb	13:38	st_active	db:HR.COMPANY.ST_ACTIVE	1	STRING	b	13:64-13:67
+hr/pack_process.pkb	14:11	company	db:HR.COMPANY.COMPANY_NAME	1	FIELD	R	14:29-14:30
+hr/pack_process.pkb	14:11	company	db:HR.COMPANY.DT_CHANGED	1	FIELD	R	14:29-14:30
+hr/pack_process.pkb	14:11	company	db:HR.COMPANY.ID	1	FIELD	R	14:29-14:30
+hr/pack_process.pkb	14:11	company	db:HR.COMPANY.ST_ACTIVE	1	FIELD	R	14:29-14:30
 hr/pack_process.pkb	15:23	missing_column	db:HR.COMPANY.MISSING_COLUMN	1	NUMBER	1	15:40-15:41
 hr/pack_process.pkb	17:35	d.st_active	db:HR.COMPANY.ST_ACTIVE	1	STRING	S	17:49-17:52
 hr/pack_process.pkb	18:36	id	db:HR.COMPANY.ID	1	NAME	S.ID	18:59-18:63
@@ -6685,6 +6693,10 @@ hr/proc_writes.prc	11:23	id	db:HR.COMPANY.ID	1	NAME	ID	11:45-11:47
 hr/proc_writes.prc	11:27	st_active	db:HR.COMPANY.ST_ACTIVE	1	STRING	N	11:49-11:52
 hr/proc_writes.prc	13:23	id	db:HR.COMPANY.ID	1	NUMBER	3	13:46-13:47
 hr/proc_writes.prc	13:27	st_active	db:HR.COMPANY.ST_ACTIVE	1	DEFAULT	-	13:49-13:56
+hr/proc_writes.prc	14:14	company	db:HR.COMPANY.COMPANY_NAME	1	FIELD	R	14:29-14:30
+hr/proc_writes.prc	14:14	company	db:HR.COMPANY.DT_CHANGED	1	FIELD	R	14:29-14:30
+hr/proc_writes.prc	14:14	company	db:HR.COMPANY.ID	1	FIELD	R	14:29-14:30
+hr/proc_writes.prc	14:14	company	db:HR.COMPANY.ST_ACTIVE	1	FIELD	R	14:29-14:30
 hr/proc_writes.prc	16:33	st_active	db:HR.COMPANY.ST_ACTIVE	1	STRING	S	16:45-16:48
 hr/proc_writes.prc	17:34	id	db:HR.COMPANY.ID	1	NAME	S.ID	17:57-17:61
 hr/proc_writes.prc	17:38	st_active	db:HR.COMPANY.ST_ACTIVE	1	STRING	N	17:63-17:66
@@ -6739,9 +6751,7 @@ hr/collection_writes.sql	CALL_NOT_A_NAME	Call at line 20 has a callee that is no
 hr/collection_writes.sql	CALL_NOT_A_NAME	Call at line 23 has a callee that is not a plain name
 hr/collection_writes.sql	CALL_NOT_A_NAME	Call at line 26 has a callee that is not a plain name
 hr/collection_writes.sql	CALL_NOT_A_NAME	Call at line 33 has a callee that is not a plain name
-hr/it_writers.sql	WRITE_VALUE_UNKNOWN	4 column write(s) without a value: SET ROW
 hr/pack_dynamic.pkb	DYNAMIC_NAME_UNDECIDED	5 name(s) in dynamic SQL text may be changed by a concatenated value that is not known: not indexed
-hr/pack_process.pkb	WRITE_VALUE_UNKNOWN	4 column write(s) without a value: SET ROW
 hr/pack_types.pkb	LOCAL_ANCHOR	2 datatype name(s) refer to local declarations (variables, parameters, cursors, types): not indexed
 hr/pk_f.sql	CALL_NOT_A_NAME	Call at line 19 has a callee that is not a plain name
 hr/proc_column_reads.prc	SQL_NAME_UNDECIDED	1 name(s) in SQL of the code or of its dynamic texts may be a column whose source is not known or a name a declaration may take: not indexed
@@ -6749,7 +6759,6 @@ hr/proc_columns.prc	SQL_NAME_UNDECIDED	1 name(s) in SQL of the code or of its dy
 hr/proc_objects.prc	WRITE_VALUE_UNKNOWN	1 column write(s) without a value: SET VALUE
 hr/proc_synonyms.prc	SQL_NAME_UNDECIDED	1 name(s) in SQL of the code or of its dynamic texts may be a column whose source is not known or a name a declaration may take: not indexed
 hr/proc_writes.prc	WRITE_VALUE_UNKNOWN	2 column write(s) without a value: set operator or *
-hr/proc_writes.prc	WRITE_VALUE_UNKNOWN	4 column write(s) without a value: record
 hr/trg_company_values.trg	WRITE_VALUE_UNKNOWN	1 column write(s) without a value: OUT argument
 hr/trg_forms.trg	TRIGGER_COLUMN_UNRESOLVED	db:HR.TRG_COMPANY_FORMS: UPDATE OF column NO_SUCH_COL is not a column of the trigger's relation
 hr/trg_forms.trg	WRITE_VALUE_UNKNOWN	1 column write(s) without a value: INTO without a query

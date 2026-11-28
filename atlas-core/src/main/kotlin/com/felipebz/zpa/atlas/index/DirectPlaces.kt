@@ -189,6 +189,23 @@ internal class DirectPlaces(private val types: PlaceTypes, private val lengths: 
         return if (column.parts.isEmpty()) ValueField(field, column.key) else ValueField(field, reason = SEVERAL_COLUMNS)
     }
 
+    /**
+     * The field of the record [row] written whole at the column [position] (Oracle pairs them by position), with the
+     * column it stands for when [row] is a row record, decided as [fieldColumn] decides it: a table's `%ROWTYPE` gives
+     * that table's columns in order, a cursor's row its select items, a record type its fields. Where the position has
+     * no field known, why.
+     */
+    fun positionField(row: IntoTarget, position: Int): ValueField {
+        val record = types.rowRecord(row)
+        val (node, name) = types.field(record ?: types.targetNode(row, false), position, null)
+        return when {
+            node is Node.Column && record != null -> if (node.parts.isEmpty()) ValueField(name, node.key) else ValueField(name, reason = SEVERAL_COLUMNS)
+            node is Node.Failed -> ValueField(name, reason = name?.let { record?.let { types.notKnown("", it, name) } } ?: node.reason)
+            record != null -> ValueField(name, reason = types.notKnown("", record, name) ?: FUNCTION_RESULT)
+            else -> ValueField(name)
+        }
+    }
+
     /** The place of [column] in the item [item] of the file [path], which its block's query reads the column into: in no code. */
     private fun blockQuery(path: String, item: String, column: String): ColumnPlaceFact {
         val decision = types.classify(types.of(item), column, 0)

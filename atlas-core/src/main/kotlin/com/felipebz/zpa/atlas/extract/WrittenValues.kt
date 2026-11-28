@@ -10,6 +10,8 @@ import com.felipebz.zpa.api.DmlGrammar
 import com.felipebz.zpa.api.PlSqlGrammar
 import com.felipebz.zpa.api.PlSqlKeyword
 import com.felipebz.zpa.api.PlSqlPunctuator
+import com.felipebz.zpa.atlas.model.ValueKind
+import com.felipebz.zpa.atlas.model.ValueName
 import com.felipebz.zpa.atlas.model.WrittenValueFact
 
 /** The value expressions of the columns a write clause lists: per row, one per column position; or why there are none. */
@@ -20,6 +22,9 @@ internal sealed interface ColumnValues {
     }
 
     class None(val reason: String) : ColumnValues
+
+    /** A record written whole ([record]): each column takes its field at the column's position. */
+    class Record(val record: AstNode) : ColumnValues
 }
 
 /** Where the values of a write clause come from, paired with its columns once their count is known. */
@@ -65,11 +70,15 @@ internal sealed interface WriteSource {
     class None(val reason: String) : WriteSource {
         override fun forColumns(count: Int): ColumnValues = ColumnValues.None(reason)
     }
+
+    /** `VALUES r`, `SET ROW = r`: a record written whole, whatever the count of columns (Oracle checks it). */
+    class Record(private val record: AstNode) : WriteSource {
+        override fun forColumns(count: Int): ColumnValues = ColumnValues.Record(record)
+    }
 }
 
 /** How the values written to columns are found in a DML statement, and the reasons a column write has none. */
 internal object WrittenValues {
-    const val SET_ROW = "SET ROW"
     const val SET_VALUE = "SET VALUE"
     const val RECORD = "record"
     const val SET_OR_STAR = "set operator or *"
@@ -82,7 +91,8 @@ internal object WrittenValues {
 
     /**
      * The expressions of [values] for the column at [position], classified, one per row; none, counted under their
-     * reason, when the statement gives none.
+     * reason, when the statement gives none. A record written whole gives a `FIELD`: the record as written, and the
+     * column's [position], whose field is decided once every file is scanned.
      */
     fun facts(values: ColumnValues, position: Int, context: Context, state: FileState): List<WrittenValueFact> = when (values) {
         is ColumnValues.Rows -> values.of(position).mapIndexed { index, node ->
@@ -93,6 +103,10 @@ internal object WrittenValues {
         is ColumnValues.None -> {
             unvalued(state, values.reason)
             emptyList()
+        }
+        is ColumnValues.Record -> {
+            if (context.dynamic == null) state.valueNames[spanOf(values.record)] = values.record
+            listOf(WrittenValueFact(1, ValueKind.FIELD, ExpressionValues.text(values.record), spanOf(values.record), ValueName(null, null, null, position)))
         }
     }
 
@@ -142,12 +156,12 @@ internal object WrittenValues {
     }
 
     /**
-     * The rows of `VALUES (…)` and of the rows that follow it (`, (…)`, siblings of the clause), or a record when the
-     * clause has no parentheses (`VALUES r`).
+     * The rows of `VALUES (…)` and of the rows that follow it (`, (…)`, siblings of the clause), or a record written
+     * whole when the clause has no parentheses (`VALUES r`, `VALUES l(i)`).
      */
     fun valuesClause(clause: AstNode): WriteSource {
         val inside = clause.children.drop(1)
-        if (inside.firstOrNull()?.type != PlSqlPunctuator.LPARENTHESIS) return WriteSource.None(RECORD)
+        if (inside.firstOrNull()?.type != PlSqlPunctuator.LPARENTHESIS) return inside.singleOrNull()?.let { WriteSource.Record(it) } ?: WriteSource.None(RECORD)
         val following = generateSequence(clause.nextSiblingOrNull) { it.nextSiblingOrNull }.toList()
         return WriteSource.Rows(rows(inside + following))
     }

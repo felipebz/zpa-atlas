@@ -26,6 +26,7 @@ class WrittenValuesTest {
     private fun text(values: ColumnValues): Any = when (values) {
         is ColumnValues.Rows -> values.rows.map { row -> row.map { writtenText(it) } }
         is ColumnValues.None -> values.reason
+        is ColumnValues.Record -> "the record ${writtenText(values.record)}"
     }
 
     private fun update(statement: String, count: Int): Any {
@@ -72,6 +73,7 @@ class WrittenValuesTest {
         return when (values) {
             is ColumnValues.Rows -> writtenText(values.of(position).single())
             is ColumnValues.None -> values.reason
+            is ColumnValues.Record -> "the record ${writtenText(values.record)}"
         }
     }
 
@@ -86,7 +88,8 @@ class WrittenValuesTest {
     }
 
     @Test
-    fun `a record gives no value`() {
-        assertThat(insert("insert into t values r", 3)).isEqualTo(WrittenValues.RECORD)
+    fun `a record written whole gives each column its field, whatever the count of columns`() {
+        assertThat(insert("insert into t values r", 3)).isEqualTo("the record r")
+        assertThat(insert("insert into t values l(i)", 2)).isEqualTo("the record l(i)")
     }
 }

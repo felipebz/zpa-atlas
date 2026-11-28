@@ -5,7 +5,7 @@
 
 package com.felipebz.zpa.atlas.query
 
-import java.util.Locale
+import java.util.*
 
 /**
  * The SQL of an [OccurrenceQuery]: a `WITH` clause, the `FROM` of the matching occurrences (`o`, and `h` for the
@@ -177,7 +177,7 @@ internal class OccurrenceQuerySql(query: OccurrenceQuery, entityId: Long?, conta
             return each.joinToString(" OR ", "(", ")") { "(${it.first})" } to each.flatMap { it.second }
         }
         if (value == null) return "value_kind = ?" to listOf(kind)
-        val text = if (kind == "NAME" || kind == "BOOLEAN") value.uppercase(Locale.ROOT) else value
+        val text = if (kind == "NAME" || kind == "FIELD" || kind == "BOOLEAN") value.uppercase(Locale.ROOT) else value
         return when {
             '*' !in text -> "value_kind = ? AND value = ?" to listOf(kind, text)
             kind == "STRING" -> "value_kind = ? AND value GLOB ?" to listOf(kind, globPattern(text))
@@ -187,7 +187,7 @@ internal class OccurrenceQuerySql(query: OccurrenceQuery, entityId: Long?, conta
 
     companion object {
         /** The value kinds whose rows have a text a value filter can match. */
-        val TEXT_VALUE_KINDS = listOf("STRING", "NUMBER", "BOOLEAN", "NAME")
+        val TEXT_VALUE_KINDS = listOf("STRING", "NUMBER", "BOOLEAN", "NAME", "FIELD")
 
         /** The most segments a dotted name may have: the name and up to three parents (or schema). */
         const val MAX_SEGMENTS = 4

@@ -30,7 +30,7 @@ class AtlasWriter private constructor(private val connection: Connection, privat
      * the decoded text of each file by path, for the `source_line` table. [phase] is told each step as it starts.
      * [dictionaryDeclaredTexts] are the datatypes of the dictionary columns, [keys] the dictionary keys, [places] the
      * places column values are read into, by file path, [placesLeftOut] what is counted instead, by file path, and
-     * [valueFields] the record fields values name, with the columns of row records' fields, by file path and value span.
+     * [valueFields] the record fields values name, with the columns of row records' fields, by file path and value ([ValueAt]).
      * [note] is told, at the end, how long the building and the writing of the rows waited for each other; [progress]
      * each step as it starts, and how many files it has written.
      */
@@ -42,7 +42,7 @@ class AtlasWriter private constructor(private val connection: Connection, privat
         keys: List<KeyFact> = emptyList(),
         places: Map<String, List<ColumnPlaceFact>> = emptyMap(),
         placesLeftOut: Map<String, Map<String, Int>> = emptyMap(),
-        valueFields: Map<String, Map<SourceSpan, ValueField>> = emptyMap(),
+        valueFields: Map<String, Map<ValueAt, ValueField>> = emptyMap(),
         note: (String) -> Unit = {},
         progress: RunProgress? = null
     ) {
@@ -90,7 +90,7 @@ RowWriter(connection, "atlas-index rows").use { writer ->
     }
 
     companion object {
-        const val SCHEMA_VERSION = 35
+        const val SCHEMA_VERSION = 36
 
         /**
          * Writes the index to a temporary file beside [target] and moves it over [target] when everything succeeded.

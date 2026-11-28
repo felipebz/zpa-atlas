@@ -240,9 +240,12 @@ data class ColumnPlaceFact(
  * The field of a record a value names ([ValueName.field]), decided after the scan: kept when what the code names holds a
  * record (a variable, constant, parameter, field or attribute, or a record without an entity), not after a package's
  * name. For a row record's field, the column it stands for ([columnKey]), decided as `target := r.f` decides it, or why
- * it is not known ([reason]).
+ * it is not known ([reason]). For a record written whole, the field at the column's position, or why it is not known.
  */
 data class ValueField(val field: String?, val columnKey: String? = null, val reason: String? = null)
+
+/** Where a value is: its [span], and for a record written whole the [position] of the column it fills. */
+data class ValueAt(val span: SourceSpan, val position: Int? = null)
 
 /**
  * A PL/SQL unit as `ALL_PLSQL_OBJECT_SETTINGS` names it: its [owner], [name] and [type] (`PACKAGE`, `PACKAGE BODY`,

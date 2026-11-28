@@ -22,7 +22,7 @@ internal object ColumnPlaces {
     /**
      * Where column values are read into PL/SQL, now that every target, type and cursor of every file is known: the places
      * by file path, what is not followed, by file path and shape, and the record fields values name, with the columns
-     * of row records' fields, by file path and value span. What only the following uses (the entity kinds, the
+     * of row records' fields, by file path and value ([ValueAt]). What only the following uses (the entity kinds, the
      * declared shapes by key) is let go once it returns, before the index is written.
      */
     fun of(
@@ -37,7 +37,7 @@ internal object ColumnPlaces {
         val direct = DirectPlaces(types, PlaceLengths(facts, types, dictionary.lengthSemantics, lengthSemantics))
         val places = HashMap<String, List<ColumnPlaceFact>>()
         val placesLeftOut = HashMap<String, Map<String, Int>>()
-        val valueFields = HashMap<String, Map<SourceSpan, ValueField>>()
+        val valueFields = HashMap<String, Map<ValueAt, ValueField>>()
         for (file in facts) {
             val decided = valueFields(file, direct, kinds)
             if (decided.isNotEmpty()) valueFields[file.path] = decided
@@ -55,12 +55,18 @@ internal object ColumnPlaces {
         return Result(places, placesLeftOut, valueFields)
     }
 
-    private fun valueFields(file: FileFacts, direct: DirectPlaces, kinds: Map<String, EntityKind>): Map<SourceSpan, ValueField> {
-        val decided = HashMap<SourceSpan, ValueField>()
+    private fun valueFields(file: FileFacts, direct: DirectPlaces, kinds: Map<String, EntityKind>): Map<ValueAt, ValueField> {
+        val decided = HashMap<ValueAt, ValueField>()
         fun decide(span: SourceSpan, name: ValueName?) {
+            val position = name?.position
+            if (position != null) {
+                decided[ValueAt(span, position)] = name.row?.takeIf { it.entityKey != null || it.local != null }?.let { direct.positionField(it, position) }
+                    ?: ValueField(null, reason = RECORD_NOT_KNOWN)
+                return
+            }
             val field = name?.field ?: return
             val entity = name.entityKey
-            decided[span] = when {
+            decided[ValueAt(span)] = when {
                 entity != null && kinds[entity] !in RECORD_HOLDERS -> ValueField(null)
                 name.row != null -> direct.fieldColumn(name.row, field)
                 else -> ValueField(field)
@@ -76,8 +82,11 @@ internal object ColumnPlaces {
     data class Result(
         val places: Map<String, List<ColumnPlaceFact>>,
         val placesLeftOut: Map<String, Map<String, Int>>,
-        val valueFields: Map<String, Map<SourceSpan, ValueField>>
+        val valueFields: Map<String, Map<ValueAt, ValueField>>
     )
+
+    /** Why a record written whole has no field: the record is not known (in a dynamic text, or a name the index does not bind). */
+    private const val RECORD_NOT_KNOWN = "RECORD_NOT_KNOWN"
 
     /** The kinds of entity whose value may be a record whose field the code names. */
     private val RECORD_HOLDERS = setOf(

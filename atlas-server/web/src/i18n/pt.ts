@@ -283,6 +283,8 @@ export default {
   "values.kind.EXPRESSION": "uma expressão",
   "values.showAll": "mostrar todos ({count})",
   "values.names": "nomeia {entity}",
+  "values.field": "campo {field} do registro {record}, gravado inteiro",
+  "values.fieldUnknown": "um campo do registro {record}, gravado inteiro",
   "values.column": "coluna {column}",
   "values.columnUnknown": "coluna não conhecida ({reason})",
 
@@ -606,6 +608,7 @@ export default {
   "valueKind.BIND": "variável de ligação",
   "valueKind.EXPRESSION": "expressão",
   "valueKind.DEFAULT": "DEFAULT",
+  "valueKind.FIELD": "campo de registro",
   "parse.OK": "analisado",
   "parse.RECOVERED": "analisado com erros",
   "parse.FAILED": "não analisado",

@@ -700,10 +700,16 @@ function valueLabel(group: ValueGroup) {
   const literal = literalText(group.valueKind, group.value);
   if (literal !== null) return `<span class="mono">${esc(literal)}</span>`;
   if (group.valueKind === "NAME") return `<span class="mono">${esc(group.value)}</span>${namedHtml(group)}`;
+  if (group.valueKind === "FIELD") return fillHtml(group.field ? "values.field" : "values.fieldUnknown", {
+    field: `<span class="mono">${esc(group.field ?? "")}</span>`, record: `<span class="mono">${esc(group.value)}</span>`
+  }) + namedHtml(group);
   return `<span class="muted">${esc(t("values.kind." + group.valueKind))}</span>`;
 }
 
-/** What a `NAME` group names, when the index knows it: the entity, and the column a row record's field stands for or why it is not known. */
+/**
+ * What a `NAME` or `FIELD` group names, when the index knows it: the entity (for a record written whole, the record),
+ * and the column a row record's field stands for or why it is not known.
+ */
 function namedHtml(group: ValueGroup) {
   const parts: string[] = [];
   if (group.entity) parts.push(fillHtml("values.names", { entity: entityLink(group.entity) }));

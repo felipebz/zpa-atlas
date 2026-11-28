@@ -116,8 +116,11 @@ data class CallArgumentFact(
  * field of a record the field ([field]: the segments after the entity's name, kept once every file is scanned only when
  * the entity holds a record) and the record as a target ([row]), whose column, for a row record, is decided then, as
  * `target := r.f` decides it.
+ *
+ * For a `FIELD` value, the record written whole ([entityKey], [row]) and the [position] of the column it fills: its
+ * field is the record's at that position, decided once every file is scanned.
  */
-data class ValueName(val entityKey: String?, val field: String?, val row: IntoTarget?)
+data class ValueName(val entityKey: String?, val field: String?, val row: IntoTarget?, val position: Int? = null)
 
 data class CoverageFact(val kind: String, val message: String)
 

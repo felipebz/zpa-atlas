@@ -13,12 +13,12 @@ internal class FileRows(private val writer: RowWriter) {
      * Writes [sortedFiles] (sorted by path) with the ids of [entityIds], then the run's and the files' coverage notes,
      * then the counts of [placesLeftOut] as notes after them all (so that the other notes keep their ids). [places] are
      * the places column values are read into, by file path, and [valueFields] the record fields values name, with the
-     * columns of row records' fields, by file path and value span. [fileDone] is told when a file's rows are given.
+     * columns of row records' fields, by file path and value ([ValueAt]). [fileDone] is told when a file's rows are given.
      */
     fun write(
         sortedFiles: List<FileFacts>, entityIds: Map<String, Long>, globalCoverage: List<CoverageFact>,
         places: Map<String, List<ColumnPlaceFact>> = emptyMap(), placesLeftOut: Map<String, Map<String, Int>> = emptyMap(),
-        valueFields: Map<String, Map<SourceSpan, ValueField>> = emptyMap(),
+        valueFields: Map<String, Map<ValueAt, ValueField>> = emptyMap(),
         fileDone: () -> Unit = {}
     ) {
         val rows = Rows(entityIds)
@@ -76,7 +76,7 @@ internal class FileRows(private val writer: RowWriter) {
          * Writes [file] as [fileId], then its units, statements, occurrences (the record fields their values name as
          * [valueFields] decides them), Forms rows, doc comments and [places].
          */
-        fun writeFile(fileId: Long, file: FileFacts, places: List<ColumnPlaceFact>, valueFields: Map<SourceSpan, ValueField>) {
+        fun writeFile(fileId: Long, file: FileFacts, places: List<ColumnPlaceFact>, valueFields: Map<ValueAt, ValueField>) {
             fileIds[file.path] = fileId
             fileInsert.setLong(1, fileId)
             fileInsert.setString(2, file.path)
@@ -155,7 +155,7 @@ internal class FileRows(private val writer: RowWriter) {
 
         /** Writes [occurrence] of the file [fileId], then its candidates, arguments and written values. */
         private fun writeOccurrence(
-            fileId: Long, occurrence: OccurrenceFact, unitIds: LongArray, statementIds: Map<Int, Long>, valueFields: Map<SourceSpan, ValueField>
+            fileId: Long, occurrence: OccurrenceFact, unitIds: LongArray, statementIds: Map<Int, Long>, valueFields: Map<ValueAt, ValueField>
         ) {
             occurrenceInsert.setLong(1, ++occurrenceId)
             occurrenceInsert.setLong(2, fileId)
@@ -180,8 +180,8 @@ internal class FileRows(private val writer: RowWriter) {
                 candidateInsert.setLong(2, candidate)
                 candidateInsert.add()
             }
-            for (argument in occurrence.arguments) writeArgument(argument, valueFields[argument.span])
-            for (written in occurrence.writtenValues) writeWrittenValue(written, valueFields[written.span])
+            for (argument in occurrence.arguments) writeArgument(argument, valueFields[ValueAt(argument.span)])
+            for (written in occurrence.writtenValues) writeWrittenValue(written, valueFields[ValueAt(written.span, written.name?.position)])
         }
 
         /** Writes [argument] of the last occurrence written. */

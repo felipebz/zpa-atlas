@@ -130,7 +130,7 @@ internal class McpSchemas(private val codes: Codes) {
         enumString("value_kind", producedCodes(codes.valueKinds), "The valueKind of a get_values group.")
         string(
             "value", "The value of that group, exactly as get_values gives it: S, not 'S'. Required for STRING, " +
-                "NUMBER, BOOLEAN and NAME; ignored for the other kinds."
+                "NUMBER, BOOLEAN, NAME and FIELD; ignored for the other kinds."
         )
         string("entity", "The key of the group's entity; left out when the group has none.")
         string("field", "The group's field; left out when the group has none.")

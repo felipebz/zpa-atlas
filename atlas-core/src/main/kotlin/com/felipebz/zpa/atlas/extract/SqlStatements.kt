@@ -210,7 +210,8 @@ internal class SqlStatements(
             }
             allowRow && left.type == PlSqlGrammar.VARIABLE_NAME && left.tokenOriginalValue.uppercase() == "ROW" -> {
                 statement.writtenColumns += left
-                columnReads.implicitColumns(statement, target, setOf(role, Role.WRITE, Role.IMPLICIT), written = WriteSource.None(WrittenValues.SET_ROW))
+                val written = right?.let { WriteSource.Record(it) } ?: WriteSource.None(WrittenValues.COUNT_MISMATCH)
+                columnReads.implicitColumns(statement, target, setOf(role, Role.WRITE, Role.IMPLICIT), written = written)
             }
             allowRow && columnReads.correlationCall(statement, left)?.let { (function, source) -> function == "VALUE" && source.target === target } == true ->
                 columnReads.implicitColumns(statement, target, setOf(role, Role.WRITE, Role.IMPLICIT), written = WriteSource.None(WrittenValues.SET_VALUE))

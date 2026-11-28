@@ -283,6 +283,8 @@ export default {
   "values.kind.EXPRESSION": "an expression",
   "values.showAll": "show all ({count})",
   "values.names": "names {entity}",
+  "values.field": "field {field} of the record {record}, written whole",
+  "values.fieldUnknown": "a field of the record {record}, written whole",
   "values.column": "column {column}",
   "values.columnUnknown": "column not known ({reason})",
 
@@ -599,6 +601,7 @@ export default {
   "valueKind.BIND": "bind variable",
   "valueKind.EXPRESSION": "expression",
   "valueKind.DEFAULT": "DEFAULT",
+  "valueKind.FIELD": "record field",
   "parse.OK": "parsed",
   "parse.RECOVERED": "parsed with errors",
   "parse.FAILED": "not parsed",
