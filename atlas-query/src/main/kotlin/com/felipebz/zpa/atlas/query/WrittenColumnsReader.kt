@@ -251,23 +251,28 @@ internal class WrittenColumnsReader(private val connection: Connection) {
         }
     }
 
-    /** The expressions written to a column in the statement that reads, inside them, the column or a target it is read into. */
+    /**
+     * The expressions written to a column in the statement that reads, inside them, the column or a target it is read
+     * into; a record's field read there links the column of that field alone, and the whole record read there none.
+     */
     private fun expressions(
         viewed: Set<Long>, targets: List<Long>, byTarget: Map<Long, List<Place>>, doubts: Map<Pair<Long, String?>, Set<LinkDoubt>>, viaView: (Long) -> Boolean
     ): List<Candidate> = (viewed + targets).toList().chunked(CHUNK).flatMap { chunk ->
         connection.query(
-            """SELECT r.entity_id, w.occurrence_id, w.row_number, o.entity_id, o.file_id, o.start_line
-               FROM occurrence r JOIN sql_statement s ON s.id = r.statement_id
+            """SELECT r.entity_id, w.occurrence_id, w.row_number, o.entity_id, o.file_id, o.start_line, e.key, r.written
+               FROM occurrence r JOIN entity e ON e.id = r.entity_id JOIN sql_statement s ON s.id = r.statement_id
                JOIN occurrence o ON o.file_id = r.file_id AND o.start_line BETWEEN s.start_line AND s.end_line AND o.statement_id = r.statement_id AND o.id <> r.id
                JOIN written_value w ON w.occurrence_id = o.id AND w.value_kind = 'EXPRESSION'
                WHERE r.entity_id IN (${marks(chunk)}) AND instr(',' || r.roles || ',', ',READ,') > 0
                  AND (w.start_line < r.start_line OR w.start_line = r.start_line AND w.start_col <= r.start_col)
                  AND (w.end_line > r.end_line OR w.end_line = r.end_line AND w.end_col >= r.end_col)""", chunk
-        ) { rs -> Value(rs.getLong(2), rs.getInt(3), "EXPRESSION", null, rs.getLong(1), null, null, rs.getLong(4), rs.getLong(5), rs.getInt(6)) }.flatMap { value ->
+        ) { rs ->
+            Value(rs.getLong(2), rs.getInt(3), "EXPRESSION", null, rs.getLong(1), fieldRead(rs.getString(7), rs.getString(8)), null, rs.getLong(4), rs.getLong(5), rs.getInt(6))
+        }.flatMap { value ->
             val read = value.entity!!
             if (read in viewed) listOf(Candidate(value.occurrence to value.row, value.column, value.file, value.line, WrittenVia.SAME_STATEMENT, null, null, null,
                 viaView(read), setOf(LinkDoubt.EXPRESSION), emptyList(), false, null))
-            else byTarget[read].orEmpty().map { place ->
+            else byTarget[read].orEmpty().filter { it.field == value.field }.map { place ->
                 Candidate(value.occurrence to value.row, value.column, value.file, value.line, WrittenVia.TARGET, read, null, null, viaView(place.column),
                     doubtsOf(place, doubts) + LinkDoubt.EXPRESSION, place.functions, place.concatenated, null)
             }
@@ -381,6 +386,17 @@ internal class WrittenColumnsReader(private val connection: Connection) {
 
         /** The value kind of a record written whole. */
         const val FIELD = "FIELD"
+
+        /**
+         * The field of the entity [key] that [written], a name as the code writes it, reads: the segments after the one
+         * the entity is named by, as a `NAME` value's field; null when none follow (the entity read whole).
+         */
+        fun fieldRead(key: String, written: String): String? {
+            val own = key.substringAfterLast('.').substringBefore('@').substringBefore('#')
+            val segments = written.split('.').map { if (it.length > 1 && it.startsWith('"') && it.endsWith('"')) it.substring(1, it.length - 1) else it.uppercase(Locale.ROOT) }
+            val at = segments.indexOfLast { it == own }
+            return if (at < 0 || at == segments.lastIndex) null else segments.drop(at + 1).joinToString(".")
+        }
 
         /** The reason of a call of Oracle's own, which the index does not follow. */
         const val ORACLE_BUILT_IN = "ORACLE_BUILT_IN"

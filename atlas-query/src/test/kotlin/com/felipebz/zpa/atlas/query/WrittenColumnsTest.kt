@@ -88,6 +88,18 @@ class WrittenColumnsTest {
           if length(v_out) > 3 then null; end if;
         end;
         /
+        create table acct (bank_no number(3), branch_no number(6), acct_no number(10));
+        create table treas (bank_no number(3), branch_no number(6), acct_no number(10));
+        create table other (bank_no number(3));
+        create or replace procedure post(p_bank number) is
+          v_acct acct%rowtype;
+        begin
+          select * into v_acct from acct where bank_no = p_bank;
+          insert into treas (bank_no, branch_no, acct_no)
+            values (coalesce(v_acct.bank_no, 0), coalesce(v_acct.branch_no, 0), v_acct.acct_no);
+          update other set bank_no = nvl(v_acct.bank_no, 1);
+        end;
+        /
     """.trimIndent() + "\n"
 
     private lateinit var index: AtlasIndex
@@ -133,6 +145,20 @@ class WrittenColumnsTest {
         assertThat(page.sizeGiven).isTrue()
         assertThat(page.rows.map { "${short(it.column.key)} ${it.type.length} ${it.verdict}" }.distinct()).containsExactly(
             "BIN.CODE 12 SMALLER", "BIN.LABEL 40 FITS", "BIN_LOG.CODE 8 SMALLER", "CRATE_HIST.CODE 10 SMALLER", "BIN_LOG.TAG 20 FITS"
+        )
+    }
+
+    @Test
+    fun `a field of a record read whole, inside an expression, links the column of that field alone`() {
+        assertThat(rows("db:SHOP.ACCT.BANK_NO")).containsExactly(
+            "1 ACCT.BANK_NO -> OTHER.BANK_NO TARGET through V_ACCT line 76 not sure [EXPRESSION] FITS",
+            "1 ACCT.BANK_NO -> TREAS.BANK_NO TARGET through V_ACCT line 74 not sure [EXPRESSION] FITS"
+        )
+        assertThat(rows("db:SHOP.ACCT.BRANCH_NO")).containsExactly(
+            "1 ACCT.BRANCH_NO -> TREAS.BRANCH_NO TARGET through V_ACCT line 74 not sure [EXPRESSION] FITS"
+        )
+        assertThat(rows("db:SHOP.ACCT.ACCT_NO")).containsExactly(
+            "1 ACCT.ACCT_NO -> TREAS.ACCT_NO TARGET through V_ACCT line 74 sure FITS"
         )
     }
 
