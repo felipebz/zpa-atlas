@@ -117,14 +117,14 @@ internal object McpToolTexts {
             "of writes, the line of its value. sure, or doubts: TARGET_WRITTEN_ELSEWHERE (the target is written at other places too), " +
             "TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED (functions, outer first, or a concatenation), " +
             "EXPRESSION (a part of an expression written), TYPE_ONLY (a record's field stands for the column by its type, " +
-            "and no read of the column into it is seen). verdict: a value of size S (size, else the column's today) " +
+            "and no read of any column into it is seen). verdict: a value of size S (size, else the column's today) " +
             "against the column's type, as find_column_places does: FITS, SMALLER, UNKNOWN with verdictReason, FOLLOWS (in growing); " +
             "room for a concatenated value. viaView: via a view column computed from it. The column itself is " +
             "left out. notFollowed counts the writes the index cannot follow on: TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND (a " +
             "Forms program unit's call), CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED (OUT parameters of Forms code), " +
-            "ROUTINE_NOT_INDEXED (a routine whose body is not in the index); calls of Oracle's own are not counted. " +
-            "notFollowed covers the rows from the first one to the end of this page, so it grows page by page and the " +
-            "last page has it all: do not add pages up. " +
+            "ROUTINE_NOT_INDEXED (no body in the index), FIELD_NOT_KNOWN (an element's field inside an expression); calls " +
+            "of Oracle's own are not counted. " +
+            "notFollowed covers the rows up to the end of this page: the last page has it all, do not add pages up. " +
             "A short list is not all. hops 2 or 3 follow each column on (from, hop); again (true only) marks a column " +
             "reached at an earlier hop, not followed again. Rows by hop, then by the column followed on, the sure first, " +
             "a page at a time (nextOffset, absent on the last page)."
@@ -214,16 +214,16 @@ internal object McpToolTexts {
     private const val VALUE_KIND_NOTES =
         "STRING, NUMBER, BOOLEAN, NAME and FIELD carry a value: a string without its quotes (S, not 'S'), a number " +
             "as a canonical number (1.5 for 1.50), TRUE or FALSE, a name as an identifier, upper case unless quoted (a " +
-            "variable, constant, column or record field: R.CODE). FIELD is a column written by a record whole (insert " +
+            "variable, constant, column, record field R.CODE or element field L(I).CODE). FIELD is a column written by a record whole (insert " +
             "... values r, update ... set row = r, values l(i)), with no text of its own: value is the record (R), " +
-            "field its field at the column's position (Oracle pairs them by position, not by name). BIND, EXPRESSION, " +
+            "field its field at the column's position (by position, not by name). BIND, EXPRESSION, " +
             "NULL and DEFAULT carry none, and each is one group: BIND a bind variable, EXPRESSION anything computed, " +
-            "NULL null or '', DEFAULT the keyword DEFAULT, so the column's default applies. An argument left out of a " +
-            "call is not indexed."
+            "NULL null or '', DEFAULT the keyword DEFAULT (the column's default). An argument left out of a call is " +
+            "not indexed."
 
     private const val VALUE_NAMES =
         "A NAME or FIELD is grouped by what it names too, when the index knows it: entity (a variable, constant, " +
-            "parameter, column, Forms item or global; for a field R.CODE, or a FIELD, the record), field; for a field " +
+            "parameter, column, Forms item or global; for R.CODE, L(I).CODE or a FIELD, the record), field; for a field " +
             "of a row record (cursor FOR loop record, %ROWTYPE variable, cursor's row), column, the column it stands " +
             "for, or columnReason, why not (ROWTYPE, CURSOR, STAR, NO_COLUMN, EXPRESSION_*, SEVERAL_COLUMNS, " +
             "FUNCTION_RESULT, RECORD_NOT_KNOWN, OTHER, ...). A local V of each of two routines is two groups; an " +

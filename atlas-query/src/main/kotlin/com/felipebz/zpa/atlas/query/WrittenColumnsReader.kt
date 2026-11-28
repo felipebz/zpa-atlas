@@ -123,7 +123,7 @@ internal class WrittenColumnsReader(private val connection: Connection) {
             notFollowed.mergeCount(NotFollowed.CALLERS_NOT_FOLLOWED, places.count { it.placeClass == "CALLER_DECIDES" && it.targetKey?.startsWith("forms:") == true })
             val candidates = own() + throughTargets() + recordFields() + throughParameters(targets, byTarget, viewed, doubts, notFollowed, ::viaView) +
                 formsBlocks(targets.filter { target -> byTarget[target]?.first()?.targetKind == "FORMS_ITEM" }, byTarget, doubts, ::viaView) +
-                expressions(viewed, targets, byTarget, doubts, ::viaView)
+                expressions(viewed, targets, byTarget, doubts, notFollowed, ::viaView)
             // One candidate per write: a sure one before a doubtful one.
             val best = candidates.filter { it.column !in viewed }.groupBy { it.write }.values.map { same -> same.minBy { it.doubts.size } }
             return best.groupBy { listOf(it.column, it.via, it.through, it.parameter, it.viaView) }.values.map(::link)
@@ -141,12 +141,21 @@ internal class WrittenColumnsReader(private val connection: Connection) {
             byTarget[value.entity!!].orEmpty().filter { it.field == value.field }.map { place -> throughPlace(value, place, doubts, viaView(place.column)) }
         }
 
-        /** The fields of records that stand for the column: a cursor loop's, or one the index sees no read into. */
-        private fun recordFields(): List<Candidate> = values("w.column_id", viewed).mapNotNull { value ->
+        /**
+         * The fields of records that stand for the column: a cursor loop's, sure, or one no place reads any column into
+         * ([filledFields]), by its type alone.
+         */
+        private fun recordFields(): List<Candidate> {
+            val values = values("w.column_id", viewed)
+            val filled = filledFields(values.mapNotNull { it.entity })
+            return values.mapNotNull { value -> recordField(value, filled) }
+        }
+
+        private fun recordField(value: Value, filled: Set<Pair<Long, String?>>): Candidate? {
             val record = value.entity
-            if (record != null && byTarget[record].orEmpty().any { it.field == value.field }) return@mapNotNull null
+            if (record != null && record to value.field in filled) return null
             val via = if (value.kind == FIELD) WrittenVia.RECORD else WrittenVia.TARGET
-            Candidate(value.occurrence to value.row, value.column, value.file, value.line, via, record, value.value, null, viaView(value.columnId!!),
+            return Candidate(value.occurrence to value.row, value.column, value.file, value.line, via, record, value.value, null, viaView(value.columnId!!),
                 if (record == null) emptySet() else setOf(LinkDoubt.TYPE_ONLY), emptyList(), false, null)
         }
 
@@ -161,6 +170,16 @@ internal class WrittenColumnsReader(private val connection: Connection) {
         }
     }
 
+    /**
+     * The targets and fields of [records] that some place reads a column into: a field so filled holds what those
+     * columns give, and its type says nothing more.
+     */
+    private fun filledFields(records: Collection<Long>): Set<Pair<Long, String?>> = records.distinct().chunked(CHUNK).flatMap { chunk ->
+        connection.query("SELECT DISTINCT target_entity_id, field FROM column_place WHERE target_entity_id IN (${marks(chunk)})", chunk) {
+            it.getLong(1) to it.getString(2)
+        }
+    }.toSet()
+
     /** The write of [value], which names the target of [place]: through the target, or a record written whole. */
     private fun throughPlace(value: Value, place: Place, doubts: Map<Pair<Long, String?>, Set<LinkDoubt>>, viaView: Boolean): Candidate {
         val via = if (value.kind == FIELD) WrittenVia.RECORD else WrittenVia.TARGET
@@ -173,7 +192,9 @@ internal class WrittenColumnsReader(private val connection: Connection) {
 
     /**
      * The writes of the parameters the column, or a target it is read into, is passed to: through the parameter, and its
-     * spec or body twin, written to a column. A call not tied to a parameter, and a routine without a body in the index,
+     * spec or body twin, written to a column. A record's field passed that stands for the column by its type links as
+     * [recordFields] says: a cursor loop record's, sure; a named record's, by type alone, and only when no place reads
+     * a column into that field. A call not tied to a parameter, and a routine without a body in the index,
      * are counted in [notFollowed]; a call of Oracle's own (a built-in function, a routine of an Oracle-supplied package)
      * is not: it writes no column of the code.
      */
@@ -181,7 +202,10 @@ internal class WrittenColumnsReader(private val connection: Connection) {
         targets: List<Long>, byTarget: Map<Long, List<Place>>, viewed: Set<Long>, doubts: Map<Pair<Long, String?>, Set<LinkDoubt>>,
         notFollowed: MutableMap<String, Long>, viaView: (Long) -> Boolean
     ): List<Candidate> {
-        class Passed(val argument: Pair<Long, Int>, val parameter: Long?, val called: Boolean, val place: Place?, val column: Long)
+        class Passed(
+            val argument: Pair<Long, Int>, val parameter: Long?, val called: Boolean, val place: Place?, val column: Long,
+            val record: Long? = null, val field: String? = null
+        )
         val passed = ArrayList<Passed>()
         val argument = "a.occurrence_id, a.ordinal, a.parameter_entity_id, o.entity_id IS NOT NULL"
         val call = "FROM call_argument a JOIN occurrence o ON o.id = a.occurrence_id AND coalesce(o.reason, '') <> '$ORACLE_BUILT_IN'"
@@ -190,9 +214,13 @@ internal class WrittenColumnsReader(private val connection: Connection) {
             byTarget[target].orEmpty().filter { it.field == field }
                 .map { Passed(rs.getLong(1) to rs.getInt(2), longOrNull(rs, 3), rs.getInt(4) == 1, it, it.column) }
         }.forEach { passed += it }
-        for (chunk in viewed.toList().chunked(CHUNK)) connection.query("SELECT $argument, a.column_id $call WHERE a.column_id IN (${marks(chunk)})", chunk) { rs ->
-            Passed(rs.getLong(1) to rs.getInt(2), longOrNull(rs, 3), rs.getInt(4) == 1, null, rs.getLong(5))
-        }.let { passed += it }
+        val byType = viewed.toList().chunked(CHUNK).flatMap { chunk ->
+            connection.query("SELECT $argument, a.column_id, a.entity_id, a.field $call WHERE a.column_id IN (${marks(chunk)})", chunk) { rs ->
+                Passed(rs.getLong(1) to rs.getInt(2), longOrNull(rs, 3), rs.getInt(4) == 1, null, rs.getLong(5), longOrNull(rs, 6), rs.getString(7))
+            }
+        }
+        val filled = filledFields(byType.mapNotNull { it.record })
+        passed += byType.filter { it.record == null || it.record to it.field !in filled }
         // Counted once per argument, whatever the places of the target passed.
         val unbound = passed.filter { it.parameter == null }.distinctBy { it.argument }
         notFollowed.mergeCount(NotFollowed.ARGUMENT_NOT_BOUND, unbound.count { it.called })
@@ -211,8 +239,9 @@ internal class WrittenColumnsReader(private val connection: Connection) {
         return bound.flatMap { pass ->
             written[pass.parameter].orEmpty().map { value ->
                 val place = pass.place
-                Candidate(value.occurrence to value.row, value.column, value.file, value.line, WrittenVia.PARAMETER, place?.target, value.value, pass.parameter,
-                    viaView(pass.column), place?.let { doubtsOf(it, doubts) }.orEmpty(), place?.functions.orEmpty(), place?.concatenated == true, place?.kept)
+                val linked = place?.let { doubtsOf(it, doubts) } ?: setOfNotNull(LinkDoubt.TYPE_ONLY.takeIf { pass.record != null })
+                Candidate(value.occurrence to value.row, value.column, value.file, value.line, WrittenVia.PARAMETER, place?.target ?: pass.record, value.value,
+                    pass.parameter, viaView(pass.column), linked, place?.functions.orEmpty(), place?.concatenated == true, place?.kept)
             }
         }
     }
@@ -247,9 +276,12 @@ internal class WrittenColumnsReader(private val connection: Connection) {
     /**
      * The expressions written to a column in the statement that reads, inside them, the column or a target it is read
      * into; a record's field read there links the column of that field alone, and the whole record read there none.
+     * A read whose field the index cannot tell (an element's field, `l(i).f`, inside an expression) of a target the
+     * column is read into field by field links none, and is counted in [notFollowed].
      */
     private fun expressions(
-        viewed: Set<Long>, targets: List<Long>, byTarget: Map<Long, List<Place>>, doubts: Map<Pair<Long, String?>, Set<LinkDoubt>>, viaView: (Long) -> Boolean
+        viewed: Set<Long>, targets: List<Long>, byTarget: Map<Long, List<Place>>, doubts: Map<Pair<Long, String?>, Set<LinkDoubt>>,
+        notFollowed: MutableMap<String, Long>, viaView: (Long) -> Boolean
     ): List<Candidate> = (viewed + targets).toList().chunked(CHUNK).flatMap { chunk ->
         connection.query(
             """SELECT r.entity_id, w.occurrence_id, w.row_number, o.entity_id, o.file_id, w.start_line, e.key, r.written
@@ -265,7 +297,9 @@ internal class WrittenColumnsReader(private val connection: Connection) {
             val read = value.entity!!
             if (read in viewed) listOf(Candidate(value.occurrence to value.row, value.column, value.file, value.line, WrittenVia.SAME_STATEMENT, null, null, null,
                 viaView(read), setOf(LinkDoubt.EXPRESSION), emptyList(), false, null))
-            else byTarget[read].orEmpty().filter { it.field == value.field }.map { place ->
+            else byTarget[read].orEmpty().also { places ->
+                if (value.field == null && places.none { it.field == null }) notFollowed.mergeCount(NotFollowed.FIELD_NOT_KNOWN, 1)
+            }.filter { it.field == value.field }.map { place ->
                 Candidate(value.occurrence to value.row, value.column, value.file, value.line, WrittenVia.TARGET, read, null, null, viaView(place.column),
                     doubtsOf(place, doubts) + LinkDoubt.EXPRESSION, place.functions, place.concatenated, null)
             }

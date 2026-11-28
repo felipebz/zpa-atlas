@@ -110,6 +110,102 @@ class WrittenColumnsTest {
           insert into site_copy (site_no) select site_no from site;
         end;
         /
+        create table mov (cod number(6), dt date, emp number(3), qty number(10));
+        create table src (cod number(6));
+        create table hist (cod number(6), dt date, emp number(3), qty number(10));
+        create or replace package pk is
+          type t_mov is table of mov%rowtype index by pls_integer;
+          vet_mov t_mov;
+          procedure fill;
+          procedure keep;
+        end;
+        /
+        create or replace package body pk is
+          procedure fill is
+          begin
+            select cod into vet_mov(1).cod from src where rownum = 1;
+          end;
+          procedure keep is
+          begin
+            select cod, dt, emp, qty bulk collect into vet_mov from mov;
+            for i in 1 .. vet_mov.count loop
+              insert into hist (cod, dt, emp, qty)
+              values (vet_mov(i).cod,
+                      vet_mov(i).dt,
+                      vet_mov(i).emp,
+                      vet_mov(i).qty);
+              update hist set qty = nvl(vet_mov(i + 1).qty, 0);
+            end loop;
+          end;
+        end;
+        /
+        create or replace procedure plain is
+          type t is table of mov%rowtype index by pls_integer;
+          v t;
+          type t_n is table of number(6) index by pls_integer;
+          n t_n;
+        begin
+          select cod into v(1).cod from src where rownum = 1;
+          insert into mov (cod, dt, emp, qty) values (v(1).cod, v(1).dt, v(1).emp, v(1).qty);
+          insert into hist values v(1);
+          select cod into n(1) from src where rownum = 1;
+          update hist set emp = n(1);
+        end;
+        /
+        create table feed (cod number(6));
+        create table sink (a number(6), b number(6), c number(6));
+        create or replace type t_item_obj as object (cod number(6), member function get(i number) return number);
+        /
+        create or replace package ps is
+          type t_nums is table of number(6) index by pls_integer;
+          type t_rec is record (cod number(6), tab t_nums);
+          procedure run;
+        end;
+        /
+        create or replace package body ps is
+          procedure run is
+            r t_rec;
+            o t_item_obj;
+          begin
+            select cod into o.cod from feed where rownum = 1;
+            insert into sink (b) values (o.get(1));
+            select cod into r.tab(2) from feed where rownum = 1;
+            insert into sink (c) values (r.tab(2));
+          end;
+        end;
+        /
+        create table batch (cod number(6), dt date);
+        create table inflow (cod number(6));
+        create table wide (w number(12));
+        create table wide2 (w number(12));
+        create table wide3 (w number(12));
+        create or replace package pr is
+          type t_batch is table of batch%rowtype index by pls_integer;
+          vet t_batch;
+          procedure take(p number);
+          procedure take2(p number);
+          procedure take3(p number);
+          procedure run;
+        end;
+        /
+        create or replace package body pr is
+          procedure take(p number) is begin insert into wide (w) values (p); end;
+          procedure take2(p number) is begin insert into wide2 (w) values (p); end;
+          procedure take3(p number) is begin insert into wide3 (w) values (p); end;
+          procedure run is
+            r batch%rowtype;
+          begin
+            select cod into r.cod from inflow;
+            take(r.cod);
+            for c in (select cod from batch) loop
+              take2(c.cod);
+            end loop;
+            select cod into vet(1).cod from inflow;
+            take3(vet(1).cod);
+            insert into wide (w) values (vet(2).cod);
+          end;
+        end;
+        /
     """.trimIndent() + "\n"
 
     private lateinit var index: AtlasIndex
@@ -193,6 +289,40 @@ class WrittenColumnsTest {
         assertThat(written(setOf("db:SHOP.SITE_COPY.SITE_NO"))).containsExactly("SITE_COPY.SITE_NO FOLLOWS")
         assertThatThrownBy { written(setOf("db:SHOP.SITE", "db:SHOP.NO_SUCH.COL")) }.isInstanceOf(InvalidQueryException::class.java)
             .hasMessage("Not a column of the index, in growing: db:SHOP.SITE, db:SHOP.NO_SUCH.COL")
+    }
+
+    @Test
+    fun `a field of a collection element links the column of that field alone`() {
+        // Into the element's field, then the field written (the subscript any expression); the whole element by position;
+        // an element of a collection of scalars is its value.
+        assertThat(rows("db:SHOP.SRC.COD")).containsExactly(
+            "1 SRC.COD -> HIST.COD RECORD through V line 126 sure FITS",
+            "1 SRC.COD -> HIST.EMP TARGET through N line 128 sure SMALLER",
+            "1 SRC.COD -> MOV.COD TARGET through V line 125 sure FITS",
+            "1 SRC.COD -> HIST.COD TARGET through PK.VET_MOV line 109 not sure [TARGET_HOLDS_OTHER_COLUMNS] FITS"
+        )
+        // From the bulk fetch into the collection's field to that field written.
+        assertThat(rows("db:SHOP.MOV.COD")).containsExactly(
+            "1 MOV.COD -> HIST.COD TARGET through PK.VET_MOV line 109 not sure [TARGET_HOLDS_OTHER_COLUMNS] FITS"
+        )
+        assertThat(index.writtenColumns("db:SHOP.MOV.QTY").result!!.notFollowed).containsExactly(Count("FIELD_NOT_KNOWN", 1))
+    }
+
+    @Test
+    fun `a method's call is no element, and a collection in a record's field is the field's`() {
+        // o.get(1) reads the object, not an element of it: an expression, which links nothing of o.cod's.
+        assertThat(rows("db:SHOP.FEED.COD")).containsExactly("1 FEED.COD -> SINK.C TARGET through PS.T_REC.TAB line 149 sure FITS")
+    }
+
+    @Test
+    fun `a named record's field links by type only, and only when no column is read into that field`() {
+        // r.cod and vet(1).cod hold what INFLOW.COD gives, whatever their type says; c.cod is the loop's own column.
+        assertThat(rows("db:SHOP.BATCH.COD")).containsExactly("1 BATCH.COD -> WIDE2.W PARAMETER parameter P line 169 sure FITS")
+        assertThat(rows("db:SHOP.INFLOW.COD")).containsExactly(
+            "1 INFLOW.COD -> WIDE.W TARGET through PR.VET line 181 sure FITS",
+            "1 INFLOW.COD -> WIDE.W PARAMETER through PR.RUN()@BODY.R parameter P line 168 sure FITS",
+            "1 INFLOW.COD -> WIDE3.W PARAMETER through PR.VET parameter P line 170 sure FITS"
+        )
     }
 
     @Test

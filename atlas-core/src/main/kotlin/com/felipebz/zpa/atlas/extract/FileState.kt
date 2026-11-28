@@ -133,9 +133,17 @@ internal class FileState(strings: FactStrings = FactStrings()) {
      */
     val valueNames = HashMap<SourceSpan, AstNode>()
 
-    /** Notes the name [expression] is when its [value] is a `NAME`, in the code of the file. */
+    /**
+     * The expressions with the shape of a collection's element or a field of one, by span, in the code of the file:
+     * [ValueNames] makes a `NAME` of each whose collection the code reads.
+     */
+    val elementValues = HashMap<SourceSpan, AstNode>()
+
+    /** Notes the name [expression] is when its [value] is a `NAME`, or may be an element's, in the code of the file. */
     fun nameValue(expression: AstNode, value: ExpressionValue, context: Context) {
-        if (value.kind == ValueKind.NAME && context.dynamic == null) valueNames[spanOf(expression)] = ExpressionValues.nameNode(expression)
+        if (context.dynamic != null) return
+        if (value.kind == ValueKind.NAME) valueNames[spanOf(expression)] = ExpressionValues.nameNode(expression)
+        else if (value.kind == ValueKind.EXPRESSION) ExpressionValues.elementNode(expression)?.let { elementValues[spanOf(expression)] = it }
     }
 
     fun leftOut(shape: String, count: Int = 1) {

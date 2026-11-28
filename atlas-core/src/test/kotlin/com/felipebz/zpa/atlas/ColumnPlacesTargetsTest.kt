@@ -330,16 +330,17 @@ class ColumnPlacesTargetsTest {
         val lot = lookupTables("SHOP", "T_LOT" to listOf("CODE" to varchar2(20), "QTY" to number(9)))
         Indexer().index(IndexOptions(sources, db, compilationSchema = "SHOP", dictionary = lot, threads = 1))
         assertThat(places(db, "rows.sql").map { it.replace("T_LOT.", "") }).containsExactly(
-            // An element of a collection of a table's row, and of a cursor's row: the row's field is the column.
-            "13 CODE ASSIGNMENT l(1).code ANCHORED_TO_COLUMN tab_row - CODE -",
-            "14 CODE ASSIGNMENT l(1).code ANCHORED_TO_COLUMN tab_cur - CODE -",
-            "15 CODE SELECT_INTO l(1).code ANCHORED_TO_COLUMN tab_row - CODE -",
-            "16 CODE ASSIGNMENT l.code ANCHORED_TO_COLUMN t_lot%rowtype - CODE -",
+            // An element of a collection of a table's row, and of a cursor's row: the row's field is the column, and the
+            // place's field the one written after the element.
+            "13 CODE ASSIGNMENT l(1).code.CODE ANCHORED_TO_COLUMN tab_row - CODE -",
+            "14 CODE ASSIGNMENT l(1).code.CODE ANCHORED_TO_COLUMN tab_cur - CODE -",
+            "15 CODE SELECT_INTO l(1).code.CODE ANCHORED_TO_COLUMN tab_row - CODE -",
+            "16 CODE ASSIGNMENT l.code.CODE ANCHORED_TO_COLUMN t_lot%rowtype - CODE -",
             // With the dictionary `select *` names each column into the %ROWTYPE variable's field; the field read then is a
             // place too.
             "17 CODE SELECT_INTO r2.CODE ANCHORED_TO_COLUMN t_lot%rowtype - CODE -",
             "17 QTY SELECT_INTO r2.QTY ANCHORED_TO_COLUMN t_lot%rowtype - QTY -",
-            "17 CODE ASSIGNMENT l(1).code ANCHORED_TO_COLUMN tab_row - CODE -",
+            "17 CODE ASSIGNMENT l(1).code.CODE ANCHORED_TO_COLUMN tab_row - CODE -",
             // An element of a record type: its field's own declaration, as before.
             "18 CODE SELECT_INTO l(1).cd FIXED_SIZE varchar2(5) 5 BYTE - -"
         )

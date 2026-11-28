@@ -38,6 +38,30 @@ object ExpressionValues {
     fun text(node: AstNode): String =
         tokensOf(node).joinToString("") { if (it.type is PlSqlPunctuator) it.originalValue else normalizeIdentifier(it.originalValue) }
 
+    /**
+     * The node [expression] is when it has the shape of a collection's element (`l(i)`, `pk.l(i)`, any subscript) or of
+     * the field written right after one (`l(i).f`), its parentheses unwrapped; null for any other shape: a field of that
+     * field (`l(i).r.f`), an element of an element (`l(i)(j)`). A function's or
+     * a method's call (`f(x)`, `o.get(1)`) has the same shape: what the name reads is asked once the file is walked.
+     */
+    fun elementNode(expression: AstNode): AstNode? {
+        val node = unwrapped(expression)
+        val call = when (node.type) {
+            PlSqlGrammar.METHOD_CALL -> node
+            PlSqlGrammar.MEMBER_EXPRESSION, PlSqlGrammar.OBJECT_REFERENCE -> node.firstChild.takeIf { first ->
+                first.type == PlSqlGrammar.METHOD_CALL && node.children.drop(1).all {
+                    it.type == PlSqlPunctuator.DOT || it.type == PlSqlGrammar.IDENTIFIER_NAME || it.type == PlSqlGrammar.VARIABLE_NAME
+                }
+            }
+            else -> null
+        } ?: return null
+        val name = call.firstChild
+        val plain = name.type == PlSqlGrammar.VARIABLE_NAME || name.type == PlSqlGrammar.MEMBER_EXPRESSION && name.children.all {
+            it.type == PlSqlPunctuator.DOT || it.type == PlSqlGrammar.IDENTIFIER_NAME || it.type == PlSqlGrammar.VARIABLE_NAME
+        }
+        return node.takeIf { plain && call.getChildren(PlSqlGrammar.ARGUMENTS).size == 1 }
+    }
+
     /** The node [expression] is once its parentheses are unwrapped: for a `NAME` value, the name the code reads. */
     fun nameNode(expression: AstNode): AstNode = unwrapped(expression)
 

@@ -21,8 +21,8 @@ enum class WrittenVia { SAME_STATEMENT, TRIGGER_ROW, TARGET, PARAMETER, RECORD }
  * holds when it is written to the column may be something else; [TARGET_HOLDS_OTHER_COLUMNS] other columns are read
  * into it too; [FORMS_GLOBAL] it is a Forms global, which any module may set; [VALUE_CHANGED] the value goes through
  * functions or a concatenation on the way ([WrittenColumn.functions], [WrittenColumn.concatenated]);
- * [EXPRESSION] it is one part of an expression written to the column; [TYPE_ONLY] the record's field stands for the
- * column by its type, and the index sees no read of the column into that record.
+ * [EXPRESSION] it is one part of an expression written to the column; [TYPE_ONLY] a named record's field, written or
+ * passed, stands for the column by its type, and the index sees no read of any column into that field.
  */
 enum class LinkDoubt { TARGET_WRITTEN_ELSEWHERE, TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED, EXPRESSION, TYPE_ONLY }
 
@@ -33,10 +33,12 @@ enum class LinkDoubt { TARGET_WRITTEN_ELSEWHERE, TARGET_HOLDS_OTHER_COLUMNS, FOR
  * unit's call); [CALL_NOT_RESOLVED] passed to a call the index does not resolve (a Forms built-in among them);
  * [CALLERS_NOT_FOLLOWED] read into an `OUT` or `IN OUT` parameter of Forms code, whose callers' arguments the index
  * does not follow; [ROUTINE_NOT_INDEXED] passed to a parameter of a routine whose body is not in the index (outside the
- * sources, or a specification without its body). Each argument counts once; a call of Oracle's own (a built-in function,
+ * sources, or a specification without its body); [FIELD_NOT_KNOWN] an element's field read inside an expression
+ * (`nvl(l(i).f, 0)`) of a collection the column is read into field by field, whose field the index cannot tell. Each
+ * argument counts once; a call of Oracle's own (a built-in function,
  * a routine of an Oracle-supplied package) is not counted.
  */
-enum class NotFollowed { TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND, CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED, ROUTINE_NOT_INDEXED }
+enum class NotFollowed { TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND, CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED, ROUTINE_NOT_INDEXED, FIELD_NOT_KNOWN }
 
 /**
  * A column [column] written with the value of [from] (the column asked about at [hop] 1, a column written from it at

@@ -243,7 +243,8 @@ internal class DirectPlaces(private val types: PlaceTypes, private val lengths: 
         functions: List<String>
     ): ColumnPlaceFact {
         var node = types.targetNode(target, into.bulk)
-        var fieldName: String? = null
+        // A field written after the target (`r.f`, `l(i).f`) is the place's field, as the values that name it give theirs.
+        var fieldName: String? = target.path.filter { it != IntoTarget.ELEMENT }.joinToString(".").ifEmpty { null }
         // The field of a Forms record written after its variable is the target, as zpa binds a database record's field.
         val targetKey: String? = types.recordField(target, node, field, into.bulk) ?: target.entityKey
         var text = targetKey?.let { types.textOf(it) ?: types.formsType(it) } ?: target.declaredType
