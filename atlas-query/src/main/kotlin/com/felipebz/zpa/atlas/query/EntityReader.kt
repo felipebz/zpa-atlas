@@ -13,35 +13,54 @@ internal class EntityReader(private val connection: Connection) {
     private val forms = FormsLines(connection)
 
     /** [AtlasIndex.searchEntities] after its checks: [text] trimmed, split into [segments]. */
-    fun searchEntities(text: String, segments: List<String>, kind: String?, includeExternal: Boolean, limit: Int): List<SearchHit> {
-        // The entities named as asked ([exact] equal to [exactValue]) come first, whatever else orders the hits.
-        fun search(joins: String, match: String, parameters: List<Any?>, exact: String, exactValue: String) = connection.query(
-            """SELECT e.key, e.kind, e.display, e.external,
-                      (SELECT count(*) FROM occurrence o WHERE o.entity_id = e.id AND o.roles NOT IN ('DEFINITION', 'DECLARATION')), e.name
-               FROM entity e $joins
-               WHERE $match ${if (kind != null) "AND e.kind = ?" else ""} ${if (includeExternal) "" else "AND e.external = 0"}
-               ORDER BY CASE WHEN $exact = ? COLLATE NOCASE THEN 0 ELSE 1 END, e.external, e.name COLLATE NOCASE, e.display COLLATE NOCASE, e.key
-               LIMIT ?""",
-            parameters + listOfNotNull(kind, exactValue, limit)
-        ) { SearchHit(it.getString(1), it.getString(2), it.getString(3), it.getInt(4) == 1, it.getLong(5), it.getString(6)) }
-
+    fun searchEntities(text: String, segments: List<String>, filter: SearchFilter, offset: Int, limit: Int): SearchPage {
+        val page = SearchPaging(filter, offset, limit)
         // A routine's own variables and constants are many and share names (`i`, `l_result`): a plain name finds them
         // only when the kind is asked for; a dotted name naming their routine finds them below.
         if (segments.size == 1) {
-            val locals = if (kind == null) " AND e.kind NOT IN ('LOCAL_VARIABLE', 'LOCAL_CONSTANT')" else ""
-            return search("", "e.name LIKE ? ESCAPE '\\'$locals", listOf("${escapeLike(text)}%"), "e.name", text)
+            val locals = if (filter.kind == null) " AND e.kind NOT IN ('LOCAL_VARIABLE', 'LOCAL_CONSTANT')" else ""
+            return search(page, "", "e.name LIKE ? ESCAPE '\\'$locals", listOf("${escapeLike(text)}%"), "e.name", text)
         }
         val structural = if (segments.size > OccurrenceQuerySql.MAX_SEGMENTS || segments.any { it.isEmpty() }) {
-            emptyList()
+            null
         } else {
             // The last segment is a name prefix, the others name the parents exactly.
             val (joins, match, parameters) = OccurrenceQuerySql.parentChain("e", segments) { column, segment, last ->
                 if (last) "$column LIKE ? ESCAPE '\\'" to listOf("${escapeLike(segment)}%") else "$column = ? COLLATE NOCASE" to listOf(segment)
             }
             // The parents matched exactly: an entity named as the last part is the one the whole name names.
-            search(joins, match, parameters, "e.name", segments.last())
+            search(page, joins, match, parameters, "e.name", segments.last())
         }
-        return structural.ifEmpty { search("", "e.display LIKE ? ESCAPE '\\'", listOf("%${escapeLike(text)}%"), "e.display", text) }
+        return structural?.takeIf { it.total > 0 } ?: search(page, "", "e.display LIKE ? ESCAPE '\\'", listOf("%${escapeLike(text)}%"), "e.display", text)
+    }
+
+    private class SearchPaging(val filter: SearchFilter, val offset: Int, val limit: Int)
+
+    /**
+     * The page of the entities [match] keeps; those named as asked ([exact] equal to [exactValue]) come first, a
+     * database entity before a Forms one, whatever else orders the hits.
+     */
+    private fun search(page: SearchPaging, joins: String, match: String, parameters: List<Any?>, exact: String, exactValue: String): SearchPage {
+        val filter = page.filter
+        val kind = if (filter.kind != null) "AND e.kind = ?" else ""
+        val external = if (filter.includeExternal) "" else "AND e.external = 0"
+        val named = if (filter.exact) "AND $exact = ? COLLATE NOCASE" else ""
+        val where = "$match $kind $external $named"
+        val whereParameters = parameters + listOfNotNull(filter.kind, exactValue.takeIf { filter.exact })
+        val total = connection.query("SELECT count(*) FROM entity e $joins WHERE $where", whereParameters) { it.getInt(1) }.single()
+        if (total == 0) return SearchPage(0, page.offset, null, emptyList())
+        val rows = connection.query(
+            """SELECT e.key, e.kind, e.display, e.external,
+                      (SELECT count(*) FROM occurrence o WHERE o.entity_id = e.id AND o.roles NOT IN ('DEFINITION', 'DECLARATION')), e.name
+               FROM entity e $joins
+               WHERE $where
+               ORDER BY CASE WHEN $exact = ? COLLATE NOCASE THEN (CASE WHEN e.key LIKE 'forms:%' THEN 1 ELSE 0 END) ELSE 2 END,
+                        e.external, e.name COLLATE NOCASE, e.display COLLATE NOCASE, e.key
+               LIMIT ? OFFSET ?""",
+            whereParameters + listOf(exactValue, page.limit, page.offset)
+        ) { SearchHit(it.getString(1), it.getString(2), it.getString(3), it.getInt(4) == 1, it.getLong(5), it.getString(6)) }
+        val next = page.offset + rows.size
+        return SearchPage(total, page.offset, next.takeIf { rows.isNotEmpty() && it < total }, rows)
     }
 
     fun entity(key: String): EntityDetail? {

@@ -14,29 +14,29 @@ internal object McpToolTexts {
         "zpa-atlas is an index of the PL/SQL code of an Oracle database (packages, procedures, functions, " +
             "triggers, tables, views, columns): ask it who calls, reads or writes something, for impact analysis, " +
             "and for the values passed to a parameter or written to a column.\n" +
-            "Which tool answers which question:\n" +
+            "Tools:\n" +
             "- search_entities: an entity's key from its name (pack.proc, tab.col).\n" +
             "- get_entity: kind, definitions, members or columns, declaration, docs, views; a routine's " +
             "spec and bodies; a column's datatype, NOT NULL, keys. find_referencing_keys: all foreign keys to them.\n" +
             "- find_column_places: every variable, parameter or field a column's value is read into, how each is " +
-            "declared and whether it holds a size (a new size as size, else the column's today); find_written_columns: " +
+            "declared and whether it holds a size (size, else the column's today); find_written_columns: " +
             "the columns written with its value, which must grow too.\n" +
             "- find_usages: who uses one entity, following its spec and body, its members and the views built on " +
             "it; group_usages counts them by routine, file or view.\n" +
             "- find_occurrences, group_occurrences: questions across the code: every write in a package, calls by " +
-            "name pattern, a CRUD matrix, rows by status or by value.\n" +
+            "name pattern, a CRUD matrix, rows by status or value.\n" +
             "- get_values: the values a parameter is passed or a column is written with; then find_value_sites: " +
             "where one of them comes from.\n" +
-            "- get_source: the text around a line, only on the server, not on the local disk.\n" +
-            "- find_impact: impact analysis, who calls the callers up to the entry points.\n" +
-            "- search_text: other text (XML tags, messages, comments, SQL in strings); pass the package or routine " +
-            "the question names as container_name, or a file or folder as path, else it searches the whole index.\n" +
+            "- get_source: a line or a range of lines, only on the server, not on the local disk.\n" +
+            "- find_impact: who calls the callers, up to the entry points.\n" +
+            "- search_text: other text (XML tags, messages, comments, SQL in strings); scope it with container_name " +
+            "(the package or routine asked about) or path, else it searches the whole index.\n" +
             "Usual order: a group_ tool, a find_ tool, get_source.\n" +
             "A row is at path and span: its line is span.startLine (a Forms use without code has none). " +
-            "Null fields are left out, and a display equal to the key. An answer over " +
-            "${McpAnswers.MAX_CHARS} characters is cut; cutForSize says how (rows kept: page on from nextAfter or " +
-            "nextOffset; a lower list limit; lines shortened). A refused call has isError and the " +
-            "JSON {\"error\": message}."
+            "Null fields are left out, and a display equal to the key. Markers, in result: cutForSize, an " +
+            "answer over ${McpAnswers.MAX_CHARS} characters cut (rows kept: go on from nextAfter, nextOffset or nextLine; a " +
+            "lower list limit; lines shortened); capped, a size argument over its maximum answered at it. A refused " +
+            "call has isError and the JSON {\"error\": message}."
 
     /** How an unscoped text search is narrowed. */
     const val NARROW = "The whole index was searched: pass the package or routine name as container_name, or a " +
@@ -84,8 +84,9 @@ internal object McpToolTexts {
 
     const val SEARCH = "Finds entities by name, for the key the other tools need: needs name, a prefix (run_job) or a dotted " +
         "name (pack.run_job, tab.col, schema.tab.col). The entities named exactly as asked come first (for a dotted name, " +
-        "those whose own name is its last part, under the parents it names), then those of the indexed sources before " +
-        "the others, by name. Each hit: key, kind, name, external (outside the indexed sources: dictionary only) and " +
+        "those whose own name is its last part, under the parents it names), a database one before a Forms one, then " +
+        "those of the indexed sources before the others, by name; exact true keeps those alone. A page at a time " +
+        "(nextOffset, absent on the last page); total counts every match. Each hit: key, kind, name, external (outside the indexed sources: dictionary only) and " +
         "usages (its occurrences but definitions and declarations). It finds tables, views, columns, packages, " +
         "procedures, functions, parameters, types, object type attributes, package variables and constants (a body's own " +
         "included), sequences, synonyms, triggers and Forms objects (modules, blocks, items, parameters, globals, " +
@@ -112,7 +113,7 @@ internal object McpToolTexts {
             "(a variable, record field, Forms item or global it is read into, through; a block's own insert or update " +
             "has no line), PARAMETER (through the target passed, parameter written), RECORD (a record written whole, " +
             "its field at the column's position); written: the value as the code writes it; path and line of the first " +
-            "of writes. sure, or doubts: TARGET_WRITTEN_ELSEWHERE (the target is written at other places too), " +
+            "of writes, the line of its value. sure, or doubts: TARGET_WRITTEN_ELSEWHERE (the target is written at other places too), " +
             "TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED (functions, outer first, or concatenated, on the way), " +
             "EXPRESSION (a part of an expression written), TYPE_ONLY (a record's field stands for the column by its type, " +
             "and no read of the column into it is seen). verdict: a value of size S (size, else the column's today) " +
@@ -121,32 +122,34 @@ internal object McpToolTexts {
             "left out. notFollowed counts the writes the index cannot follow on: TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND (a " +
             "Forms program unit's call), CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED (OUT parameters of Forms code), " +
             "ROUTINE_NOT_INDEXED (a routine whose body is not in the index); calls of Oracle's own are not counted. " +
-            "A short list is not all. hops 2 " +
-            "or 3 follow each column on (from, hop); again marks a column reached at an earlier hop, not followed again; cut when " +
-            "limit stopped it. Rows by hop, the sure first."
+            "notFollowed covers the rows from the first one to the end of this page, so it grows page by page and the " +
+            "last page has it all: do not add pages up. " +
+            "A short list is not all. hops 2 or 3 follow each column on (from, hop); again (true only) marks a column " +
+            "reached at an earlier hop, not followed again. Rows by hop, then by the column followed on, the sure first, " +
+            "a page at a time (nextOffset, absent on the last page)."
 
     const val PLACES =
-        "Where a column's value is read into in PL/SQL, for what a size change breaks: needs a COLUMN key. Each " +
-            "row is a variable, parameter or field (or Forms item, parameter, global) the value lands in, with " +
-            "placeClass, how the target is declared, verdict, that declaration against a size S (size, else the column's " +
-            "today; a number's: digits before the point), and fitsUpTo, the largest S it fits (SMALLER above; absent " +
-            "when the verdict does not depend on S). Rows by verdict, file, line; viaView: through a view column; " +
-            "counts: per verdict; fitsUpTo: places per largest S, smallest first. placeClass, and the verdicts it gives: FIXED_SIZE (own length or " +
-            "precision, or PLS_INTEGER): SMALLER, FITS, UNKNOWN, or OWN_SIZE without S; ANCHORED_ELSEWHERE (%TYPE of " +
-            "another column, typeSource): that column's size against S, FITS when it has none; NO_SIZE (NUMBER, CLOB, " +
-            "DATE): FITS; ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE or a cursor record over this column): FOLLOWS; " +
-            "CALLER_DECIDES (an OUT or IN OUT parameter: each caller's argument is a row, but with callersNotFollowed " +
-            "FORMS_CODE, Forms code: find_usages on its container lists the calls): " +
-            "CALLER_DECIDES; UNKNOWN (not known: reason): UNKNOWN. verdict: SMALLER (less than S), FITS (S or more, " +
-            "or the most SUBSTR keeps fits), UNKNOWN with verdictReason UNIT_MISMATCH (under 4 bytes per character of " +
-            "a CHAR column), OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (a number for text, or the reverse). source: " +
-            "SELECT_INTO, FETCH, RETURNING (bulk), ASSIGNMENT (:= r.f), OUT_ARGUMENT and IN_ARGUMENT (argumentOf, " +
-            "routine; callCount calls, one at callPath, callLine), RETURNED (a function's result; callCount), " +
-            "BLOCK_QUERY (a Forms item; no line). Each row: shownLine, declaredType, length, unit " +
-            "(BYTE, CHAR, DIGITS), unitSource (WRITTEN; COMPILED: unitCompiledIn; OPTION), size and sizeUnit compared, " +
-            "functions, outer first (SUBSTR a part: " +
-            "kept in keptUnit), concatenated (part of a ||; room: what is left). A column of text also " +
-            "has optionUnit, the unit of a length without one, and optionSized, the places sized so."
+        "Where a column's value lands in PL/SQL, for what a size change breaks: needs a COLUMN key. Each row is a " +
+            "variable, parameter or field (or Forms item, parameter, global) it lands in: placeClass, how it is " +
+            "declared, verdict, that declaration against a size S (size, else the column's today; a number's: digits " +
+            "before the point), and fitsUpTo, the largest S it fits (absent if the verdict ignores S). Rows by verdict, " +
+            "file, line; viaView: via a view column; counts: per verdict; fitsUpTo: places per largest S. " +
+            "placeClass (verdicts it gives): FIXED_SIZE (own length or precision, or PLS_INTEGER): SMALLER, FITS, " +
+            "UNKNOWN, or OWN_SIZE without S; ANCHORED_ELSEWHERE (%TYPE of another column, typeSource): its size against " +
+            "S, FITS without one; NO_SIZE (NUMBER, CLOB, DATE): FITS; ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE or cursor " +
+            "record of this column): FOLLOWS; CALLER_DECIDES (OUT or IN OUT parameter: each caller's argument is a " +
+            "row; callersNotFollowed FORMS_CODE: find_usages on its container lists the calls): CALLER_DECIDES; " +
+            "UNKNOWN (reason): UNKNOWN. verdict: SMALLER (less than S), FITS (S or more, or the most SUBSTR keeps " +
+            "fits), UNKNOWN with verdictReason UNIT_MISMATCH (under 4 bytes per CHAR character), " +
+            "OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (number vs text). source: SELECT_INTO, " +
+            "FETCH, RETURNING (bulk), ASSIGNMENT (:= r.f), OUT_ARGUMENT and IN_ARGUMENT (argumentOf, routine; " +
+            "callCount calls, one at callPath, callLine), RETURNED (a function's result; callCount), BLOCK_QUERY (a " +
+            "Forms item; no line). Each row: line, where the value lands; shownLine, the line shown (argument, column " +
+            "read or target); in Forms code, code and shownCode: the unit and the line in it. declaredType, length, " +
+            "unit (BYTE, CHAR, DIGITS), unitSource (WRITTEN; COMPILED: unitCompiledIn; OPTION: optionUnit, the unit of " +
+            "a length without one), size and sizeUnit compared, functions, outer first (SUBSTR a part: kept in " +
+            "keptUnit), concatenated (part of a ||; room: what is left). A text column also has optionUnit and " +
+            "optionSized (places sized by it)."
 
     const val REFERENCING = "Every foreign key that references the keys of a table or view, or those a column is in: needs the key " +
         "of the TABLE, VIEW or COLUMN. get_entity's referencedBy cuts this list; here it is whole, by table then name, " +
@@ -260,7 +263,10 @@ internal object McpToolTexts {
         "changed since indexing. Rows in file and line order, a page at a time (nextAfter); total counts every line " +
         "found. $PATHS"
 
-    const val SOURCE = "The text of an indexed file around a line: needs path and line, as another answer gives them. The files " +
-        "are on the server, not on the local disk: path is relative to the server's sources folder. Each line as the " +
-        "index read it; stale is true when the file changed since it was indexed."
+    const val SOURCE = "The text of an indexed file: needs path and line, as another answer gives them; with end_line, the " +
+        "lines from line to end_line (a span's startLine and endLine), ${McpLimits.SOURCE_LINES_MAX} at most at once, " +
+        "with no lines around them unless context is given: nextLine, when present, is the line to go on from, with the " +
+        "same end_line. The files are on the server, not on the local disk: path " +
+        "is relative to the server's sources folder. Each line: line, text as the index read it and, in Forms code, " +
+        "code (its unit's key and its line there); stale is true when the file changed since it was indexed."
 }

@@ -97,8 +97,8 @@ export function sameUnit(a: CodeUnit, b: CodeUnit) {
  * Which of [lines] around [line] a snippet shows: inside Forms code only those of [line]'s unit, numbered as the
  * code page numbers them (the lines around it in the module's text belong to other code); all of them elsewhere.
  */
-export function unitLines<L extends { number: number; code?: CodeUnit | null }>(lines: L[], line: number): L[] {
-  const unit = lines.find(l => l.number === line)?.code ?? null;
+export function unitLines<L extends { line: number; code?: CodeUnit | null }>(lines: L[], line: number): L[] {
+  const unit = lines.find(l => l.line === line)?.code ?? null;
   return unit === null ? lines : lines.filter(l => l.code != null && sameUnit(l.code, unit));
 }
 

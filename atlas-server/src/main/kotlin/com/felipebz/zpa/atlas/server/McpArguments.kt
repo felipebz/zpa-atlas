@@ -9,9 +9,14 @@ import com.felipebz.zpa.atlas.query.InvalidQueryException
 import com.felipebz.zpa.atlas.query.OccurrenceQuery
 import kotlinx.serialization.json.*
 
-/** The arguments of one call; a value of the wrong type is refused with the argument's name. */
+/**
+ * The arguments of one call; a value of the wrong type is refused with the argument's name. A size argument over its
+ * maximum is answered at the maximum, and [capped] keeps what it was answered at.
+ */
 internal class Arguments(tool: String, accepted: Set<String>, arguments: JsonObject?) {
     private val values = arguments ?: JsonObject(emptyMap())
+    private val cappedSizes = LinkedHashMap<String, Int>()
+    val capped: Map<String, Int> get() = cappedSizes
 
     init {
         values.keys.firstOrNull { it !in accepted }?.let {
@@ -45,6 +50,15 @@ internal class Arguments(tool: String, accepted: Set<String>, arguments: JsonObj
             (if (value.isString) null else value.intOrNull) ?: throw InvalidQueryException("$name must be an integer")
         if (range != null && number !in range) throw InvalidQueryException("$name must be between ${range.first} and ${range.last}")
         return number
+    }
+
+    /** The size argument [name] ([default] when absent): under [range] it is refused, over it answered at its maximum. */
+    fun size(name: String, range: IntRange, default: Int): Int {
+        val number = int(name) ?: return default
+        if (number < range.first) throw InvalidQueryException("$name must be at least ${range.first}")
+        if (number <= range.last) return number
+        cappedSizes[name] = range.last
+        return range.last
     }
 
     fun requiredInt(name: String) = int(name) ?: throw InvalidQueryException("Missing argument: $name")

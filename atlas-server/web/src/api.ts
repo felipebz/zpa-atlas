@@ -72,6 +72,14 @@ export interface SearchHit {
   name: string;
 }
 
+/** A page of entity search hits (`api/entities`): [rows] from [offset] of the [total] that match; [nextOffset] is null on the last page. */
+export interface SearchPage {
+  total: number;
+  offset: number;
+  nextOffset: number | null;
+  rows: SearchHit[];
+}
+
 /** One-based lines, zero-based columns, exclusive end column, as stored. */
 export interface Span {
   startLine: number;
@@ -472,7 +480,9 @@ export interface WrittenColumnsPage {
   sizeGiven: boolean;
   hops: number;
   rows: WrittenColumn[];
-  cut: boolean;
+  offset: number;
+  /** Where the next page starts; null on the last. */
+  nextOffset: number | null;
   notFollowed: { value: string; count: number }[];
 }
 
@@ -762,7 +772,7 @@ export interface Codes {
 }
 
 export interface SourceLine {
-  number: number;
+  line: number;
   text: string;
   /** In a Forms module, the code the line is in and its line there; null elsewhere. */
   code?: CodeAt | null;

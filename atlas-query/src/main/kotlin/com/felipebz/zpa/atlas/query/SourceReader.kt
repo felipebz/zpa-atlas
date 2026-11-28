@@ -18,13 +18,11 @@ import java.sql.Connection
  */
 internal class SourceReader(private val connection: Connection, private val sourcesRoot: Path?, private val moduleTexts: ModuleTexts? = null) {
 
-    /** [AtlasIndex.source] after its checks; with [colorer], each line's colors. */
-    fun source(path: String, line: Int, context: Int, colorer: CodeColorer? = null): SourceSnippet? {
+    /** [AtlasIndex.source] after its checks: lines [first] to [last], those the file has; with [colorer], each line's colors. */
+    fun source(path: String, first: Int, last: Int, colorer: CodeColorer? = null): SourceSnippet? {
         val file = sourceFile(path)
         val text = readSource(file) ?: return null
-        val first = (line - context).coerceAtLeast(1)
-        val last = (line + context).coerceAtMost(text.lines.size)
-        val numbers = first..last
+        val numbers = first..last.coerceAtMost(text.lines.size)
         val colors = colorer?.let { lineColors(it, text, numbers.associateWith { number -> text.lines[number - 1] }) }
         val forms = FormsLines(connection)
         return SourceSnippet(path, numbers.map { SourceLine(it, text.lines[it - 1], forms.codeAt(path, it, header = false)) }, text.stale, colors?.let { byLine -> numbers.map { byLine[it].orEmpty() } })

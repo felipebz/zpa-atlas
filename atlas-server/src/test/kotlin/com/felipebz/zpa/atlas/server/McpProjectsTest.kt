@@ -174,7 +174,7 @@ class McpProjectsTest {
             // An unknown argument (here the old spelling of name) is refused before the project is read, and the
             // message lists project.
             assertThat(client.call("search_entities", args { put("query", "x") }).error())
-                .isEqualTo("Unknown argument: query. search_entities takes: project, name, kind, include_external, limit")
+                .isEqualTo("Unknown argument: query. search_entities takes: project, name, kind, include_external, exact, offset, limit")
         }
     }
 
@@ -247,7 +247,7 @@ class McpProjectsTest {
         assertThat(unknown.error()).isEqualTo("Unknown entity: db:BILLING.INVOICE. Entity keys come from search_entities or from earlier answers.$notice")
         assertThat(client.call("find_occurrences").error()).startsWith("find_occurrences needs at least one filter").endsWith(notice)
         assertThat(client.call("get_source", args { put("path", "nope.sql"); put("line", 1) }).error()).endsWith(notice)
-        assertThat(client.call("find_usages", args { put("key", "db:HR.COMPANY"); put("limit", 100) }).error()).isEqualTo("limit must be between 1 and 40.$notice")
+        assertThat(client.call("find_usages", args { put("key", "db:HR.COMPANY"); put("limit", 0) }).error()).isEqualTo("limit must be at least 1.$notice")
         // Named, the same error is as without a default.
         assertThat(client.call("get_entity", args { put("key", "db:BILLING.INVOICE") }.with("hr")).error())
             .isEqualTo("Unknown entity: db:BILLING.INVOICE. Entity keys come from search_entities or from earlier answers.")

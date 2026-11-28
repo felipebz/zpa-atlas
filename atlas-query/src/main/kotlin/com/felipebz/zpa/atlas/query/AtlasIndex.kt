@@ -60,16 +60,21 @@ class AtlasIndex(
     /**
      * Without a dot, [q] is a case-insensitive prefix of the entity name. With a dot, the last segment is a name
      * prefix and the segments before it name the parent chain (the leftmost may be the schema); when nothing
-     * matches, [q] is a case-insensitive substring of the display. Exact name matches first, then declared before
-     * external, then by name and by display, both ignoring case (`_` before the letters), then by key.
+     * matches, [q] is a case-insensitive substring of the display. With [exact], only the entities named as asked (the
+     * name, the last segment, or the display). Exact name matches first, a database entity before a Forms one, then
+     * declared before external, then by name and by display, both ignoring case (`_` before the letters), then by key:
+     * [limit] hits from [offset], with the count of every match.
      */
-    fun searchEntities(q: String, kind: String? = null, includeExternal: Boolean = true, limit: Int = 50): Answer<List<SearchHit>> {
+    fun searchEntities(
+        q: String, kind: String? = null, includeExternal: Boolean = true, limit: Int = 50, offset: Int = 0, exact: Boolean = false
+    ): Answer<SearchPage> {
         if (q.isBlank()) throw InvalidQueryException("The search text must not be empty")
         if (limit !in 1..200) throw InvalidQueryException("limit must be between 1 and 200")
+        checkOffset(offset)
         if (kind != null && kind !in ENTITY_KINDS) throw InvalidQueryException("Unknown entity kind: $kind")
         val text = q.trim()
         val segments = text.split('.')
-        return read { connection, _ -> EntityReader(connection).searchEntities(text, segments, kind, includeExternal, limit) }
+        return read { connection, _ -> EntityReader(connection).searchEntities(text, segments, SearchFilter(kind, includeExternal, exact), offset, limit) }
     }
 
     fun entity(key: String): Answer<EntityDetail?> = read { connection, _ -> EntityReader(connection).entity(key) }
@@ -80,7 +85,7 @@ class AtlasIndex(
      * when there is no such entity.
      */
     fun referencingKeys(key: String, offset: Int = 0, limit: Int = 100): Answer<ReferencingKeyPage?> {
-        if (offset < 0) throw InvalidQueryException("offset must not be negative")
+        checkOffset(offset)
         if (limit !in 1..500) throw InvalidQueryException("limit must be between 1 and 500")
         return read { connection, _ -> EntityReader(connection).referencingKeys(key, offset, limit) }
     }
@@ -102,14 +107,15 @@ class AtlasIndex(
 
     /**
      * The columns written with the value of the column [key] ([WrittenColumnsReader]), [hops] links away at most (1 to
-     * 3) and [limit] rows (1 to 1000), each against the size [size] (the column's when null). Null when there is no such
-     * entity.
+     * 3), [limit] rows (1 to 1000) from [offset], each against the size [size] (the column's when null). Null when there
+     * is no such entity.
      */
-    fun writtenColumns(key: String, size: Int? = null, hops: Int = 1, limit: Int = 100): Answer<WrittenColumnsPage?> {
+    fun writtenColumns(key: String, size: Int? = null, hops: Int = 1, offset: Int = 0, limit: Int = 100): Answer<WrittenColumnsPage?> {
         if (size != null && size < 1) throw InvalidQueryException("size must be at least 1")
         if (hops !in 1..3) throw InvalidQueryException("hops must be between 1 and 3")
+        checkOffset(offset)
         if (limit !in 1..1000) throw InvalidQueryException("limit must be between 1 and 1000")
-        return read { connection, _ -> WrittenColumnsReader(connection).read(key, size, hops, limit) }
+        return read { connection, _ -> WrittenColumnsReader(connection).read(key, size, hops, offset, limit) }
     }
 
     /** As [columnPlaceGroups], as rows: by verdict, then by file and line, [limit] from [offset]. */
@@ -118,8 +124,12 @@ class AtlasIndex(
         return read { connection, _ -> PlaceReader(connection).rows(key, filter, offset, limit) }
     }
 
-    private fun checkPage(filter: PlaceFilter, offset: Int, limit: Int) {
+    private fun checkOffset(offset: Int) {
         if (offset < 0) throw InvalidQueryException("offset must not be negative")
+    }
+
+    private fun checkPage(filter: PlaceFilter, offset: Int, limit: Int) {
+        checkOffset(offset)
         if (limit !in 1..500) throw InvalidQueryException("limit must be between 1 and 500")
         if (filter.size != null && filter.size < 1) throw InvalidQueryException("size must be at least 1")
         if (filter.source != null && filter.source !in PLACE_SOURCES) throw InvalidQueryException("source must be one of ${PLACE_SOURCES.joinToString(", ")}")
@@ -199,7 +209,7 @@ class AtlasIndex(
         offset: Int = 0,
         limit: Int = 100
     ): Answer<ImpactGraph?> {
-        if (offset < 0) throw InvalidQueryException("offset must not be negative")
+        checkOffset(offset)
         if (limit !in 1..500) throw InvalidQueryException("limit must be between 1 and 500")
         val roleFilter = checkImpact(options)
         return read(timed = true) { connection, _ ->
@@ -286,15 +296,20 @@ class AtlasIndex(
     }
 
     /**
-     * The lines around [line] of an indexed file, or null when sources are not available (no root, or no file). With
-     * [colors], each line's colored spans ([SourceSnippet.colors]); none when there is no colorer.
+     * The lines of an indexed file from [line] to [endLine] (to [line] when null), [context] more on each side, at most
+     * [SOURCE_LINES_MAX] in all; null when sources are not available (no root, or no file). With [colors], each line's
+     * colored spans ([SourceSnippet.colors]); none when there is no colorer.
      *
      * @throws InvalidQueryException when [path] is not a file of the index or leaves the sources root
      */
-    fun source(path: String, line: Int, context: Int = 3, colors: Boolean = false): Answer<SourceSnippet?> {
+    fun source(path: String, line: Int, context: Int = 3, colors: Boolean = false, endLine: Int? = null): Answer<SourceSnippet?> {
         if (line < 1) throw InvalidQueryException("line must be at least 1")
         if (context !in 0..50) throw InvalidQueryException("context must be between 0 and 50")
-        return read { connection, _ -> SourceReader(connection, sourcesRoot, moduleTexts).source(path, line, context, colorer.takeIf { colors }) }
+        if (endLine != null && endLine < line) throw InvalidQueryException("endLine must not be before line")
+        val first = (line - context).coerceAtLeast(1)
+        val last = (endLine ?: line) + context
+        if (last - first + 1 > SOURCE_LINES_MAX) throw InvalidQueryException("At most $SOURCE_LINES_MAX lines at once")
+        return read { connection, _ -> SourceReader(connection, sourcesRoot, moduleTexts).source(path, first, last, colorer.takeIf { colors }) }
     }
 
     /**
@@ -416,6 +431,9 @@ class AtlasIndex(
 
         /** The most packages [topPackages] answers: a home page panel. */
         const val TOP_PACKAGES = 6
+
+        /** The most lines [source] reads at once. */
+        const val SOURCE_LINES_MAX = 1000
 
         /** Decodes an indexed file with the charset recorded for it (`source_file.encoding`); a leading BOM is dropped. */
         fun decode(bytes: ByteArray, encoding: String): String =

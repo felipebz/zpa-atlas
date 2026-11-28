@@ -139,7 +139,7 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
     get("/entities") {
         val q = call.required("q")
         call.respondJson(index.searchEntities(q, call.optional("kind"), call.optional("external")?.toBooleanStrictOrNull() ?: true,
-            call.int("limit") ?: 50))
+            call.int("limit") ?: 50, call.int("offset") ?: 0, call.optional("exact")?.toBooleanStrictOrNull() ?: false))
     }
     get("/entity") {
         val answer = index.entity(call.required("key"))
@@ -236,12 +236,12 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
         call.respondEntityAnswer(answer)
     }
     get("/written-columns") {
-        val answer = index.writtenColumns(call.required("key"), call.int("size"), call.int("hops") ?: 1, call.int("limit") ?: 100)
+        val answer = index.writtenColumns(call.required("key"), call.int("size"), call.int("hops") ?: 1, call.int("offset") ?: 0, call.int("limit") ?: 100)
         call.respondEntityAnswer(answer)
     }
     get("/source") {
         val answer = index.source(call.required("path"), call.int("line") ?: throw InvalidQueryException("Missing parameter: line"),
-            call.int("context") ?: 3, colors = call.optional("colors")?.toBooleanStrictOrNull() ?: false)
+            call.int("context") ?: 3, colors = call.optional("colors")?.toBooleanStrictOrNull() ?: false, endLine = call.int("endLine"))
         if (answer.result == null) call.respondJson(ApiError(SOURCE_NOT_AVAILABLE), HttpStatusCode.NotFound) else call.respondJson(answer)
     }
     // The lines of a page of uses, with their colors: one request per page, not per row.

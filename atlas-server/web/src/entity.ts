@@ -807,7 +807,7 @@ async function loadWritten() {
   const head = sectionHead(t("written.title"), t("written.line"));
   const page = (await api<Answer<WrittenColumnsPage>>("api/written-columns", { key, limit: 1000 })).result;
   const notFollowed = page.notFollowed.reduce((sum, c) => sum + c.count, 0);
-  const note = (page.cut ? `<p class="muted">${esc(t("written.cut", { count: page.rows.length }))}</p>` : "") +
+  const note = (page.nextOffset !== null ? `<p class="muted">${esc(t("written.cut", { count: page.rows.length }))}</p>` : "") +
     (notFollowed > 0 ? `<p class="muted">${esc(t("written.notFollowed", { count: notFollowed }))}</p>` : "");
   target.innerHTML = head + (page.rows.length === 0 ? `<p class="muted">${esc(t("written.none"))}</p>`
     : `<div class="scroll"><table class="compact stack"><tbody>${page.rows.map(writtenRowHtml).join("")}</tbody></table></div>`) + note;

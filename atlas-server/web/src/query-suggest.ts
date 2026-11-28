@@ -1,4 +1,4 @@
-import type {Answer, EntityDetail, EntitySummary, SearchHit} from "./api";
+import type {Answer, EntityDetail, EntitySummary, SearchHit, SearchPage} from "./api";
 import {api} from "./api";
 import {kindBadge, kindBadgeNode, listNameOptions, nameHtml} from "./entity-html";
 import {esc, getOrPut, qualifierHtml} from "./html";
@@ -47,7 +47,7 @@ export function setupSuggest(box: HTMLElement) {
     timer = setTimeout(async () => {
       const ask = ++asked;
       try {
-        const found = (await api<Answer<SearchHit[]>>("api/entities", { q: text, limit: SUGGESTIONS })).result;
+        const found = (await api<Answer<SearchPage>>("api/entities", { q: text, limit: SUGGESTIONS })).result.rows;
         if (ask !== asked || input.value.trim() !== text) return;
         hits = found;
         const options = listNameOptions(hits);

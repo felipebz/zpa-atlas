@@ -108,7 +108,7 @@ class McpImpactTest {
         while (offset != null) {
             val answer = client.call("find_impact", args { put("key", impactLeaf); put("offset", offset!!); put("follow_triggers", false) }).json().jsonObject
             val nodes = answer.impactNodes()
-            answer["cutForSize"]?.let { cut++; assertThat(it.jsonObject["kept"]!!.jsonPrimitive.content.toInt()).isEqualTo(nodes.size) }
+            answer["result"]!!.jsonObject["cutForSize"]?.let { cut++; assertThat(it.jsonObject["kept"]!!.jsonPrimitive.content.toInt()).isEqualTo(nodes.size) }
             seen += nodes.map { it.number() }
             offset = answer["result"]!!.jsonObject["nextOffset"]?.jsonPrimitive?.content?.toInt()
         }

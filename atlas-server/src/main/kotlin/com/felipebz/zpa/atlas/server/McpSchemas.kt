@@ -18,29 +18,31 @@ internal class McpSchemas(private val codes: Codes) {
         )
         enumString("kind", producedCodes(codes.entityKinds), "Only entities of this kind.")
         boolean("include_external", "Include entities outside the indexed sources (dictionary only). Default true.")
-        integer("limit", 1..McpLimits.SEARCH_MAX, McpLimits.SEARCH_DEFAULT)
+        boolean("exact", "Only the entities named exactly as asked (for a dotted name, its last part). Default false.")
+        integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
+        size("limit", 1..McpLimits.SEARCH_MAX, McpLimits.SEARCH_DEFAULT)
     }
 
     fun getEntity() = schema(listOf("key")) {
         string("key", KEY_DESCRIPTION)
-        integer(
+        size(
             "list_limit",
             1..McpLimits.LIST_MAX,
             McpLimits.LIST_DEFAULT,
-            "Items kept in each list of the answer; `truncated` gives the size of a cut list."
+            "Items kept in each list of the answer; result.truncated gives the size of a cut list."
         )
     }
 
     fun findReferencingKeys() = schema(listOf("key")) {
         string("key", "A TABLE, VIEW or COLUMN key, as search_entities or another answer gives it.")
         integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
-        integer("limit", 1..McpLimits.REFERENCING_MAX, McpLimits.REFERENCING_DEFAULT)
+        size("limit", 1..McpLimits.REFERENCING_MAX, McpLimits.REFERENCING_DEFAULT)
     }
 
     fun findColumnPlaces() = schema(listOf("key")) {
         string("key", "A COLUMN key (a table's or a view's), as search_entities or another answer gives it.")
         integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
-        integer("limit", 1..McpLimits.PLACES_MAX, McpLimits.PLACES_DEFAULT)
+        size("limit", 1..McpLimits.PLACES_MAX, McpLimits.PLACES_DEFAULT)
         integer(
             "size",
             1..Int.MAX_VALUE,
@@ -63,13 +65,13 @@ internal class McpSchemas(private val codes: Codes) {
     fun findOccurrences() = schema(emptyList()) {
         queryFilters()
         integer("after", null, null, AFTER_DESCRIPTION)
-        integer("limit", 1..McpLimits.FIND_MAX, McpLimits.FIND_DEFAULT)
+        size("limit", 1..McpLimits.FIND_MAX, McpLimits.FIND_DEFAULT)
     }
 
     fun findUsages() = schema(listOf("key")) {
         usageFilters()
         integer("after", null, null, AFTER_DESCRIPTION)
-        integer("limit", 1..McpLimits.FIND_MAX, McpLimits.FIND_DEFAULT)
+        size("limit", 1..McpLimits.FIND_MAX, McpLimits.FIND_DEFAULT)
     }
 
     fun groupUsages() = schema(listOf("key", "group_by")) {
@@ -81,7 +83,7 @@ internal class McpSchemas(private val codes: Codes) {
             minItems = 1,
             maxItems = 3
         )
-        integer("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT, GROUP_LIMIT_DESCRIPTION)
+        size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT, GROUP_LIMIT_DESCRIPTION)
     }
 
     fun findImpact() = schema(listOf("key")) {
@@ -97,7 +99,7 @@ internal class McpSchemas(private val codes: Codes) {
             "The first hop's uses have any of these roles. Without it, every role but DEFINITION and DECLARATION."
         )
         enumArray("statuses", producedCodes(codes.statuses), "The first hop's uses have one of these statuses.")
-        integer(
+        size(
             "max_depth",
             1..McpLimits.IMPACT_DEPTH_MAX,
             McpLimits.IMPACT_DEPTH_DEFAULT,
@@ -109,7 +111,7 @@ internal class McpSchemas(private val codes: Codes) {
             "Only the nodes that stop for this reason, such as ENTRY_POINT; levels and stops still count the whole graph."
         )
         integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
-        integer("limit", 1..McpLimits.IMPACT_MAX, McpLimits.IMPACT_DEFAULT)
+        size("limit", 1..McpLimits.IMPACT_MAX, McpLimits.IMPACT_DEFAULT)
         boolean(
             "keys",
             "Every node gives its full key, and via.uses is a key, as the index answers; use it with stop or offset to get the keys of the nodes another tool will be called on. Default false: n and name."
@@ -124,12 +126,13 @@ internal class McpSchemas(private val codes: Codes) {
         string("key", "A COLUMN key, as search_entities or another answer gives it.")
         integer("size", 1..Int.MAX_VALUE, null, "The size of the column's value to compare each written column with, in the column's unit; the column's by default.")
         integer("hops", 1..McpLimits.WRITTEN_HOPS_MAX, 1, "How many links to follow: 1, the columns written from this one; 2 and 3 follow each of them on.")
-        integer("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT, "The most rows; following stops there, with cut.")
+        integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
+        size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT)
     }
 
     fun getValues() = schema(listOf("key")) {
         string("key", "A PARAMETER or COLUMN key, as search_entities or another answer gives it.")
-        integer("limit", 1..McpLimits.VALUES_MAX, McpLimits.VALUES_DEFAULT, GROUP_LIMIT_DESCRIPTION)
+        size("limit", 1..McpLimits.VALUES_MAX, McpLimits.VALUES_DEFAULT, GROUP_LIMIT_DESCRIPTION)
     }
 
     fun findValueSites() = schema(listOf("key", "value_kind")) {
@@ -144,7 +147,7 @@ internal class McpSchemas(private val codes: Codes) {
         string("column", "The key of the group's column; left out when the group has none.")
         string("column_reason", "The group's columnReason; left out when the group has none.")
         integer("after", null, null, AFTER_DESCRIPTION)
-        integer("limit", 1..McpLimits.FIND_MAX, McpLimits.FIND_DEFAULT)
+        size("limit", 1..McpLimits.FIND_MAX, McpLimits.FIND_DEFAULT)
     }
 
     private fun SchemaBuilder.usageFilters() {
@@ -181,7 +184,7 @@ internal class McpSchemas(private val codes: Codes) {
             minItems = 1,
             maxItems = 3
         )
-        integer("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT, GROUP_LIMIT_DESCRIPTION)
+        size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT, GROUP_LIMIT_DESCRIPTION)
     }
 
     fun searchText() = schema(listOf("text")) {
@@ -196,17 +199,23 @@ internal class McpSchemas(private val codes: Codes) {
             "Only lines inside every entity this dotted name matches (pack, pack.proc, * as wildcard), contents included."
         )
         integer("after", null, null, AFTER_DESCRIPTION)
-        integer("limit", 1..McpLimits.TEXT_MAX, McpLimits.TEXT_DEFAULT)
+        size("limit", 1..McpLimits.TEXT_MAX, McpLimits.TEXT_DEFAULT)
     }
 
     fun getSource() = schema(listOf("path", "line")) {
         string("path", "A file path as an answer gives it (relative to the sources folder).")
-        integer("line", 1..Int.MAX_VALUE, null, "The line, from 1.")
+        integer("line", 1..Int.MAX_VALUE, null, "The line, from 1; the first of a range with end_line.")
         integer(
+            "end_line",
+            1..Int.MAX_VALUE,
+            null,
+            "The last line of a range, such as a span's endLine; ${McpLimits.SOURCE_LINES_MAX} lines at most at once, then nextLine."
+        )
+        size(
             "context",
             0..McpLimits.SOURCE_CONTEXT_MAX,
-            McpLimits.SOURCE_CONTEXT_DEFAULT,
-            "Lines shown before and after it."
+            null,
+            "Lines shown before line and after end_line (or line): ${McpLimits.SOURCE_CONTEXT_DEFAULT} by default, none with end_line."
         )
     }
 
@@ -288,6 +297,10 @@ private class SchemaBuilder {
             if (description != null) put("description", description)
         }
     }
+
+    /** A size argument: its description says its maximum, at which a larger value is answered. */
+    fun size(name: String, range: IntRange, default: Int?, description: String? = null) =
+        integer(name, range.first..Int.MAX_VALUE, default, listOfNotNull(description, "At most ${range.last}: more is answered at ${range.last}, with capped.").joinToString(" "))
 
     fun enumString(name: String, values: List<String>, description: String) {
         properties[name] = buildJsonObject {

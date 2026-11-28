@@ -29,7 +29,7 @@ class SourceLinesTest {
     @Test
     fun `source returns the lines around a position and detects stale files`() {
         val snippet = index.source("hr/proc_standalone.prc", 3, 1).result!!
-        assertThat(snippet.lines.map { it.number to it.text }).containsExactly(2 to "begin", 3 to "  delete company where id = p_id;", 4 to "end;")
+        assertThat(snippet.lines.map { it.line to it.text }).containsExactly(2 to "begin", 3 to "  delete company where id = p_id;", 4 to "end;")
         assertThat(snippet.stale).isFalse()
 
         val copy = temp.resolve("sources")

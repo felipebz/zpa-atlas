@@ -115,8 +115,19 @@ class McpToolsTest {
         assertThat(client.call("get_entity").error()).isEqualTo("Missing argument: key")
         assertThat(client.call("group_occurrences").error()).isEqualTo("Missing argument: group_by")
         assertThat(client.call("get_source", args { put("path", "hr/pack_process.pkb") }).error()).isEqualTo("Missing argument: line")
-        assertThat(client.call("find_occurrences", args { put("limit", 1000) }).error()).isEqualTo("limit must be between 1 and ${McpLimits.FIND_MAX}")
+        assertThat(client.call("find_occurrences", args { put("container", "db:HR.PACK_PROCESS"); put("limit", 0) }).error()).isEqualTo("limit must be at least 1")
         assertThat(client.call("find_occurrences", args { put("roles", "WRITE") }).error()).isEqualTo("roles must be an array of strings")
+    }
+
+    @Test
+    fun `a size argument over its maximum is answered at the maximum, and the result says so`() = mcp { client ->
+        val found = client.call("find_occurrences", args { put("container", "db:HR.PACK_PROCESS"); put("limit", 1000) }).json().jsonObject["result"]!!.jsonObject
+        assertThat(found["capped"]).isEqualTo(buildJsonObject { put("limit", McpLimits.FIND_MAX) })
+        assertThat(found["rows"]!!.jsonArray).hasSize(McpLimits.FIND_MAX)
+        val entity = client.call("get_entity", args { put("key", "db:HR.COMPANY"); put("list_limit", 500) }).json().jsonObject["result"]!!.jsonObject
+        assertThat(entity["capped"]).isEqualTo(buildJsonObject { put("list_limit", McpLimits.LIST_MAX) })
+        val within = client.call("find_occurrences", args { put("container", "db:HR.PACK_PROCESS"); put("limit", McpLimits.FIND_MAX) }).json().jsonObject
+        assertThat(within["result"]!!.jsonObject).doesNotContainKey("capped")
     }
 
     @Test

@@ -62,8 +62,24 @@ class FormsAnswersTest {
     }
 
     @Test
+    fun `among the entities named as asked a database one comes first, and exact keeps them alone, a page at a time`() {
+        val exact = index.searchEntities("id", exact = true, limit = 200).result
+        assertThat(exact.rows).allMatch { it.name.equals("ID", ignoreCase = true) }
+        assertThat(exact.rows).anyMatch { it.key.startsWith("forms:") }.anyMatch { !it.key.startsWith("forms:") }
+        assertThat(exact.rows.map { it.key.startsWith("forms:") }).isSorted
+        assertThat(exact.total).isEqualTo(exact.rows.size)
+        val first = index.searchEntities("id", exact = true, limit = 2).result
+        val rest = index.searchEntities("id", exact = true, limit = 200, offset = first.nextOffset!!).result
+        assertThat(first.rows + rest.rows).isEqualTo(exact.rows)
+        assertThat(rest.nextOffset).isNull()
+        // Without exact, the prefix matches follow those named as asked.
+        val prefix = index.searchEntities("id", limit = 200).result
+        assertThat(prefix.rows.take(exact.total)).isEqualTo(exact.rows)
+    }
+
+    @Test
     fun `a Forms entity is found, has a page, and its module lists its objects`() {
-        assertThat(index.searchEntities("ORDER_UTIL").result.map { "${it.kind} ${it.key}" })
+        assertThat(index.searchEntities("ORDER_UTIL").result.rows.map { "${it.kind} ${it.key}" })
             .containsExactlyInAnyOrder("FORMS_PROGRAM_UNIT forms:ORDER_DESK/ORDER_UTIL", "FORMS_PROGRAM_UNIT forms:FRONT_DESK/ORDER_UTIL")
         val entity = index.entity("forms:ORDER_DESK/ORDER_UTIL").result!!
         assertThat(entity.ancestors.map { it.key }).containsExactly("forms:ORDER_DESK")

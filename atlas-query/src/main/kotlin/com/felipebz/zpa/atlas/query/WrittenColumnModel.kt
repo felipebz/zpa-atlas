@@ -41,8 +41,9 @@ enum class NotFollowed { TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND, CALL_NOT_RESOLVED
 /**
  * A column [column] written with the value of [from] (the column asked about at [hop] 1, a column written from it at
  * the next): [type] its size, [via] how the value gets there ([WrittenVia]), through the entity in between ([through],
- * as written in [written]; the [parameter] written to it for [WrittenVia.PARAMETER]), and the first write of it at
- * [path] and [line], of [writes]. [viaView] when the value is read through a view column computed from [from].
+ * as written in [written]; the [parameter] written to it for [WrittenVia.PARAMETER]), and the value of the first of
+ * its [writes] at [path] and [line] (the line of the value, which an `insert … select` may have lines away from the
+ * column it writes). [viaView] when the value is read through a view column computed from [from].
  *
  * [sure] when at least one of those writes is; else [doubts] ([LinkDoubt]), with the [functions] the value goes
  * through, outer first, and whether it is [concatenated]. Against a size `S` of [from]'s value: [verdict] (`FITS`,
@@ -75,9 +76,10 @@ data class WrittenColumn(
 
 /**
  * The columns written with the value of a column ([column] its size), up to [hops] links away: [size] the `S` compared
- * ([sizeGiven] when the reader gave it; null when the column's is not known and none was given), the [rows] in hop order,
- * the sure ones first; [cut] when following stopped at the limit of rows. [notFollowed] counts the writes of the values
- * followed that the index cannot follow further ([NotFollowed]).
+ * ([sizeGiven] when the reader gave it; null when the column's is not known and none was given), the [rows] from
+ * [offset] by hop, then by the column followed on, the sure ones first; [nextOffset] where the next page starts, null on
+ * the last. [notFollowed] counts the writes of the values followed up to the end of the page that the index cannot
+ * follow further ([NotFollowed]).
  */
 @Serializable
 data class WrittenColumnsPage(
@@ -86,6 +88,7 @@ data class WrittenColumnsPage(
     val sizeGiven: Boolean,
     val hops: Int,
     val rows: List<WrittenColumn>,
-    val cut: Boolean,
+    val offset: Int,
+    val nextOffset: Int?,
     val notFollowed: List<Count>
 )

@@ -57,7 +57,9 @@ internal fun projectsMcpServer(projects: List<ServedProject>, defaultProject: St
         first.call {
             Arguments("list_projects", emptySet(), request.arguments)
             val answer = ToolJson.encodeToJsonElement(McpProjectList(sorted.map { McpProject.of(it.summary(), it.name == fallback?.name) })).jsonObject
-            McpAnswers.fitList(answer, maxAnswerChars, { it.getValue("projects").jsonArray }, { a, rows -> JsonObject(a + ("projects" to rows)) })
+            // Its answer has no result: the marker goes beside the list it cuts.
+            McpAnswers.fitList(answer, maxAnswerChars, { it.getValue("projects").jsonArray }, { a, rows -> JsonObject(a + ("projects" to rows)) },
+                mark = { a, marker -> JsonObject(a + ("cutForSize" to marker)) })
         }
     }
     return server

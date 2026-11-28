@@ -152,13 +152,13 @@ class WrittenColumnsTest {
     fun `a field of a record read whole, inside an expression, links the column of that field alone`() {
         assertThat(rows("db:SHOP.ACCT.BANK_NO")).containsExactly(
             "1 ACCT.BANK_NO -> OTHER.BANK_NO TARGET through V_ACCT line 76 not sure [EXPRESSION] FITS",
-            "1 ACCT.BANK_NO -> TREAS.BANK_NO TARGET through V_ACCT line 74 not sure [EXPRESSION] FITS"
+            "1 ACCT.BANK_NO -> TREAS.BANK_NO TARGET through V_ACCT line 75 not sure [EXPRESSION] FITS"
         )
         assertThat(rows("db:SHOP.ACCT.BRANCH_NO")).containsExactly(
-            "1 ACCT.BRANCH_NO -> TREAS.BRANCH_NO TARGET through V_ACCT line 74 not sure [EXPRESSION] FITS"
+            "1 ACCT.BRANCH_NO -> TREAS.BRANCH_NO TARGET through V_ACCT line 75 not sure [EXPRESSION] FITS"
         )
         assertThat(rows("db:SHOP.ACCT.ACCT_NO")).containsExactly(
-            "1 ACCT.ACCT_NO -> TREAS.ACCT_NO TARGET through V_ACCT line 74 sure FITS"
+            "1 ACCT.ACCT_NO -> TREAS.ACCT_NO TARGET through V_ACCT line 75 sure FITS"
         )
     }
 
@@ -177,7 +177,7 @@ class WrittenColumnsTest {
             "1 PING.A -> PONG.B SAME_STATEMENT line 43 sure FITS",
             "2 PONG.B -> PING.A SAME_STATEMENT line 42 sure FITS again"
         )
-        assertThat(index.writtenColumns("db:SHOP.CRATE.CODE", hops = 3, limit = 2).result!!.let { it.rows.size to it.cut }).isEqualTo(2 to true)
+        assertThat(index.writtenColumns("db:SHOP.CRATE.CODE", hops = 3, limit = 2).result!!.let { it.rows.size to it.nextOffset }).isEqualTo(2 to 2)
         assertThatThrownBy { index.writtenColumns("db:SHOP.CRATE.CODE", hops = 4) }.isInstanceOf(InvalidQueryException::class.java)
         assertThat(index.writtenColumns("db:NO.SUCH").result).isNull()
     }

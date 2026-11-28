@@ -1,4 +1,4 @@
-import type {Answer, PackageUses, SearchHit} from "./api";
+import type {Answer, PackageUses, SearchHit, SearchPage} from "./api";
 import {api, errorMessage} from "./api";
 import {showBanner} from "./banner";
 import {loadCodes, searchKinds} from "./codes";
@@ -102,8 +102,8 @@ async function search() {
   if (lang) params.set("lang", lang);
   history.replaceState(null, "", "?" + params);
   try {
-    const answer = await api<Answer<SearchHit[]>>("api/entities", { q, kind: kindSelect.value, external, limit: LIMIT });
-    const hits = answer.result;
+    const answer = await api<Answer<SearchPage>>("api/entities", { q, kind: kindSelect.value, external, limit: LIMIT });
+    const hits = answer.result.rows;
     results.innerHTML = hits.length === 0 ? `<p class="muted">${esc(t("search.empty"))}</p>` :
       `<ol class="hits">${hitRows(hits)}</ol>` +
       (hits.length === LIMIT ? `<p class="muted">${esc(t("search.limited", { count: LIMIT }))}</p>` : "");

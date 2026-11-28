@@ -32,6 +32,8 @@ internal object McpLimits {
     const val WRITTEN_HOPS_MAX = 3
     const val SOURCE_CONTEXT_DEFAULT = 3
     const val SOURCE_CONTEXT_MAX = 50
+    // A routine's body at once; 300 lines of 60 characters are about 30,000 characters of answer.
+    const val SOURCE_LINES_MAX = 300
     const val TEXT_DEFAULT = 50
     const val TEXT_MAX = 200
 }

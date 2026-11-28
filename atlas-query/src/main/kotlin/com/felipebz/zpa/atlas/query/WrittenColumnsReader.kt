@@ -22,30 +22,37 @@ internal class WrittenColumnsReader(private val connection: Connection) {
 
     private fun entity(id: Long) = summaries.getOrPut(id) { summary(connection, id) }
 
-    /** The columns written from the column [key], [hops] links away at most and [limit] rows; null when there is no such entity. */
-    fun read(key: String, size: Int?, hops: Int, limit: Int): WrittenColumnsPage? {
+    /**
+     * The columns written from the column [key], [hops] links away at most, [limit] rows from [offset]; null when there
+     * is no such entity. The walk reads one row past the page, to tell whether another page follows.
+     */
+    fun read(key: String, size: Int?, hops: Int, offset: Int, limit: Int): WrittenColumnsPage? {
         val (id, datatype) = connection.query(
             "SELECT e.id, d.datatype FROM entity e LEFT JOIN declared_text d ON d.entity_id = e.id WHERE e.key = ?", listOf(key)
         ) { it.getLong(1) to it.getString(2) }.singleOrNull() ?: return null
         val own = PlaceVerdicts.size(datatype, optionUnit)
         val compared = size ?: own?.length
-        val walk = Walk(id, limit, compared, own?.unit)
+        val walk = Walk(id, offset + limit + 1, compared, own?.unit)
         var frontier = listOf(id)
         for (hop in 1..hops) {
             frontier = walk.hop(hop, frontier)
-            if (walk.cut || frontier.isEmpty()) break
+            if (walk.full || frontier.isEmpty()) break
         }
+        val more = walk.rows.size > offset + limit
         return WrittenColumnsPage(
-            ColumnSize(own?.datatype, own?.length, own?.unit, own?.scale), compared, size != null, hops, walk.rows, walk.cut,
-            walk.notFollowed.map { (reason, count) -> Count(reason, count) }
+            ColumnSize(own?.datatype, own?.length, own?.unit, own?.scale), compared, size != null, hops, walk.rows.drop(offset).take(limit),
+            offset, (offset + limit).takeIf { more }, walk.notFollowed.map { (reason, count) -> Count(reason, count) }
         )
     }
 
-    /** The rows found from the column [start], [limit] at most, each against `S` ([compared], in [unit]). */
+    /**
+     * The rows found from the column [start], [limit] at most, each against `S` ([compared], in [unit]): by hop, then by
+     * the column followed, in the order its row came, so that a walk that stops early gives the first rows of a longer one.
+     */
     private inner class Walk(start: Long, private val limit: Int, private val compared: Int?, private val unit: String?) {
         val rows = ArrayList<WrittenColumn>()
         val notFollowed = TreeMap<String, Long>()
-        var cut = false
+        val full get() = rows.size >= limit
         private val reached = hashSetOf(start)
 
         /**
@@ -54,34 +61,20 @@ internal class WrittenColumnsReader(private val connection: Connection) {
          * this hop follow it once.
          */
         fun hop(hop: Int, frontier: List<Long>): List<Long> {
-            val links = gather(frontier).sortedWith(compareBy<Link>({ !it.sure }, { entity(it.column).key }, { entity(it.from).key }, { it.via.ordinal }))
-            val types = types(links.map { it.column }.toSet())
             val before = reached.toSet()
             val next = LinkedHashSet<Long>()
-            for (link in links) {
-                if (rows.size >= limit) {
-                    cut = true
-                    break
+            for (column in frontier) {
+                if (full) break
+                val links = Reading(column, notFollowed).links().sortedWith(compareBy<Link>({ !it.sure }, { entity(it.column).key }, { it.via.ordinal }))
+                val types = types(links.map { it.column }.toSet())
+                for (link in links.take(limit - rows.size)) {
+                    val again = link.column in before
+                    rows += row(link, hop, again, types[link.column], compared, unit)
+                    if (!again) next += link.column
                 }
-                val again = link.column in before
-                rows += row(link, hop, again, types[link.column], compared, unit)
-                if (!again) next += link.column
             }
             reached += next
             return next.toList()
-        }
-
-        /** The links of the columns of [frontier], in their order, until there are enough to fill the rows left. */
-        private fun gather(frontier: List<Long>): List<Link> {
-            val gathered = ArrayList<Link>()
-            for (column in frontier) {
-                if (gathered.size > limit - rows.size) {
-                    cut = true
-                    break
-                }
-                gathered += Reading(column, notFollowed).links()
-            }
-            return gathered
         }
     }
 
@@ -100,13 +93,13 @@ internal class WrittenColumnsReader(private val connection: Connection) {
         val changed: Boolean get() = functions.isNotEmpty() || concatenated
     }
 
-    /** A column write a link may take: of [column] at [file] and [line] (none for a Forms block's), what writes it, and how sure. */
+    /** A column write a link may take: of [column] with the value at [file] and [line] (none for a Forms block's), what writes it, and how sure. */
     private class Candidate(
         val write: Pair<Long, Int>, val column: Long, val file: Long, val line: Int?, val via: WrittenVia, val through: Long?, val written: String?,
         val parameter: Long?, val viaView: Boolean, val doubts: Set<LinkDoubt>, val functions: List<String>, val concatenated: Boolean, val kept: Kept?
     )
 
-    /** A row of `written_value`: the write it is a value of, the column written, and what the value names. */
+    /** A row of `written_value`: the write it is a value of, the column written, what the value names, and the line the value is on. */
     private class Value(
         val occurrence: Long, val row: Int, val kind: String, val value: String?, val entity: Long?, val field: String?, val columnId: Long?,
         val column: Long, val file: Long, val line: Int?
@@ -259,7 +252,7 @@ internal class WrittenColumnsReader(private val connection: Connection) {
         viewed: Set<Long>, targets: List<Long>, byTarget: Map<Long, List<Place>>, doubts: Map<Pair<Long, String?>, Set<LinkDoubt>>, viaView: (Long) -> Boolean
     ): List<Candidate> = (viewed + targets).toList().chunked(CHUNK).flatMap { chunk ->
         connection.query(
-            """SELECT r.entity_id, w.occurrence_id, w.row_number, o.entity_id, o.file_id, o.start_line, e.key, r.written
+            """SELECT r.entity_id, w.occurrence_id, w.row_number, o.entity_id, o.file_id, w.start_line, e.key, r.written
                FROM occurrence r JOIN entity e ON e.id = r.entity_id JOIN sql_statement s ON s.id = r.statement_id
                JOIN occurrence o ON o.file_id = r.file_id AND o.start_line BETWEEN s.start_line AND s.end_line AND o.statement_id = r.statement_id AND o.id <> r.id
                JOIN written_value w ON w.occurrence_id = o.id AND w.value_kind = 'EXPRESSION'
@@ -339,7 +332,7 @@ internal class WrittenColumnsReader(private val connection: Connection) {
     /** The values written to columns whose [column] (`w.entity_id` or `w.column_id`) is one of [ids]. */
     private fun values(column: String, ids: Collection<Long>): List<Value> = ids.toList().chunked(CHUNK).flatMap { chunk ->
         connection.query(
-            """SELECT w.occurrence_id, w.row_number, w.value_kind, w.value, w.entity_id, w.field, w.column_id, o.entity_id, o.file_id, o.start_line
+            """SELECT w.occurrence_id, w.row_number, w.value_kind, w.value, w.entity_id, w.field, w.column_id, o.entity_id, o.file_id, w.start_line
                FROM written_value w JOIN occurrence o ON o.id = w.occurrence_id
                WHERE $column IN (${marks(chunk)}) AND o.entity_id IS NOT NULL""", chunk
         ) { rs ->

@@ -24,6 +24,12 @@ data class PackageUses(val entity: EntitySummary, val uses: Long, val topMember:
 @Serializable
 data class SearchHit(val key: String, val kind: String, val display: String, val external: Boolean, val usages: Long, val name: String)
 
+/** A page of entity search hits ([AtlasIndex.searchEntities]): [rows] from [offset] of the [total] that match; [nextOffset] is null on the last page. */
+@Serializable
+data class SearchPage(val total: Int, val offset: Int, val nextOffset: Int?, val rows: List<SearchHit>)
+
+internal data class SearchFilter(val kind: String?, val includeExternal: Boolean, val exact: Boolean)
+
 /**
  * The other half of a routine: its body ([direction] `IN`, an `IMPLEMENTS` link coming in; two when the body is in two
  * files) or, for a body, its spec (`OUT`), with its definitions.

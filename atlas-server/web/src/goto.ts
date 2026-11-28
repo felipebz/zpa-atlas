@@ -1,4 +1,4 @@
-import type {Answer, SearchHit} from "./api";
+import type {Answer, SearchHit, SearchPage} from "./api";
 import {api} from "./api";
 import type {NameOptions} from "./entity-html";
 import {kindBadge, listNameOptions, nameHtml} from "./entity-html";
@@ -121,7 +121,7 @@ async function enterWhenListed(q: string) {
 /** The suggestions of [q]: the ones already asked for, or a new request. */
 function hitsFor(q: string) {
   if (fetched?.q !== q) {
-    fetched = { q, hits: api<Answer<SearchHit[]>>("api/entities", { q, limit: SUGGESTIONS }).then(answer => answer.result, () => []) };
+    fetched = { q, hits: api<Answer<SearchPage>>("api/entities", { q, limit: SUGGESTIONS }).then(answer => answer.result.rows, () => []) };
   }
   return fetched.hits;
 }

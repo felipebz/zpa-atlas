@@ -180,10 +180,10 @@ export async function sourceLine(path: string, line: number, target: HTMLElement
     const kept = new Set(unitLines(s.lines, line));
     s.lines.forEach((l, i) => {
       if (!kept.has(l)) return;
-      const row = lines.appendChild(Object.assign(document.createElement("span"), { className: l.number === line ? "sl hl" : "sl" }));
-      row.appendChild(Object.assign(document.createElement("span"), { className: "n", textContent: String(l.code?.line ?? l.number) }));
+      const row = lines.appendChild(Object.assign(document.createElement("span"), { className: l.line === line ? "sl hl" : "sl" }));
+      row.appendChild(Object.assign(document.createElement("span"), { className: "n", textContent: String(l.code?.line ?? l.line) }));
       const code = row.appendChild(Object.assign(document.createElement("span"), { className: "c" }));
-      const marks = l.number === line && mark && !s.stale ? mark(l.text) : null;
+      const marks = l.line === line && mark && !s.stale ? mark(l.text) : null;
       appendPieces(code, shownLine(l.text, marks, s.colors?.[i], true));
     });
     target.replaceChildren(pre);

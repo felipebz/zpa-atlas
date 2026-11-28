@@ -85,7 +85,7 @@ class McpUsagesTest {
                         put("key", "db:HR.PACK_PROCESS"); put("include", strings("CHILDREN")); put("limit", McpLimits.FIND_MAX); after?.let { put("after", it) }
                     }).json().jsonObject
                     val rows = answer["result"]!!.jsonObject["rows"]!!.jsonArray
-                    answer["cutForSize"]?.let { cut++; assertThat(it.jsonObject["kept"]!!.jsonPrimitive.content.toInt()).isEqualTo(rows.size) }
+                    answer["result"]!!.jsonObject["cutForSize"]?.let { cut++; assertThat(it.jsonObject["kept"]!!.jsonPrimitive.content.toInt()).isEqualTo(rows.size) }
                     ids += rows.map { it.jsonObject["id"]!!.jsonPrimitive.content.toLong() }
                     after = answer["result"]!!.jsonObject["nextAfter"]?.jsonPrimitive?.content?.toLong()
                 } while (after != null)

@@ -128,7 +128,7 @@ class McpPlacesTest {
                 offset = page["result"]!!.jsonObject["nextOffset"]?.jsonPrimitive?.content?.toInt()
             }
             assertThat(pages).allSatisfy { assertThat(it.toString().length).isLessThanOrEqualTo(20_000) }
-            assertThat(pages).anySatisfy { assertThat(it).containsKey("cutForSize") }
+            assertThat(pages).anySatisfy { assertThat(it["result"]!!.jsonObject).containsKey("cutForSize") }
             val rows = pages.flatMap { it["result"]!!.jsonObject["rows"]!!.jsonArray.map { row -> row.jsonObject } }
             assertThat(rows.map { "${it["path"]!!.jsonPrimitive.content}:${it["line"]!!.jsonPrimitive.content}:${it["targetWritten"]!!.jsonPrimitive.content}" })
                 .hasSize(320).doesNotHaveDuplicates()
@@ -174,7 +174,7 @@ class McpPlacesTest {
             val table = pages("db:HR.KY_ORDERS")
             // Each page fits the cap: some are cut for size, and paging on from nextOffset reads each key once.
             assertThat(table).allSatisfy { assertThat(it.toString().length).isLessThanOrEqualTo(20_000) }
-            assertThat(table).anySatisfy { assertThat(it).containsKey("cutForSize") }
+            assertThat(table).anySatisfy { assertThat(it["result"]!!.jsonObject).containsKey("cutForSize") }
             val names = rows(table).map { "${it["owner"]!!.jsonPrimitive.content}.${it["name"]!!.jsonPrimitive.content}" }
             assertThat(names).doesNotHaveDuplicates().hasSize(603)
                 .contains("FIN.FK_PAYMENTS_ORDER", "HR.FK_KY_LINES_CODE", "HR.FK_KY_LINES_ORDER", "FAR.FK_FAR_1", "FAR.FK_FAR_600")
@@ -187,7 +187,7 @@ class McpPlacesTest {
             }
             // get_entity cuts referencedBy, names the referenced key instead of repeating it, and says there may be more.
             val entity = client.call("get_entity", args { put("key", "db:HR.KY_ORDERS") }).json().jsonObject
-            assertThat(entity["truncated"]!!.jsonObject["referencedBy"]!!.jsonPrimitive.content).isEqualTo("603")
+            assertThat(entity["result"]!!.jsonObject["truncated"]!!.jsonObject["referencedBy"]!!.jsonPrimitive.content).isEqualTo("603")
             val result = entity["result"]!!.jsonObject
             assertThat(result["referencedBy"]!!.jsonArray.first().jsonObject["references"]).isEqualTo(JsonPrimitive("HR.PK_KY_ORDERS"))
             assertThat(result["referencedByIncomplete"]).isEqualTo(strings("TABLES_NOT_VISIBLE"))

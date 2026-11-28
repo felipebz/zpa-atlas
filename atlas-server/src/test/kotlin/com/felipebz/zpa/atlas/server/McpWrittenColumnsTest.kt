@@ -7,7 +7,7 @@ package com.felipebz.zpa.atlas.server
 
 import com.felipebz.zpa.atlas.query.AtlasIndex
 import com.felipebz.zpa.atlas.server.McpAnswers.toolAnswer
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.*
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
@@ -16,11 +16,37 @@ class McpWrittenColumnsTest {
     private val index: AtlasIndex get() = ServerFixture.index
     private val key = "db:HR.COMPANY.COMPANY_NAME"
 
+    /** [answer] without the `again` of a row where it is false, as the tool leaves it out. */
+    private fun withoutFalseAgain(answer: JsonObject): JsonObject {
+        val result = answer.getValue("result").jsonObject
+        val rows = result.getValue("rows").jsonArray.map { row -> row.jsonObject.let { if (it["again"] == JsonPrimitive(false)) JsonObject(it - "again") else it } }
+        return JsonObject(answer + ("result" to JsonObject(result + ("rows" to JsonArray(rows)))))
+    }
+
     @Test
-    fun `find_written_columns answers what AtlasIndex writtenColumns answers, with a size and hops`() = mcp { client ->
-        assertThat(client.call("find_written_columns", args { put("key", key) }).json()).isEqualTo(toolAnswer(index.writtenColumns(key)))
-        assertThat(client.call("find_written_columns", args { put("key", key); put("size", 300); put("hops", 3) }).json())
-            .isEqualTo(toolAnswer(index.writtenColumns(key, 300, 3)))
+    fun `find_written_columns answers what AtlasIndex writtenColumns answers, with a size and hops, a false again left out`() = mcp { client ->
+        assertThat(client.call("find_written_columns", args { put("key", key) }).json()).isEqualTo(withoutFalseAgain(toolAnswer(index.writtenColumns(key))))
+        val followed = client.call("find_written_columns", args { put("key", key); put("size", 300); put("hops", 3) }).json().jsonObject
+        assertThat(followed).isEqualTo(withoutFalseAgain(toolAnswer(index.writtenColumns(key, 300, 3))))
+        assertThat(followed["result"]!!.jsonObject["rows"]!!.jsonArray).allSatisfy { assertThat(it.jsonObject["again"]).isNotEqualTo(JsonPrimitive(false)) }
+    }
+
+    @Test
+    fun `find_written_columns pages on from nextOffset, in the order of the whole answer, with hops`() = mcp { client ->
+        val whole = index.writtenColumns(key, null, 3, 0, 1000).result!!.rows.map { "${it.hop} ${it.from.key} ${it.column.key} ${it.via}" }
+        assertThat(whole.size).isGreaterThan(1)
+        val paged = ArrayList<String>()
+        var offset: Int? = 0
+        while (offset != null) {
+            val page = client.call("find_written_columns", args { put("key", key); put("hops", 3); put("offset", offset!!); put("limit", 1) })
+                .json().jsonObject["result"]!!.jsonObject
+            paged += page["rows"]!!.jsonArray.map { row ->
+                row.jsonObject.let { "${it["hop"]!!.jsonPrimitive.content} ${it["from"]!!.jsonObject["key"]!!.jsonPrimitive.content} " +
+                    "${it["column"]!!.jsonObject["key"]!!.jsonPrimitive.content} ${it["via"]!!.jsonPrimitive.content}" }
+            }
+            offset = page["nextOffset"]?.jsonPrimitive?.content?.toInt()
+        }
+        assertThat(paged).isEqualTo(whole)
     }
 
     @Test

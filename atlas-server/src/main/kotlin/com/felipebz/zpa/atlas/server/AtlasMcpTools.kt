@@ -34,21 +34,30 @@ internal class AtlasMcpTools(
 
     /** The tools, in the order `tools/list` gives them, each answering from this index. */
     val tools: List<Tool> = listOf(
-        Tool("search_entities", McpToolTexts.SEARCH, schemas.searchEntities(), ::searchEntities),
-        Tool("get_entity", McpToolTexts.ENTITY, schemas.getEntity(), ::getEntity),
-        Tool("find_referencing_keys", McpToolTexts.REFERENCING, schemas.findReferencingKeys(), ::findReferencingKeys),
-        Tool("find_column_places", McpToolTexts.PLACES, schemas.findColumnPlaces(), ::findColumnPlaces),
-        Tool("find_written_columns", McpToolTexts.WRITTEN, schemas.findWrittenColumns(), ::findWrittenColumns),
-        Tool("find_occurrences", McpToolTexts.FIND, schemas.findOccurrences(), ::findOccurrences),
-        Tool("find_usages", McpToolTexts.USAGES, schemas.findUsages(), ::findUsages),
-        Tool("group_usages", McpToolTexts.GROUP_USAGES, schemas.groupUsages(), ::groupUsages),
-        Tool("group_occurrences", McpToolTexts.GROUP, schemas.groupOccurrences(), ::groupOccurrences),
-        Tool("get_source", McpToolTexts.SOURCE, schemas.getSource(), ::getSource),
-        Tool("search_text", McpToolTexts.TEXT, schemas.searchText(), ::searchText),
-        Tool("get_values", McpToolTexts.VALUES, schemas.getValues(), ::getValues),
-        Tool("find_value_sites", McpToolTexts.VALUE_SITES, schemas.findValueSites(), ::findValueSites),
-        Tool("find_impact", McpToolTexts.IMPACT, schemas.findImpact(), ::findImpact)
+        tool("search_entities", McpToolTexts.SEARCH, schemas.searchEntities(), ::searchEntities),
+        tool("get_entity", McpToolTexts.ENTITY, schemas.getEntity(), ::getEntity),
+        tool("find_referencing_keys", McpToolTexts.REFERENCING, schemas.findReferencingKeys(), ::findReferencingKeys),
+        tool("find_column_places", McpToolTexts.PLACES, schemas.findColumnPlaces(), ::findColumnPlaces),
+        tool("find_written_columns", McpToolTexts.WRITTEN, schemas.findWrittenColumns(), ::findWrittenColumns),
+        tool("find_occurrences", McpToolTexts.FIND, schemas.findOccurrences(), ::findOccurrences),
+        tool("find_usages", McpToolTexts.USAGES, schemas.findUsages(), ::findUsages),
+        tool("group_usages", McpToolTexts.GROUP_USAGES, schemas.groupUsages(), ::groupUsages),
+        tool("group_occurrences", McpToolTexts.GROUP, schemas.groupOccurrences(), ::groupOccurrences),
+        tool("get_source", McpToolTexts.SOURCE, schemas.getSource(), ::getSource),
+        tool("search_text", McpToolTexts.TEXT, schemas.searchText(), ::searchText),
+        tool("get_values", McpToolTexts.VALUES, schemas.getValues(), ::getValues),
+        tool("find_value_sites", McpToolTexts.VALUE_SITES, schemas.findValueSites(), ::findValueSites),
+        tool("find_impact", McpToolTexts.IMPACT, schemas.findImpact(), ::findImpact)
     )
+
+    /** A tool whose answer says, in its result, which size arguments were answered at their maximum (capped). */
+    private fun tool(name: String, description: String, schema: ToolSchema, body: (Arguments) -> JsonElement) =
+        Tool(name, description, schema) { args -> body(args).let { answer -> if (args.capped.isEmpty()) answer else answer.jsonObject.withResult(CAPPED, capped(args)) } }
+
+    private fun capped(args: Arguments) = JsonObject(args.capped.mapValues { JsonPrimitive(it.value) })
+
+    private fun budget(args: Arguments) =
+        if (args.capped.isEmpty()) maxChars else maxChars - McpAnswers.length(capped(args)) - ",\"$CAPPED\":".length
 
     fun register(server: Server) {
         for (tool in tools) {
@@ -66,20 +75,18 @@ internal class AtlasMcpTools(
     // ---- the calls --------------------------------------------------------------------------------------------------
 
     private fun searchEntities(args: Arguments): JsonElement {
+        val offset = args.int("offset", 0..Int.MAX_VALUE) ?: 0
         val answer = index.searchEntities(
             args.requiredString("name"), args.string("kind"), args.boolean("include_external") ?: true,
-            args.int("limit", 1..McpLimits.SEARCH_MAX) ?: McpLimits.SEARCH_DEFAULT
+            args.size("limit", 1..McpLimits.SEARCH_MAX, McpLimits.SEARCH_DEFAULT), offset, args.boolean("exact") ?: false
         )
-        return McpAnswers.fitList(
-            toolAnswer(answer),
-            maxChars,
-            { it.getValue(RESULT).jsonArray },
-            { a, hits -> JsonObject(a + (RESULT to hits)) })
+        // The offset counts hits, so a cut page goes on right after its last hit kept.
+        return fitResultList(args, toolAnswer(answer), ROWS, nextOffset(offset))
     }
 
     private fun getEntity(args: Arguments): JsonElement {
         val key = args.requiredString("key")
-        val listLimit = args.int("list_limit", 1..McpLimits.LIST_MAX) ?: McpLimits.LIST_DEFAULT
+        val listLimit = args.size("list_limit", 1..McpLimits.LIST_MAX, McpLimits.LIST_DEFAULT)
         val read = index.entity(key)
         val detail = read.result ?: throw unknownEntity(key)
 
@@ -95,22 +102,19 @@ internal class AtlasMcpTools(
         var full = toolAnswer(Answer(read.run, detail.copy(partners = emptyList())))
         if (bodies.isNotEmpty()) full = full.withResult(BODIES, JsonArray(bodies.map(::place)))
         specs.firstOrNull()?.let { full = full.withResult("spec", place(it)) }
-        // Over the size cap, every list is cut further, halving the limit, down to one item each.
+        // Over the size cap, every list is cut further, halving the limit, down to one item each; the marker says the
+        // limit kept and the one asked for.
+        fun marked(fitted: JsonObject, limit: Int) = if (limit == listLimit) fitted else McpAnswers.markCut(
+            fitted, JsonObject(mapOf("listLimit" to JsonPrimitive(limit), "asked" to JsonPrimitive(listLimit)))
+        )
+        val budget = budget(args)
         var limit = listLimit
         var fitted = truncateLists(full, limit)
-        while (McpAnswers.length(fitted) > maxChars && limit > 1) {
+        while (McpAnswers.length(marked(fitted, limit)) > budget && limit > 1) {
             limit /= 2
             fitted = truncateLists(full, limit)
         }
-        return if (limit == listLimit) fitted else JsonObject(
-            fitted + ("cutForSize" to JsonObject(
-                mapOf(
-                    "listLimit" to JsonPrimitive(
-                        limit
-                    )
-                )
-            ))
-        )
+        return marked(fitted, limit)
     }
 
     private fun findReferencingKeys(args: Arguments): JsonElement {
@@ -119,11 +123,11 @@ internal class AtlasMcpTools(
         val answer = index.referencingKeys(
             key,
             offset,
-            args.int("limit", 1..McpLimits.REFERENCING_MAX) ?: McpLimits.REFERENCING_DEFAULT
+            args.size("limit", 1..McpLimits.REFERENCING_MAX, McpLimits.REFERENCING_DEFAULT)
         )
         if (answer.result == null) throw unknownEntity(key)
         // The offset counts rows, so a cut page goes on right after its last row kept.
-        return fitResultList(toolAnswer(answer), ROWS, nextOffset(offset))
+        return fitResultList(args, toolAnswer(answer), ROWS, nextOffset(offset))
     }
 
     private fun findColumnPlaces(args: Arguments): JsonElement {
@@ -136,7 +140,7 @@ internal class AtlasMcpTools(
             key,
             filter,
             offset,
-            args.int("limit", 1..McpLimits.PLACES_MAX) ?: McpLimits.PLACES_DEFAULT
+            args.size("limit", 1..McpLimits.PLACES_MAX, McpLimits.PLACES_DEFAULT)
         )
         val page = answer.result ?: throw unknownEntity(key)
         // The concatenated places are never left unsaid: thousands of them behind "3 places" would mislead.
@@ -152,25 +156,34 @@ internal class AtlasMcpTools(
             JsonPrimitive("${page.concatenatedCount} place(s) where the value is one part of a concatenation: ask again with concatenated true")
         )
         // The offset counts rows, so a cut page goes on right after its last row kept.
-        return fitResultList(told, ROWS, nextOffset(offset))
+        return fitResultList(args, told, ROWS, nextOffset(offset))
     }
 
     private fun findWrittenColumns(args: Arguments): JsonElement {
         val key = args.requiredString("key")
+        val offset = args.int("offset", 0..Int.MAX_VALUE) ?: 0
         val answer = index.writtenColumns(
             key,
             args.int("size", 1..Int.MAX_VALUE),
             args.int("hops", 1..McpLimits.WRITTEN_HOPS_MAX) ?: 1,
-            args.int("limit", 1..McpLimits.WRITTEN_MAX) ?: McpLimits.WRITTEN_DEFAULT
+            offset,
+            args.size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT)
         )
         if (answer.result == null) throw unknownEntity(key)
-        return fitResultList(toolAnswer(answer), ROWS)
+        // again is false on almost every row: left out then, as a null field is.
+        val rows = toolAnswer(answer).let { a ->
+            a.withResult(ROWS, JsonArray(a.result().getValue(ROWS).jsonArray.map { row ->
+                row.jsonObject.let { if (it["again"] == JsonPrimitive(false)) JsonObject(it - "again") else it }
+            }))
+        }
+        // The offset counts rows in a fixed order, so a cut page goes on right after its last row kept.
+        return fitResultList(args, rows, ROWS, nextOffset(offset))
     }
 
     private fun findOccurrences(args: Arguments): JsonElement {
         val query = args.occurrenceQuery()
         val after = args.long("after")
-        val limit = args.int("limit", 1..McpLimits.FIND_MAX) ?: McpLimits.FIND_DEFAULT
+        val limit = args.size("limit", 1..McpLimits.FIND_MAX, McpLimits.FIND_DEFAULT)
         // A client that drops the arguments it does not know (a misspelled filter) would otherwise list the whole index.
         if (!filtered(query)) {
             throw InvalidQueryException(
@@ -180,7 +193,7 @@ internal class AtlasMcpTools(
         }
         val answer = index.queryOccurrences(query, after, limit, summary = true)
         // after is an occurrence id (rows come in id order), so a cut page goes on right after its last row kept.
-        return fitResultList(toolAnswer(answer), ROWS, nextAfter)
+        return fitResultList(args, toolAnswer(answer), ROWS, nextAfter)
     }
 
     private fun findUsages(args: Arguments): JsonElement {
@@ -190,12 +203,12 @@ internal class AtlasMcpTools(
             key,
             usageFilter(args, include),
             args.long("after"),
-            args.int("limit", 1..McpLimits.FIND_MAX) ?: McpLimits.FIND_DEFAULT
+            args.size("limit", 1..McpLimits.FIND_MAX, McpLimits.FIND_DEFAULT)
         )
         if (answer.result == null) throw unknownEntity(key)
         val answered = JsonObject(toolAnswer(answer) + ("included" to included(include)))
         // after is an occurrence id here too (rows in id order), so a cut page goes on right after its last row kept.
-        return fitResultList(answered, ROWS, nextAfter)
+        return fitResultList(args, answered, ROWS, nextAfter)
     }
 
     private fun groupUsages(args: Arguments): JsonElement {
@@ -206,11 +219,11 @@ internal class AtlasMcpTools(
             key,
             dimensions,
             usageFilter(args, include),
-            args.int("limit", 1..McpLimits.GROUP_MAX) ?: McpLimits.GROUP_DEFAULT
+            args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT)
         )
         if (answer.result == null) throw unknownEntity(key)
         val answered = JsonObject(toolAnswer(answer) + ("included" to included(include)))
-        return fitResultList(answered, GROUPS)
+        return fitResultList(args, answered, GROUPS)
     }
 
     private fun unknownEntity(key: String) =
@@ -253,12 +266,12 @@ internal class AtlasMcpTools(
         val answer = index.groupOccurrences(
             query,
             dimensions,
-            args.int("limit", 1..McpLimits.GROUP_MAX) ?: McpLimits.GROUP_DEFAULT
+            args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT)
         )
         // Without a filter the groups are the whole index's: said in the answer, for an agent that thought it sent one.
         val answered =
             toolAnswer(answer).let { if (filtered(query)) it else JsonObject(it + ("wholeIndex" to JsonPrimitive(true))) }
-        return fitResultList(answered, GROUPS)
+        return fitResultList(args, answered, GROUPS)
     }
 
     /** Whether [query] narrows the occurrences: a modifier alone (inside, container_inside, candidates) does not. */
@@ -273,7 +286,7 @@ internal class AtlasMcpTools(
                 ?: throw InvalidQueryException("Unknown stop value: $value")
         }
         val offset = args.int("offset", 0..Int.MAX_VALUE) ?: 0
-        val limit = args.int("limit", 1..McpLimits.IMPACT_MAX) ?: McpLimits.IMPACT_DEFAULT
+        val limit = args.size("limit", 1..McpLimits.IMPACT_MAX, McpLimits.IMPACT_DEFAULT)
         val keys = args.boolean("keys") ?: false
         val followTriggers = args.boolean("follow_triggers") ?: true
         // The whole graph, so that a node keeps its number whatever the page and the stop filter.
@@ -281,7 +294,7 @@ internal class AtlasMcpTools(
             key,
             ImpactOptions(
                 args.list("roles").toSet(), args.list("statuses").toSet().ifEmpty { null }, include,
-                args.int("max_depth", 1..McpLimits.IMPACT_DEPTH_MAX) ?: McpLimits.IMPACT_DEPTH_DEFAULT, followTriggers
+                args.size("max_depth", 1..McpLimits.IMPACT_DEPTH_MAX, McpLimits.IMPACT_DEPTH_DEFAULT), followTriggers
             )
         )
         val graph = answer.result ?: throw unknownEntity(key)
@@ -296,12 +309,12 @@ internal class AtlasMcpTools(
         val nodes = JsonArray(page.map { impact.node(it) })
         val full = toolAnswer(answer.copy(result = paged)).withResult(NODES, nodes)
         // The nodes are in a fixed order, so a cut page goes on at the offset after its last node kept.
-        return fitResultList(full, NODES, nextOffset(offset))
+        return fitResultList(args, full, NODES, nextOffset(offset))
     }
 
     private fun getValues(args: Arguments): JsonElement {
         val key = args.requiredString("key")
-        val limit = args.int("limit", 1..McpLimits.VALUES_MAX) ?: McpLimits.VALUES_DEFAULT
+        val limit = args.size("limit", 1..McpLimits.VALUES_MAX, McpLimits.VALUES_DEFAULT)
         requireValueEntity(key, "get_values")
         val answer = index.values(key)
         if (answer.result == null) throw unknownEntity(key)
@@ -309,7 +322,7 @@ internal class AtlasMcpTools(
         val groups = full.getValue(RESULT).jsonArray
         val page =
             JsonObject(mapOf(GROUPS to JsonArray(groups.take(limit)), "totalGroups" to JsonPrimitive(groups.size)))
-        return fitResultList(JsonObject(full + (RESULT to page)), GROUPS)
+        return fitResultList(args, JsonObject(full + (RESULT to page)), GROUPS)
     }
 
     private fun findValueSites(args: Arguments): JsonElement {
@@ -318,7 +331,7 @@ internal class AtlasMcpTools(
         val value = args.string("value")
         if (value == null && valueKind in VALUE_TEXT_KINDS) throw InvalidQueryException("Missing argument: value")
         val after = args.long("after")
-        val limit = args.int("limit", 1..McpLimits.FIND_MAX) ?: McpLimits.FIND_DEFAULT
+        val limit = args.size("limit", 1..McpLimits.FIND_MAX, McpLimits.FIND_DEFAULT)
         val entity = requireValueEntity(key, "find_value_sites")
         val name = NameGroup(args.string("entity"), args.string("field"), args.string("column"), args.string("column_reason"))
         val answer = index.valueSites(key, valueKind, value, after, limit, name)
@@ -328,7 +341,7 @@ internal class AtlasMcpTools(
             answer.copy(result = page.copy(rows = page.rows.map { row -> row.copy(arguments = row.arguments.filter { it.parameter?.key in keys }) }))
         }
         // after is an occurrence id here too (rows in id order), so a cut page goes on right after its last row kept.
-        return fitResultList(toolAnswer(kept), ROWS, nextAfter)
+        return fitResultList(args, toolAnswer(kept), ROWS, nextAfter)
     }
 
     /**
@@ -354,7 +367,7 @@ internal class AtlasMcpTools(
     private fun searchText(args: Arguments): JsonElement {
         val answer = index.searchText(
             args.requiredString("text"), args.string("path"), args.string("container"), args.string("container_name"),
-            args.long("after"), args.int("limit", 1..McpLimits.TEXT_MAX) ?: McpLimits.TEXT_DEFAULT
+            args.long("after"), args.size("limit", 1..McpLimits.TEXT_MAX, McpLimits.TEXT_DEFAULT)
         )
         // A scoped search leaves wholeIndex out, as group_occurrences does; an unscoped one says how to narrow it.
         val full = toolAnswer(answer)
@@ -362,18 +375,31 @@ internal class AtlasMcpTools(
         else JsonObject(full + (RESULT to JsonObject(full.result() - "wholeIndex")))
         // Long lines are cut first, as get_source cuts them; then rows, the page going on after the last row kept.
         val lines = McpAnswers.fitLines(scoped, ROWS)
-        return fitResultList(lines, ROWS, nextAfter)
+        return fitResultList(args, lines, ROWS, nextAfter)
     }
 
     private fun getSource(args: Arguments): JsonElement {
         val path = args.requiredString("path")
-        val answer = index.source(
-            path,
-            args.requiredInt("line"),
-            args.int("context", 0..McpLimits.SOURCE_CONTEXT_MAX) ?: McpLimits.SOURCE_CONTEXT_DEFAULT
-        )
-        if (answer.result == null) throw ToolException("Source not available for $path: the server has no sources folder, or the file is not there.")
-        return McpAnswers.fitSource(toolAnswer(answer))
+        val line = args.requiredInt("line")
+        if (line < 1) throw InvalidQueryException("line must be at least 1")
+        val endLine = args.int("end_line")
+        if (endLine != null && endLine < line) throw InvalidQueryException("end_line must not be before line")
+        // A range is read as asked: no lines around it unless context is given, so going on from nextLine repeats none.
+        val context = args.size("context", 0..McpLimits.SOURCE_CONTEXT_MAX, if (endLine != null) 0 else McpLimits.SOURCE_CONTEXT_DEFAULT)
+        val first = (line - context).coerceAtLeast(1)
+        val wanted = (endLine ?: line) + context
+        val last = minOf(wanted, first + McpLimits.SOURCE_LINES_MAX - 1)
+        // One line past the last when the range goes on, to tell whether the file has more.
+        val answer = index.source(path, first, 0, endLine = if (last < wanted) last + 1 else last)
+        val snippet = answer.result
+            ?: throw ToolException("Source not available for $path: the server has no sources folder, or the file is not there.")
+        val more = snippet.lines.size > last - first + 1
+        val read = toolAnswer(if (more) answer.copy(result = snippet.copy(lines = snippet.lines.dropLast(1))) else answer)
+        val told = if (more) read.withResult(NEXT_LINE, JsonPrimitive(last + 1)) else read
+        // Long lines are cut first; then lines, the range going on after the last line kept.
+        return fitResultList(args, McpAnswers.fitSource(told), LINES) { a, lines ->
+            a.withResult(NEXT_LINE, JsonPrimitive(lines.last().jsonObject.getValue("line").jsonPrimitive.int + 1))
+        }
     }
 
     private fun JsonObject.result() = getValue(RESULT).jsonObject
@@ -382,17 +408,18 @@ internal class AtlasMcpTools(
         JsonObject(this + (RESULT to JsonObject(result() + (name to value))))
 
     /**
-     * [answer] with the result's [list] cut to fit [maxChars], at least one item; [afterCut] tells where a cut page
+     * [answer] with the result's [list] cut to fit [args]'s [budget], at least one item; [afterCut] tells where a cut page
      * goes on (see [nextAfter] and [nextOffset]).
      */
     private fun fitResultList(
+        args: Arguments,
         answer: JsonObject,
         list: String,
         afterCut: (JsonObject, JsonArray) -> JsonObject = { it, _ -> it }
     ) =
         McpAnswers.fitList(
             answer,
-            maxChars,
+            budget(args),
             { it.result().getValue(list).jsonArray },
             { a, items -> a.withResult(list, items) },
             afterCut
@@ -434,11 +461,7 @@ internal class AtlasMcpTools(
             }
         }
         if (cut.isEmpty()) return answer
-        return JsonObject(answer + (RESULT to JsonObject(lists)) + ("truncated" to JsonObject(cut.mapValues {
-            JsonPrimitive(
-                it.value
-            )
-        })))
+        return JsonObject(answer + (RESULT to JsonObject(lists + ("truncated" to JsonObject(cut.mapValues { JsonPrimitive(it.value) })))))
     }
 
     /**
@@ -487,6 +510,9 @@ internal class AtlasMcpTools(
         private const val NODES = "nodes"
         private const val NEXT_AFTER = "nextAfter"
         private const val NEXT_OFFSET = "nextOffset"
+        private const val NEXT_LINE = "nextLine"
+        private const val LINES = "lines"
+        private const val CAPPED = "capped"
 
         private val VALUE_ENTITY_KINDS = setOf("PARAMETER", "COLUMN")
 

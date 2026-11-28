@@ -11,30 +11,17 @@ import com.felipebz.zpa.atlas.Fixture
 import com.felipebz.zpa.atlas.index.IndexOptions
 import com.felipebz.zpa.atlas.index.Indexer
 import com.felipebz.zpa.atlas.query.AtlasIndex
-import io.ktor.client.HttpClient
-import io.ktor.client.plugins.defaultRequest
-import io.ktor.client.request.get
-import io.ktor.client.request.header
-import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.Url
-import io.ktor.server.auth.oidc.OpenIdProviderMetadata
-import io.ktor.server.auth.oidc.OpenIdTestKeys
-import io.ktor.server.response.respondText
-import io.ktor.server.routing.post
-import io.ktor.server.routing.routing
-import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
-import io.ktor.utils.io.ExperimentalKtorApi
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
+import io.ktor.client.*
+import io.ktor.client.plugins.*
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.http.*
+import io.ktor.server.auth.oidc.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import io.ktor.server.testing.*
+import io.ktor.utils.io.*
+import kotlinx.serialization.json.*
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
@@ -93,7 +80,7 @@ class ProjectsServerTest {
     fun `each project answers from its own index, the same answers as one served with --db`() = server { client ->
         assertThat(client.get("/p/hr/api/entities?q=run_job").bodyAsText()).contains("RUN_JOB").doesNotContain("CLOSE_INVOICE")
         assertThat(client.get("/p/billing/api/entities?q=close_invoice").bodyAsText()).contains("CLOSE_INVOICE").doesNotContain("RUN_JOB")
-        assertThat(client.get("/p/billing/api/entities?q=run_job").json().jsonObject["result"]!!.jsonArray).isEmpty()
+        assertThat(client.get("/p/billing/api/entities?q=run_job").json().jsonObject["result"]!!.jsonObject["rows"]!!.jsonArray).isEmpty()
         assertThat(client.get("/p/billing/api/entity?key=db:HR.COMPANY").status).isEqualTo(HttpStatusCode.NotFound)
 
         val single = mutableMapOf<String, String>()

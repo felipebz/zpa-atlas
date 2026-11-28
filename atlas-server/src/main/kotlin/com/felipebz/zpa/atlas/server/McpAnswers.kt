@@ -73,15 +73,16 @@ internal object McpAnswers {
 
     /**
      * [answer] with [list] (read and replaced by [get] and [put]) cut to its first items that keep the whole answer
-     * within [maxChars], at least one. A cut answer gets `cutForSize`: the items kept and the items the list had.
-     * [afterCut] adjusts the answer for the items kept (a page's `nextAfter`).
+     * within [maxChars], at least one. A cut answer gets `cutForSize` ([mark], in its result by default): the items
+     * kept and the items the list had. [afterCut] adjusts the answer for the items kept (a page's `nextAfter`).
      */
     fun fitList(
         answer: JsonObject,
         maxChars: Int,
         get: (JsonObject) -> JsonArray,
         put: (JsonObject, JsonArray) -> JsonObject,
-        afterCut: (JsonObject, JsonArray) -> JsonObject = { it, _ -> it }
+        afterCut: (JsonObject, JsonArray) -> JsonObject = { it, _ -> it },
+        mark: (JsonObject, JsonObject) -> JsonObject = ::markCut
     ): JsonObject {
         if (length(answer) <= maxChars) return answer
         val items = get(answer)
@@ -95,10 +96,17 @@ internal object McpAnswers {
         }
         if (kept == items.size) return answer
         val keptItems = JsonArray(items.take(kept))
-        return JsonObject(afterCut(put(answer, keptItems), keptItems) + ("cutForSize" to cutMarker(kept, items.size)))
+        return mark(afterCut(put(answer, keptItems), keptItems), cutMarker(kept, items.size))
     }
 
     private fun cutMarker(kept: Int, of: Int) = JsonObject(mapOf("kept" to JsonPrimitive(kept), "of" to JsonPrimitive(of)))
+
+    /** [answer] with the fields of [marker] in its result's `cutForSize`, beside those a cut before put there. */
+    fun markCut(answer: JsonObject, marker: JsonObject): JsonObject {
+        val result = answer.getValue("result").jsonObject
+        val cut = result["cutForSize"]?.jsonObject.orEmpty()
+        return JsonObject(answer + ("result" to JsonObject(result + ("cutForSize" to JsonObject(cut + marker)))))
+    }
 
     /** [snippet]'s lines with each text cut so its JSON string is at most [SOURCE_LINE_MAX] characters; `cutForSize` counts them. */
     fun fitSource(snippet: JsonObject): JsonObject = fitLines(snippet, "lines")
@@ -116,7 +124,7 @@ internal object McpAnswers {
             JsonObject(line.jsonObject + ("text" to JsonPrimitive(text.take(end) + "…")))
         })
         if (cut == 0) return snippet
-        return JsonObject(snippet + ("result" to JsonObject(result + (list to lines))) + ("cutForSize" to JsonObject(mapOf("lines" to JsonPrimitive(cut)))))
+        return markCut(JsonObject(snippet + ("result" to JsonObject(result + (list to lines)))), JsonObject(mapOf("lines" to JsonPrimitive(cut))))
     }
 
     fun length(element: JsonElement) = ToolJson.encodeToString(JsonElement.serializer(), element).length

@@ -73,7 +73,7 @@ class EntityOrderTest {
         temp.toFile().deleteRecursively()
     }
 
-    private fun search(q: String) = index.searchEntities(q).result.map { it.display + if (it.external) " (external)" else "" }
+    private fun search(q: String) = index.searchEntities(q).result.rows.map { it.display + if (it.external) " (external)" else "" }
 
     @Test
     fun `search hits come by name ignoring case, the same name by schema and package, external ones after`() {
@@ -110,7 +110,7 @@ class EntityOrderTest {
         }
         val ledger = AtlasIndex(db, null)
         for (name in listOf("ledger.amount", "hr.ledger.amount")) {
-            assertThat(ledger.searchEntities(name).result.map { it.key }).describedAs(name).containsExactly("db:HR.LEDGER.AMOUNT", "db:HR.LEDGER.AMOUNT_DUE")
+            assertThat(ledger.searchEntities(name).result.rows.map { it.key }).describedAs(name).containsExactly("db:HR.LEDGER.AMOUNT", "db:HR.LEDGER.AMOUNT_DUE")
         }
     }
 

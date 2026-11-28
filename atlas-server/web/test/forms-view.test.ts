@@ -132,9 +132,9 @@ describe("Forms names", () => {
   it("keeps a snippet inside the use's unit in Forms code, and every line elsewhere", () => {
     const pre = { key: "forms:DATA_DESK/PRE-FORM", line: 1 };
     const unit = (line: number) => ({ key: "forms:DATA_DESK/EVENTS/ON-UPDATE", line });
-    const lines = [{ number: 40, code: pre }, { number: 41, code: null }, { number: 42, code: unit(1) }, { number: 43, code: unit(2) }];
-    expect(unitLines(lines, 42).map(l => l.number)).toEqual([42, 43]);
-    expect(unitLines([{ number: 7 }, { number: 8 }], 8).map(l => l.number)).toEqual([7, 8]);
+    const lines = [{ line: 40, code: pre }, { line: 41, code: null }, { line: 42, code: unit(1) }, { line: 43, code: unit(2) }];
+    expect(unitLines(lines, 42).map(l => l.line)).toEqual([42, 43]);
+    expect(unitLines([{ line: 7 }, { line: 8 }], 8).map(l => l.line)).toEqual([7, 8]);
   });
 
   it("says of an item and a parameter their kind and path, and nothing of a global or other objects", () => {

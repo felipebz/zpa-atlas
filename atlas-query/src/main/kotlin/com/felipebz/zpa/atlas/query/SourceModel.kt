@@ -8,9 +8,9 @@ package com.felipebz.zpa.atlas.query
 
 import kotlinx.serialization.Serializable
 
-/** Line [number] of a file and its [text]; in a Forms module, the code it is in and its line there ([code]). */
+/** Line [line] of a file and its [text]; in a Forms module, the code it is in and its line there ([code]). */
 @Serializable
-data class SourceLine(val number: Int, val text: String, val code: CodeAt? = null)
+data class SourceLine(val line: Int, val text: String, val code: CodeAt? = null)
 
 /**
  * Lines of a file around one line. [colors], when asked for, has one list per line of [lines], each span as

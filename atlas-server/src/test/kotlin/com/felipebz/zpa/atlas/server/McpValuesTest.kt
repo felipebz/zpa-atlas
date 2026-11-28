@@ -108,7 +108,7 @@ class McpValuesTest {
                             put("key", key); put("value_kind", kind); put("value", value); put("limit", 3); after?.let { put("after", it) }
                         }).json().jsonObject
                         val rows = answer["result"]!!.jsonObject["rows"]!!.jsonArray
-                        answer["cutForSize"]?.let { cut++; assertThat(it.jsonObject["kept"]!!.jsonPrimitive.content.toInt()).isEqualTo(rows.size) }
+                        answer["result"]!!.jsonObject["cutForSize"]?.let { cut++; assertThat(it.jsonObject["kept"]!!.jsonPrimitive.content.toInt()).isEqualTo(rows.size) }
                         ids += rows.map { it.jsonObject["id"]!!.jsonPrimitive.content.toLong() }
                         after = answer["result"]!!.jsonObject["nextAfter"]?.jsonPrimitive?.content?.toLong()
                     } while (after != null)
@@ -132,6 +132,6 @@ class McpValuesTest {
         assertThat(client.call("find_value_sites", args { put("key", stActive); put("value_kind", "STRING") }).error()).isEqualTo("Missing argument: value")
         assertThat(client.call("find_value_sites", args { put("key", stActive); put("kind", "STRING") }).error())
             .isEqualTo("Unknown argument: kind. find_value_sites takes: key, value_kind, value, entity, field, column, column_reason, after, limit")
-        assertThat(client.call("get_values", args { put("key", stActive); put("limit", 1000) }).error()).isEqualTo("limit must be between 1 and ${McpLimits.VALUES_MAX}")
+        assertThat(client.call("get_values", args { put("key", stActive); put("limit", 0) }).error()).isEqualTo("limit must be at least 1")
     }
 }

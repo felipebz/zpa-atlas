@@ -1,4 +1,4 @@
-import type {Answer, EntitySummary, GroupPage, GroupValue, OccurrenceGroup, SearchHit} from "./api";
+import type {Answer, EntitySummary, GroupPage, GroupValue, OccurrenceGroup, SearchPage} from "./api";
 import {api} from "./api";
 import {
     entityLink,
@@ -56,7 +56,7 @@ async function containerOf(params: QueryParams): Promise<EntitySummary | null> {
   if (!typedName || typedName.includes("*")) return null;
   try {
     const last = typedName.split(".").pop()?.toUpperCase();
-    const hits = (await api<Answer<SearchHit[]>>("api/entities", { q: typedName, limit: 20 })).result.filter(h => h.name.toUpperCase() === last);
+    const hits = (await api<Answer<SearchPage>>("api/entities", { q: typedName, limit: 20 })).result.rows.filter(h => h.name.toUpperCase() === last);
     const roots = new Set(hits.map(h => parentKeyOf(h.key)));
     return roots.size === 1 ? hits.find(h => h.key === [...roots][0]) ?? hits[0] : null;
   } catch {
