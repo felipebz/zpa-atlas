@@ -229,7 +229,9 @@ internal class DirectPlaces(private val types: PlaceTypes, private val lengths: 
             null,
             null,
             decision.reason,
-            unitSource = unit.source
+            unitSource = unit.source,
+            number = decision.number,
+            maskDigits = decision.maskDigits
         )
     }
 
@@ -289,7 +291,9 @@ internal class DirectPlaces(private val types: PlaceTypes, private val lengths: 
             into.parameterKey,
             target.localKey.takeIf { mode != null },
             unitSource = unit.source,
-            unitCompiledIn = unit.compiledIn
+            unitCompiledIn = unit.compiledIn,
+            number = decision.number && sized,
+            maskDigits = decision.maskDigits.takeIf { sized }
         )
     }
 

@@ -57,8 +57,8 @@ internal class FileRows(private val writer: RowWriter) {
         private val placeInsert = prepare("""INSERT INTO column_place(id, file_id, unit_id, container_entity_id, statement_id, start_line, start_col, end_line,
             end_col, column_id, source, bulk, target_entity_id, target_written, field, class, declared_type, length, length_unit, type_source_id, reason,
             scale, parameter_mode, functions, argument_parameter_id, argument_routine_id, call_count, call_path, call_line, concatenated,
-            unit_source, unit_compiled_owner, unit_compiled_name, unit_compiled_type, kept_length, kept_unit, skipped, skipped_unit)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""")
+            unit_source, unit_compiled_owner, unit_compiled_name, unit_compiled_type, kept_length, kept_unit, skipped, skipped_unit, number_shown, mask_digits)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""")
         private val formsInsert = prepare("INSERT INTO forms_object(file_id, position, entity_id, code_first_line, code_last_line, code_kind) VALUES (?,?,?,?,?,?)")
         private val blockInsert = prepare("""INSERT INTO forms_block(entity_id, database, source_type, source_name, source_entity_id, target_type, target_name,
             target_entity_id, query_allowed, insert_allowed, update_allowed, delete_allowed, where_clause, order_by_clause) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""")
@@ -332,6 +332,8 @@ internal class FileRows(private val writer: RowWriter) {
             placeInsert.setNullableString(36, kept?.unit)
             placeInsert.setNullableLong(37, kept?.skipped?.toLong())
             placeInsert.setNullableString(38, kept?.skippedUnit)
+            placeInsert.setInt(39, if (place.number) 1 else 0)
+            placeInsert.setNullableLong(40, place.maskDigits?.toLong())
             placeInsert.add()
         }
     }

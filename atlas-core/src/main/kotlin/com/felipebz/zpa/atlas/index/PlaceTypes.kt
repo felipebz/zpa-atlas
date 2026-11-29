@@ -67,7 +67,9 @@ internal class PlaceTypes(
         val unit: String? = null,
         val scale: Int? = null,
         val source: String? = null,
-        val reason: String? = null
+        val reason: String? = null,
+        val number: Boolean = false,
+        val maskDigits: Int? = null
     )
 
     /** The shape the declaration of [key] has; null when none is known. */
@@ -318,7 +320,7 @@ internal class PlaceTypes(
 
             is Node.Failed -> Decision(PlaceClass.UNKNOWN, reason = node.reason)
             is Node.Shape -> when (val shape = node.shape) {
-                is TypeShape.Sized -> Decision(PlaceClass.FIXED_SIZE, shape.length, shape.unit, shape.scale, node.owner)
+                is TypeShape.Sized -> Decision(PlaceClass.FIXED_SIZE, shape.length, shape.unit, shape.scale, node.owner, number = shape.number, maskDigits = shape.maskDigits)
                 is TypeShape.Unsized -> Decision(PlaceClass.NO_SIZE, source = node.owner)
                 is TypeShape.Anchored -> if (shape.rowType) Decision(
                     PlaceClass.UNKNOWN,

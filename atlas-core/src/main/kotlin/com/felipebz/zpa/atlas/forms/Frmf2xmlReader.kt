@@ -29,7 +29,7 @@ import javax.xml.stream.XMLStreamReader
  * A block's and an item's data properties (`DatabaseBlock`, `QueryDataSourceType`, `DMLDataName`, `ItemType`, …) are
  * read in the words of the Form Builder that exported the module, Portuguese or English; an absent one is the Forms
  * default. An item's size (`DataType`, which the Form Builder does not translate, `MaximumLength`,
- * `DataLengthSemantics`) and a parameter's data type are read too; `frmf2xml` writes no maximum length of a parameter. A
+ * `DataLengthSemantics`, `FormatMask`) and a parameter's data type are read too; `frmf2xml` writes no maximum length of a parameter. A
  * word the reader does not know is not guessed: a type or kind `UNKNOWN`, counted in a `FORMS_VALUE_UNKNOWN` note.
  *
  * `frmf2xml` escapes the line breaks of the code twice: once parsed, a text still has `&#10;` for each line break
@@ -187,7 +187,7 @@ object Frmf2xmlReader : FormsModuleReader {
             val kind = if (word.isEmpty()) FormsItemKind.TEXT_ITEM else ITEM_KINDS[word.lowercase(Locale.ROOT)] ?: FormsItemKind.UNKNOWN.also { unknown("ItemType", word) }
             return FormsItem(name, flag(attributes, "DatabaseItem"), attributes["ColumnName"]?.value?.trim().orEmpty(), kind, flag(attributes, "InsertAllowed"),
                 flag(attributes, "UpdateAllowed"), word.takeIf { kind == FormsItemKind.UNKNOWN }, dataType(attributes, "DataType"),
-                length(attributes, "MaximumLength") ?: DEFAULT_LENGTH, lengthSemantics(attributes))
+                length(attributes, "MaximumLength") ?: DEFAULT_LENGTH, lengthSemantics(attributes), attributes["FormatMask"]?.value?.takeIf { it.isNotBlank() })
         }
 
         /** A parameter from its attributes: `frmf2xml` does not write a parameter's maximum length, so it is not known. */

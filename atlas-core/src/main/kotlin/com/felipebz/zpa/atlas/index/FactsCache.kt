@@ -95,8 +95,8 @@ internal class DamagedCacheException(message: String, cause: Throwable? = null) 
  */
 internal object FactsCache {
     private const val MAGIC = "zpa-atlas facts cache"
-    internal const val FORMAT = 43
-    internal const val FORMAT_DIGEST = "223fc048934c43695f759ab6974555fe8c5646a6d53785ba79f2bd88538e5556"
+    internal const val FORMAT = 44
+    internal const val FORMAT_DIGEST = "5a0cb8dfd677711865a57e4180928f6b2ef1195fe6536e96f411d4c0e4d41bf0"
     private const val END = "end of the facts cache"
     private const val MAX_STRING_BYTES = 1 shl 26
     private const val BUFFER_BYTES = 1 shl 16
@@ -415,7 +415,7 @@ internal object FactsCache {
                     byte(0); boolean(shape.rowType); nullable(shape.anchorKey); optional(shape.local); strings(shape.path); nullable(shape.reason)
                 }
                 is TypeShape.Sized -> {
-                    byte(1); string(shape.type); nullableInt(shape.length); nullable(shape.unit); nullableInt(shape.scale)
+                    byte(1); string(shape.type); nullableInt(shape.length); nullable(shape.unit); nullableInt(shape.scale); boolean(shape.number); nullableInt(shape.maskDigits)
                 }
                 is TypeShape.Unsized -> {
                     byte(2); string(shape.type)
@@ -759,7 +759,7 @@ internal object FactsCache {
             fun optional(): TypeShape? = if (boolean()) shape() else null
             return when (val variant = byte()) {
                 0 -> TypeShape.Anchored(boolean(), nullable(), optional(), strings(), nullable())
-                1 -> TypeShape.Sized(string(), nullableInt(), nullable(), nullableInt())
+                1 -> TypeShape.Sized(string(), nullableInt(), nullable(), nullableInt(), boolean(), nullableInt())
                 2 -> TypeShape.Unsized(string())
                 3 -> TypeShape.Named(nullable(), optional(), nullable())
                 4 -> TypeShape.Record(list { ShapeField(string(), nullable(), optional()) })

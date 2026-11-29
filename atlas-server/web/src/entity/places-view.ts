@@ -17,7 +17,7 @@ import {codeUnitName} from "../forms/forms-view";
 import type {Params, Say} from "../shared/i18n-format";
 
 /** The verdicts in the order the page shows their buttons (OWN_SIZE only comes when the size compared is not known). */
-export const VERDICTS: readonly Verdict[] = ["SMALLER", "CALLER_DECIDES", "UNKNOWN", "FITS", "FOLLOWS", "OWN_SIZE"];
+export const VERDICTS: readonly Verdict[] = ["SMALLER", "MASKED", "CALLER_DECIDES", "UNKNOWN", "FITS", "FOLLOWS", "OWN_SIZE"];
 
 /** The verdicts listed until the reader says otherwise: all but the targets that follow the column. */
 export const DEFAULT_VERDICTS: readonly Verdict[] = VERDICTS.filter(v => v !== "FOLLOWS");
@@ -46,12 +46,12 @@ export const verdictLabel = (say: Say, verdict: string, size: number | null) =>
 
 /** The class whose meaning a verdict's button says as its tooltip. */
 const VERDICT_CLASSES: Record<Verdict, string> = {
-  SMALLER: "FIXED_SIZE", CALLER_DECIDES: "CALLER_DECIDES", UNKNOWN: "UNKNOWN", FITS: "FIXED_SIZE", FOLLOWS: "ANCHORED_TO_COLUMN", OWN_SIZE: "FIXED_SIZE"
+  SMALLER: "FIXED_SIZE", MASKED: "FIXED_SIZE", CALLER_DECIDES: "CALLER_DECIDES", UNKNOWN: "UNKNOWN", FITS: "FIXED_SIZE", FOLLOWS: "ANCHORED_TO_COLUMN", OWN_SIZE: "FIXED_SIZE"
 };
 
-/** What a verdict means, for its button's tooltip: SMALLER and FITS their own words with [size], the others their class's. */
+/** What a verdict means, for its button's tooltip: SMALLER, MASKED and FITS their own words with [size], the others their class's. */
 export function verdictTitle(say: Say, verdict: string, size: number | null) {
-  if (verdict === "SMALLER" || verdict === "FITS") return say("places.verdictTitle." + verdict, { size: size ?? "?" });
+  if (verdict === "SMALLER" || verdict === "MASKED" || verdict === "FITS") return say("places.verdictTitle." + verdict, { size: size ?? "?" });
   const placeClass = VERDICT_CLASSES[verdict as Verdict];
   return placeClass === undefined ? verdict : classTitle(say, placeClass);
 }
@@ -108,8 +108,8 @@ export function sizeText(say: Say, place: { length: number | null; unit: SizeUni
  * not the column's ([columnUnit]), and how much of S it holds (0 to 1, full at S or more; null when S is not known or
  * the target has no size). A target with no size of its own reads `—`.
  */
-export function sizeShown(say: Say, place: Pick<ColumnPlace, "verdict" | "parameterMode" | "comparedSize" | "comparedUnit">, size: number | null,
-                          columnUnit: SizeUnit | null): { text: string; fill: number | null } {
+export function sizeShown(say: Say, place: Pick<ColumnPlace, "verdict" | "parameterMode" | "comparedSize" | "comparedUnit" | "maskDigits">,
+                          size: number | null, columnUnit: SizeUnit | null): { text: string; fill: number | null; mask?: string } {
   if (place.verdict === "FOLLOWS") return { text: "%TYPE", fill: null };
   if (place.verdict === "CALLER_DECIDES") return { text: place.parameterMode ?? "OUT", fill: null };
   if (place.verdict === "UNKNOWN") return { text: "?", fill: null };
@@ -117,7 +117,10 @@ export function sizeShown(say: Say, place: Pick<ColumnPlace, "verdict" | "parame
   const text = place.comparedUnit !== null && place.comparedUnit !== columnUnit
     ? sizeText(say, { length: place.comparedSize, unit: place.comparedUnit, scale: null })!
     : say("places.size.NONE", { length: place.comparedSize });
-  return { text, fill: size === null || size <= 0 ? null : Math.min(1, Math.max(0, place.comparedSize / size)) };
+  const fill = size === null || size <= 0 ? null : Math.min(1, Math.max(0, place.comparedSize / size));
+  if (place.maskDigits == null) return { text, fill };
+  // The mask's digits limit what a number item shows: the bar holds the lesser of the two.
+  return { text, fill: fill === null ? null : Math.min(fill, place.maskDigits / size!), mask: say("places.size.mask", { digits: place.maskDigits }) };
 }
 
 /** The unit a column's size counts in, for "Compare with [ ] bytes"; empty when the column has none. */
@@ -152,9 +155,10 @@ export function shownText(say: Say, page: Pick<PlaceGroupsPage, "places" | "tota
   });
 }
 
-/** A group's counts, for its header: `1 smaller · 3 places`, the places alone when none is smaller. */
-export const groupCountsText = (say: Say, group: Pick<PlaceGroup, "smaller" | "places">) =>
-  (group.smaller === 0 ? "" : say("places.group.smaller", { count: group.smaller }) + " · ") + say("places.group.places", { count: group.places });
+/** A group's counts, for its header: `1 smaller · 1 masked · 3 places`, each of the first two only when there is one. */
+export const groupCountsText = (say: Say, group: Pick<PlaceGroup, "smaller" | "masked" | "places">) =>
+  (group.smaller === 0 ? "" : say("places.group.smaller", { count: group.smaller }) + " · ") +
+  (group.masked === 0 ? "" : say("places.group.masked", { count: group.masked }) + " · ") + say("places.group.places", { count: group.places });
 
 /** The button that shows the next routines, at most [limit] of the [left] still to show. */
 export const moreText = (say: Say, left: number, limit: number) => say("places.more", { count: Math.min(limit, left), left });
@@ -381,6 +385,7 @@ export function placeDetail(say: Say, p: ColumnPlace, size: number | null = null
   if (mode !== null) lines.push({ parts: [{ text: mode }], className: "uses-gap" });
   if (p.reason !== null) lines.push({ parts: [{ text: reasonText(say, p.reason) }], className: "uses-gap", title: p.reason });
   if (p.verdictReason !== null) lines.push({ parts: [{ text: verdictReasonText(say, p.verdictReason) }], className: "uses-gap", title: p.verdictReason });
+  if (p.maskDigits != null) lines.push({ parts: [{ text: say("places.maskDigits", { digits: p.maskDigits }) }], className: "muted" });
   if (p.viaView) lines.push({ parts: [{ view: p.read }], className: "muted" });
   // On a phone the group's header has no file: the target's file and line, said to be the target's when the row shows
   // another line. A place in no code has none: its target links to the item.

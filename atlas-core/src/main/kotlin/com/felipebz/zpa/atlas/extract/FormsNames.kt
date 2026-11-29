@@ -56,7 +56,9 @@ internal class FormsEntities(private val layout: FormsLayout) {
      * What each item and parameter holds, as the type of a declaration, for the places column values are read into:
      * a text item, display item, list item, check box or radio group holds a value of its data type, a character one
      * up to its maximum length, in its unit (the compile-time `NLS_LENGTH_SEMANTICS` when the item leaves it: what
-     * Forms does with `Null`); one of another data type has no size. A list item, check box or radio group must also
+     * Forms does with `Null`); a numeric one (`NUMBER`, `INTEGER`, `MONEY` and their `R` forms) up to its maximum length
+     * in the characters the number shows, with the digits its format mask shows before the decimal separator
+     * ([FormatMasks]); one of another data type, or a numeric parameter, has no size. A list item, check box or radio group must also
      * hold one of its elements' values (or the value it maps others to), which its size does not tell. An image holds
      * an image (`ITEM_HOLDS_IMAGE`); a button or any other item holds no value (`ITEM_HOLDS_NO_VALUE`). A character parameter whose length the file does not give is
      * `PARAMETER_LENGTH_NOT_GIVEN`; a data type the reader did not know `DATA_TYPE_UNKNOWN`.
@@ -81,7 +83,7 @@ internal class FormsEntities(private val layout: FormsLayout) {
                 objects += FormsObjectFact(itemKey)
                 shapes += DeclaredShapeFact(itemKey, itemShape(item))
                 if (item.kind in VALUE_ITEMS) {
-                    declaredType(item.dataType, item.maximumLength, item.lengthSemantics)?.let { declaredTexts += DeclaredTextFact(itemKey, it, null, false) }
+                    declaredType(item.dataType, item.maximumLength, item.lengthSemantics, item.formatMask)?.let { declaredTexts += DeclaredTextFact(itemKey, it, null, false) }
                 }
                 itemKey
             }
@@ -116,7 +118,7 @@ internal class FormsEntities(private val layout: FormsLayout) {
             parameterKeys += key
             objects += FormsObjectFact(key)
             shapes += DeclaredShapeFact(key, valueShape(parameter.dataType, parameter.maximumLength, null))
-            declaredType(parameter.dataType, parameter.maximumLength, null)?.let { declaredTexts += DeclaredTextFact(key, it, null, false) }
+            declaredType(parameter.dataType, parameter.maximumLength.takeIf { parameter.dataType.character }, null)?.let { declaredTexts += DeclaredTextFact(key, it, null, false) }
         }
     }
 
@@ -167,7 +169,9 @@ internal class FormsEntities(private val layout: FormsLayout) {
         )
 
         fun itemShape(item: FormsItem): TypeShape = when (item.kind) {
-            in VALUE_ITEMS -> valueShape(item.dataType, item.maximumLength, item.lengthSemantics)
+            in VALUE_ITEMS -> if (item.dataType in NUMERIC) {
+                TypeShape.Sized(item.dataType.name, item.maximumLength, "CHAR", number = true, maskDigits = item.formatMask?.let(FormatMasks::digitsBeforeSeparator))
+            } else valueShape(item.dataType, item.maximumLength, item.lengthSemantics)
             FormsItemKind.IMAGE -> TypeShape.Unknown("ITEM_HOLDS_IMAGE")
             else -> TypeShape.Unknown("ITEM_HOLDS_NO_VALUE")
         }
@@ -179,13 +183,22 @@ internal class FormsEntities(private val layout: FormsLayout) {
             else -> TypeShape.Sized(type.name, length, unit?.name ?: TypeShapes.NLS_LENGTH_SEMANTICS)
         }
 
+        /** The numeric data types, whose maximum length counts the characters of the number an item shows. */
+        private val NUMERIC = setOf(
+            FormsItemDataType.NUMBER, FormsItemDataType.INTEGER, FormsItemDataType.MONEY,
+            FormsItemDataType.RNUMBER, FormsItemDataType.RINTEGER, FormsItemDataType.RMONEY
+        )
+
         /**
          * A data type as an item's or parameter's page shows it, read as its places are: the type, with the maximum length
-         * of a character type and the length's unit when the module writes it (`CHAR 5`, `CHAR 10 CHAR`, `NUMBER`); null
-         * for a type the reader did not know.
+         * of a character type and the length's unit when the module writes it (`CHAR 5`, `CHAR 10 CHAR`), the maximum
+         * length and the format mask of a numeric item ([mask]: `NUMBER 10`, `NUMBER 12 MASK 9990`), the type alone
+         * otherwise (`NUMBER`, `DATE`); null for a type the reader did not know.
          */
-        fun declaredType(type: FormsItemDataType, length: Int?, unit: FormsLengthSemantics?): String? = when {
+        fun declaredType(type: FormsItemDataType, length: Int?, unit: FormsLengthSemantics?, mask: String? = null): String? = when {
             type == FormsItemDataType.UNKNOWN -> null
+            length != null && type in NUMERIC && mask != null -> "${type.name} $length MASK $mask"
+            length != null && type in NUMERIC -> "${type.name} $length"
             !type.character || length == null -> type.name
             else -> listOfNotNull(type.name, length.toString(), unit?.name).joinToString(" ")
         }

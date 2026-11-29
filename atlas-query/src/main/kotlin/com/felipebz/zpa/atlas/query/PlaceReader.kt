@@ -40,13 +40,13 @@ internal class PlaceReader(private val connection: Connection) {
             val first = rows.first()
             val sorted = rows.sortedWith(compareBy({ it.place.line }, { it.place.column }, { it.id }))
             PlaceGroup(first.place.container, first.routine, first.packageName, null, first.place.path,
-                rows.count { it.place.verdict == Verdict.SMALLER.name }, rows.size, sorted.map { it.place })
+                rows.count { it.place.verdict == Verdict.SMALLER.name }, rows.size, sorted.map { it.place }, rows.count { it.place.verdict == Verdict.MASKED.name })
         }
         // Overloads of one package with the same name: their parameters tell them apart.
         val overloaded = groups.filter { it.container != null }.groupBy { it.packageName to it.routine }
             .filterValues { same -> same.mapTo(HashSet()) { it.container!!.key.removeSuffix(BODY) }.size > 1 }.values.flatten().toSet()
         val ordered = groups.map { if (it in overloaded) it.copy(parameters = parameters(it.container!!.display, it.routine)) else it }
-            .sortedWith(compareByDescending<PlaceGroup> { it.smaller }.thenBy { it.routine }.thenBy { it.packageName.orEmpty() }
+            .sortedWith(compareByDescending<PlaceGroup> { it.smaller }.thenByDescending { it.masked }.thenBy { it.routine }.thenBy { it.packageName.orEmpty() }
                 .thenBy { it.path }.thenBy { it.container?.key.orEmpty() })
         val groupsShown = ordered.drop(offset).take(limit)
         val shown = shown(groupsShown.flatMap { it.rows })
@@ -192,7 +192,7 @@ internal class PlaceReader(private val connection: Connection) {
                       a.key, a.kind, a.display, a.external, a.name, g.key, g.kind, g.display, g.external, g.name,
                       p.call_count, p.call_path, p.call_line, p.concatenated,
                       p.unit_source, p.unit_compiled_owner, p.unit_compiled_name, p.unit_compiled_type, sd.datatype, cp.name, p.id,
-                      p.kept_length, p.kept_unit, p.skipped, p.skipped_unit, p.type_source_id
+                      p.kept_length, p.kept_unit, p.skipped, p.skipped_unit, p.type_source_id, p.number_shown, p.mask_digits
                FROM column_place p JOIN entity r ON r.id = p.column_id JOIN source_file f ON f.id = p.file_id
                LEFT JOIN entity c ON c.id = p.container_entity_id LEFT JOIN entity cp ON cp.id = c.parent_id
                LEFT JOIN entity t ON t.id = p.target_entity_id
@@ -205,7 +205,8 @@ internal class PlaceReader(private val connection: Connection) {
         val matching = rows.filter { matches(it, filter, words) }
         val filtered = if (filter.concatenated) matching else matching.filter { !it.place.concatenated }
         val byVerdict = filtered.groupingBy { it.place.verdict }.eachCount()
-        val named = Verdict.entries.filter { it != Verdict.OWN_SIZE || size == null }
+        // OWN_SIZE only without a size to compare with; MASKED, of Forms numeric items with a mask, only when a place has it.
+        val named = Verdict.entries.filter { (it != Verdict.OWN_SIZE || size == null) && (it != Verdict.MASKED || byVerdict.containsKey(it.name)) }
         val listed = filter.listed
         return Read(
             column, size, named.map { VerdictCount(it.name, byVerdict[it.name] ?: 0) }, Verdict.entries.filter { it in listed }.map { it.name },
@@ -233,10 +234,12 @@ internal class PlaceReader(private val connection: Connection) {
         // What SUBSTR keeps is compared where a size is.
         val kept = Kept(int(58), rs.getString(59), int(60), rs.getString(61)).takeIf { it.length != null || it.skipped != null }
         val limit = PlaceVerdicts.limit(kept, size, column.unit).takeIf { placeClass == "FIXED_SIZE" || placeClass == "ANCHORED_ELSEWHERE" }
-        val decided = PlaceVerdicts.decide(decidedClass, length, unit, other, Against(size, column.unit, limit), concatenated)
+        val maskDigits = int(64)
+        val own = OwnSize(length, unit, rs.getInt(63) == 1, maskDigits)
+        val decided = PlaceVerdicts.decide(decidedClass, own, other, Against(size, column.unit, limit, column.scale), concatenated)
         val fitsUpTo = PlaceVerdicts.fitsUpTo { s ->
             val keptAt = PlaceVerdicts.limit(kept, s, column.unit).takeIf { placeClass == "FIXED_SIZE" || placeClass == "ANCHORED_ELSEWHERE" }
-            PlaceVerdicts.decide(decidedClass, length, unit, other, Against(s, column.unit, keptAt), concatenated).verdict
+            PlaceVerdicts.decide(decidedClass, own, other, Against(s, column.unit, keptAt, column.scale), concatenated).verdict
         }
         val (shown, shownUnit, unitSource) = when {
             placeClass == "FIXED_SIZE" -> Triple(length, unit, rs.getString(51))
@@ -252,6 +255,7 @@ internal class PlaceReader(private val connection: Connection) {
             int(47), rs.getString(48), int(49), concatenated,
             decided.verdict.name, decided.reason?.name, shown, shownUnit, unitSource, compiledIn, decided.room, kept = limit?.length, keptUnit = limit?.unit,
             fitsUpTo = fitsUpTo,
+            maskDigits = maskDigits,
             callersNotFollowed = FORMS_CODE.takeIf { placeClass == "CALLER_DECIDES" && rs.getString(18)?.let { it.startsWith("forms:") && formsCallers.notFollowed(it) } == true }
         )
         return Row(rs.getLong(57), place, rs.getString(56)).also { placeIds[place] = it.id }

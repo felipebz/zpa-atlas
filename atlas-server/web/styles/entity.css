@@ -30,7 +30,8 @@ main.entity { display: grid; gap: var(--gap); }
 .place-verdicts button .count { font-variant-numeric: tabular-nums; font-weight: 600; margin-left: 2px; }
 .place-verdicts button[aria-pressed="true"] { border-style: solid; border-color: var(--fg); background: var(--surface-2); color: var(--fg); }
 .place-verdicts button.v-SMALLER[aria-pressed="true"] { border-color: var(--error); background: var(--error-soft); color: var(--error); }
-.place-verdicts button.v-CALLER_DECIDES[aria-pressed="true"], .place-verdicts button.v-UNKNOWN[aria-pressed="true"] {
+.place-verdicts button.v-MASKED[aria-pressed="true"], .place-verdicts button.v-CALLER_DECIDES[aria-pressed="true"],
+.place-verdicts button.v-UNKNOWN[aria-pressed="true"] {
   border-color: var(--warning); background: var(--warning-soft); color: var(--warning); }
 .place-option { margin: 0 0 8px; font-size: var(--fs-xs); }
 .place-compare { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 8px; font-size: var(--fs-s); }
@@ -63,7 +64,11 @@ button.place-back:hover:not(:disabled) { text-decoration: underline; }
 .place-bar > i { display: block; height: 100%; background: var(--faint); }
 .place-row.v-SMALLER .place-bar > i { background: var(--error); }
 .place-row.v-SMALLER .place-n { color: var(--error); font-weight: 600; }
-.place-row.v-CALLER_DECIDES .place-n, .place-row.v-UNKNOWN .place-n { color: var(--warning); font-weight: 600; }
+.place-row.v-MASKED .place-bar > i { background: var(--warning); }
+.place-szm { display: flex; flex-direction: column; }
+.place-mask { padding-left: calc(3em + 6px); font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+.place-row.v-MASKED .place-mask { color: var(--warning); font-weight: 600; }
+.place-row.v-MASKED .place-n, .place-row.v-CALLER_DECIDES .place-n, .place-row.v-UNKNOWN .place-n { color: var(--warning); font-weight: 600; }
 .place-row.v-FITS .place-bar > i { background: var(--ok); }
 .place-row.v-FOLLOWS .place-n { color: var(--ok); font-family: var(--mono); font-size: var(--fs-xs); }
 .place-how { color: var(--muted); }

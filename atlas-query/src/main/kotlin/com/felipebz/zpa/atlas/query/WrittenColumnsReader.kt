@@ -33,7 +33,7 @@ internal class WrittenColumnsReader(private val connection: Connection) {
         ) { it.getLong(1) to it.getString(2) }.singleOrNull() ?: return null
         val own = PlaceVerdicts.size(datatype, optionUnit)
         val compared = size ?: own?.length
-        val walk = Walk(id, offset + limit + 1, compared, own?.unit, growingColumns(connection, growing))
+        val walk = Walk(id, offset + limit + 1, Against(compared, own?.unit, scale = own?.scale), growingColumns(connection, growing))
         var frontier = listOf(id)
         for (hop in 1..hops) {
             frontier = walk.hop(hop, frontier)
@@ -47,10 +47,10 @@ internal class WrittenColumnsReader(private val connection: Connection) {
     }
 
     /**
-     * The rows found from the column [start], [limit] at most, each against `S` ([compared], in [unit]): by hop, then by
+     * The rows found from the column [start], [limit] at most, each [against] `S`: by hop, then by
      * the column followed, in the order its row came, so that a walk that stops early gives the first rows of a longer one.
      */
-    private inner class Walk(start: Long, private val limit: Int, private val compared: Int?, private val unit: String?, private val growing: Set<Long>) {
+    private inner class Walk(start: Long, private val limit: Int, private val against: Against, private val growing: Set<Long>) {
         val rows = ArrayList<WrittenColumn>()
         val notFollowed = TreeMap<String, Long>()
         val full get() = rows.size >= limit
@@ -70,7 +70,7 @@ internal class WrittenColumnsReader(private val connection: Connection) {
                 val types = types(links.map { it.column }.toSet())
                 for (link in links.take(limit - rows.size)) {
                     val again = link.column in before
-                    rows += row(link, hop, again, types[link.column], compared, unit, link.column in growing)
+                    rows += row(link, hop, again, types[link.column], against, link.column in growing)
                     if (!again) next += link.column
                 }
             }
@@ -419,10 +419,10 @@ internal class WrittenColumnsReader(private val connection: Connection) {
     }.toMap()
 
     /**
-     * The row of [link] at [hop], against `S` ([compared], in [unit]) as [PlaceVerdicts] decides a place of the column's
-     * size; a column that [grows] with the one asked about follows it.
+     * The row of [link] at [hop], [against] `S` as [PlaceVerdicts] decides a place of the column's size; a column that
+     * [grows] with the one asked about follows it.
      */
-    private fun row(link: Link, hop: Int, again: Boolean, datatype: String?, compared: Int?, unit: String?, grows: Boolean): WrittenColumn {
+    private fun row(link: Link, hop: Int, again: Boolean, datatype: String?, against: Against, grows: Boolean): WrittenColumn {
         val size = PlaceVerdicts.size(datatype, optionUnit)
         val placeClass = when {
             grows -> "ANCHORED_TO_COLUMN"
@@ -430,8 +430,8 @@ internal class WrittenColumnsReader(private val connection: Connection) {
             size.length != null -> "FIXED_SIZE"
             else -> "NO_SIZE"
         }
-        val limit = PlaceVerdicts.limit(link.kept, compared, unit).takeIf { placeClass == "FIXED_SIZE" }
-        val decided = PlaceVerdicts.decide(placeClass, size?.length, size?.unit, null, Against(compared, unit, limit), link.concatenated)
+        val limit = PlaceVerdicts.limit(link.kept, against.size, against.unit).takeIf { placeClass == "FIXED_SIZE" }
+        val decided = PlaceVerdicts.decide(placeClass, OwnSize(size?.length, size?.unit), null, against.copy(limit = limit), link.concatenated)
         return WrittenColumn(
             entity(link.column), ColumnSize(size?.datatype, size?.length, size?.unit, size?.scale), entity(link.from), hop, link.via.name,
             link.through?.let(::entity), link.written, link.parameter?.let(::entity), path(link.file), link.line, link.writes, link.viaView, link.sure,

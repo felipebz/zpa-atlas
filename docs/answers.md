@@ -60,8 +60,8 @@ This answers more than one question:
   hold it, routine by routine.
 
 Each place is compared with the column's size, or with one you type, to answer "what breaks if the column becomes
-40?": a target *smaller* than that size, one whose *caller decides*, one *not known*, one that *fits*, one that
-*follows the column*. A click on a row shows its declaration and the call the value comes through. A column without a
+40?": a target *smaller* than that size, a Forms number item whose format mask shows fewer digits (*mask under* that
+size), one whose *caller decides*, one *not known*, one that *fits*, one that *follows the column*. A click on a row shows its declaration and the call the value comes through. A column without a
 size to compare with, such as a `DATE`, lists its places without that comparison.
 
 Places where the value is only part of a longer text (`'Order ' || code`) are left out until you ask for them: the

@@ -53,7 +53,7 @@ class FormsItemSizesTest {
     }
 
     @Test
-    fun `a list item, check box and radio group hold their maximum length as a text item does, and the others say why they have no size`() {
+    fun `a list item, check box and radio group hold their maximum length as a text item does, a number item in characters, and the others say why they have no size`() {
         assertThat(Fixture.query(db, """
             SELECT p.target_written, p.class, coalesce(p.declared_type, '-'), coalesce(p.length, '-'), coalesce(p.reason, '-') FROM column_place p
             WHERE p.column_id = (SELECT id FROM entity WHERE key = 'db:YARD.BINS.CODE') ORDER BY p.start_line""")).containsExactly(
@@ -61,7 +61,7 @@ class FormsItemSizesTest {
             ":ctrl.list_code\tFIXED_SIZE\tCHAR\t3\t-",
             ":ctrl.check_code\tFIXED_SIZE\tCHAR\t1\t-",
             ":ctrl.radio_code\tFIXED_SIZE\tCHAR\t2\t-",
-            ":ctrl.list_number\tNO_SIZE\tNUMBER\t-\t-",
+            ":ctrl.list_number\tFIXED_SIZE\tNUMBER\t6\t-",
             ":ctrl.picture\tUNKNOWN\t-\t-\tITEM_HOLDS_IMAGE",
             ":ctrl.go_button\tUNKNOWN\t-\t-\tITEM_HOLDS_NO_VALUE",
             // frmf2xml writes no maximum length of a parameter; a global's length is Forms', not the module's.

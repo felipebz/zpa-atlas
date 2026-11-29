@@ -391,7 +391,11 @@ internal fun tableDdl(): List<String> = listOf(
         kept_length INTEGER NULL,
         kept_unit TEXT NULL CHECK (kept_unit IN ('CHAR', 'BYTE')),
         skipped INTEGER NULL,
-        skipped_unit TEXT NULL CHECK (skipped_unit IN ('CHAR', 'BYTE'))
+        skipped_unit TEXT NULL CHECK (skipped_unit IN ('CHAR', 'BYTE')),
+        -- 1 for a number target whose length counts the characters it shows (a Forms numeric item: length_unit CHAR),
+        -- and the digits its format mask shows before the decimal separator (null without one the index reads).
+        number_shown INTEGER NOT NULL DEFAULT 0 CHECK (number_shown IN (0, 1)),
+        mask_digits INTEGER NULL
     )
     """,
     SOURCE_LINE_DDL

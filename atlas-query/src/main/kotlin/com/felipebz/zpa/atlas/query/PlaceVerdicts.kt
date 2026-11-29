@@ -9,7 +9,11 @@ package com.felipebz.zpa.atlas.query
  * How a place a column's value is read into compares with a size `S`: the column's size, or one the reader gives. Decided
  * when the index is read, never stored, so that every reader of the index gets the same answer.
  *
- * - [SMALLER]: the target's own size is less than `S`;
+ * - [SMALLER]: the target's own size is less than `S` (for a number in a target that counts characters, a text or a
+ *   Forms numeric item, less than the characters `S` digits need: those digits, and the point and the scale's digits
+ *   for a column with a scale; the sign of a negative value is not counted);
+ * - [MASKED]: a Forms numeric item that holds the number, but whose format mask shows fewer digits before the decimal
+ *   separator than `S`: Forms shows such a value as `######`;
  * - [FITS]: it is `S` or more, or the target's type has no size (`CLOB`, `NUMBER` without precision, `DATE`), or it holds
  *   all that `SUBSTR` or `SUBSTRB` keep of the value ([Kept]);
  * - [CALLER_DECIDES]: an `OUT` or `IN OUT` parameter, whose callers' arguments hold the value;
@@ -17,14 +21,14 @@ package com.felipebz.zpa.atlas.query
  * - [FOLLOWS]: anchored to the column itself;
  * - [OWN_SIZE]: a size of its own, with no `S` to compare it with (the column's size is not known and none was given).
  */
-enum class Verdict { SMALLER, CALLER_DECIDES, UNKNOWN, FITS, FOLLOWS, OWN_SIZE }
+enum class Verdict { SMALLER, MASKED, CALLER_DECIDES, UNKNOWN, FITS, FOLLOWS, OWN_SIZE }
 
 /**
  * Why a target with a declaration the index knows is [Verdict.UNKNOWN]: [UNIT_MISMATCH] the column counts characters and
  * the target bytes, and the target is neither shorter than the column's characters nor four bytes for each of them;
  * [OTHER_COLUMN_UNKNOWN] the size of the other column a target is anchored to is not known; [NO_LENGTH] a size the
- * declaration decides without a length the index knows (`PLS_INTEGER`); [OTHER_KIND] a number for a character column, or
- * the reverse.
+ * declaration decides without a length the index knows (`PLS_INTEGER`); [OTHER_KIND] a text column's value in a number
+ * target, whose digits are not known.
  */
 enum class VerdictReason { UNIT_MISMATCH, OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND }
 
@@ -44,11 +48,20 @@ data class Decided(val verdict: Verdict, val reason: VerdictReason? = null, val 
  */
 data class Kept(val length: Int?, val unit: String?, val skipped: Int?, val skippedUnit: String?)
 
+/**
+ * A target's own size: [length] in [unit]; [number] for a number target whose length counts the characters it shows
+ * (a Forms numeric item), [maskDigits] the digits its format mask shows before the decimal separator.
+ */
+data class OwnSize(val length: Int?, val unit: String?, val number: Boolean = false, val maskDigits: Int? = null)
+
 /** The most of the value that lands, [length] in [unit] (`CHAR`, `BYTE`), which a place is compared with beside `S`. */
 data class Limit(val length: Int, val unit: String)
 
-/** What a place is compared with: `S` ([size], in the column's [unit]; null when there is none), and the [limit] `SUBSTR` keeps. */
-data class Against(val size: Int?, val unit: String?, val limit: Limit? = null)
+/**
+ * What a place is compared with: `S` ([size], in the column's [unit]; null when there is none), the [limit] `SUBSTR`
+ * keeps, and the column's [scale] for a number.
+ */
+data class Against(val size: Int?, val unit: String?, val limit: Limit? = null, val scale: Int? = null)
 
 object PlaceVerdicts {
     /** How many bytes a character may take: a target counting bytes holds any value of `S` characters from `4·S` bytes. */
@@ -135,19 +148,19 @@ object PlaceVerdicts {
     private const val LARGEST = 1 shl 30
 
     /**
-     * The verdict of a place of [placeClass] against [against]: [ownLength] and [ownUnit] the target's own size for
-     * `FIXED_SIZE`, [other] the size of the column an `ANCHORED_ELSEWHERE` target is anchored to (null when not known).
+     * The verdict of a place of [placeClass] against [against]: [own] the target's own size for `FIXED_SIZE`, [other]
+     * the size of the column an `ANCHORED_ELSEWHERE` target is anchored to (null when not known).
      * The room is told for a [concatenated] place. Through `SUBSTR` ([Against.limit], [PlaceVerdicts.limit]), the target
      * is compared with `S` and with the limit, each the same way: it fits when either fits, is smaller when both are,
      * else not known; with the limit alone for a column that counts digits (`SUBSTR` gives text) or when there is no `S`.
      */
-    fun decide(placeClass: String, ownLength: Int?, ownUnit: String?, other: TypeSize?, against: Against, concatenated: Boolean): Decided =
+    fun decide(placeClass: String, own: OwnSize, other: TypeSize?, against: Against, concatenated: Boolean): Decided =
         when (placeClass) {
             "CALLER_DECIDES" -> Decided(Verdict.CALLER_DECIDES)
             "ANCHORED_TO_COLUMN" -> Decided(Verdict.FOLLOWS)
             "NO_SIZE" -> Decided(Verdict.FITS)
-            "FIXED_SIZE" -> if (ownLength == null || ownUnit == null) Decided(Verdict.UNKNOWN, VerdictReason.NO_LENGTH)
-                else within(ownLength, ownUnit, against, concatenated)
+            "FIXED_SIZE" -> if (own.length == null || own.unit == null) Decided(Verdict.UNKNOWN, VerdictReason.NO_LENGTH)
+                else masked(within(own.length, own.unit, against, concatenated, own.number), against, own.maskDigits)
             "ANCHORED_ELSEWHERE" -> when {
                 other == null -> Decided(Verdict.UNKNOWN, VerdictReason.OTHER_COLUMN_UNKNOWN)
                 other.length == null || other.unit == null -> Decided(Verdict.FITS)
@@ -156,13 +169,19 @@ object PlaceVerdicts {
             else -> Decided(Verdict.UNKNOWN)
         }
 
+    /** [fits], or [Verdict.MASKED] when it fits and a mask of [maskDigits] digits shows fewer than the `S` digits of [against]. */
+    private fun masked(fits: Decided, against: Against, maskDigits: Int?): Decided =
+        if (fits.verdict == Verdict.FITS && maskDigits != null && against.size != null && against.unit in setOf("DIGITS", null) && maskDigits < against.size) {
+            Decided(Verdict.MASKED)
+        } else fits
+
     /** [length] in [unit] against `S` and against the limit of [against], as [decide] says. */
-    private fun within(length: Int, unit: String, against: Against, concatenated: Boolean): Decided {
-        val (size, columnUnit, limit) = against
-        if (limit == null) return compare(length, unit, size, columnUnit, concatenated)
-        val byLimit = compare(length, unit, limit.length, limit.unit, concatenated)
+    private fun within(length: Int, unit: String, against: Against, concatenated: Boolean, number: Boolean = false): Decided {
+        val (size, columnUnit, limit, scale) = against
+        if (limit == null) return compare(length, unit, size, columnUnit, concatenated, number, scale)
+        val byLimit = compare(length, unit, limit.length, limit.unit, concatenated, number, null)
         if (size == null || columnUnit == "DIGITS") return byLimit
-        val both = listOf(byLimit, compare(length, unit, size, columnUnit, concatenated))
+        val both = listOf(byLimit, compare(length, unit, size, columnUnit, concatenated, number, scale))
         return when {
             both.any { it.verdict == Verdict.FITS } -> Decided(Verdict.FITS, room = both.mapNotNull { it.room }.maxOrNull())
             both.all { it.verdict == Verdict.SMALLER } -> Decided(Verdict.SMALLER)
@@ -171,14 +190,21 @@ object PlaceVerdicts {
     }
 
     /**
-     * [length] in [unit] against [size] in [columnUnit] (the target's unit when the column's is not known): a target counting
-     * characters against a column counting bytes compares its length with the column's; one counting bytes against one
-     * counting characters is smaller below `S`, fits from `4·S`, and is not known between.
+     * [length] in [unit] against [size] in [columnUnit] (the target's unit when the column's is not known, digits for a
+     * [number] target): a target counting characters against a column counting bytes compares its length with the
+     * column's; one counting bytes against one counting characters is smaller below `S`, fits from `4·S`, and is not
+     * known between. A column counting digits against a target counting characters or bytes (a text, or a [number]
+     * shown in characters) compares its length with the characters `S` digits need ([shownCharacters], [scale]); a
+     * column of text against a target of a number does not compare.
      */
-    private fun compare(length: Int, unit: String, size: Int?, columnUnit: String?, concatenated: Boolean): Decided {
+    private fun compare(length: Int, unit: String, size: Int?, columnUnit: String?, concatenated: Boolean, number: Boolean, scale: Int?): Decided {
         if (size == null) return Decided(Verdict.OWN_SIZE)
-        val against = columnUnit ?: unit
-        if ((unit == "DIGITS") != (against == "DIGITS")) return Decided(Verdict.UNKNOWN, VerdictReason.OTHER_KIND)
+        val against = columnUnit ?: if (number) "DIGITS" else unit
+        if (against == "DIGITS" && unit != "DIGITS") {
+            val needed = shownCharacters(size, scale)
+            return if (length < needed) Decided(Verdict.SMALLER) else Decided(Verdict.FITS, room = (length - needed).takeIf { concatenated })
+        }
+        if ((unit == "DIGITS") != (against == "DIGITS") || number) return Decided(Verdict.UNKNOWN, VerdictReason.OTHER_KIND)
         val needed = if (unit == "BYTE" && against == "CHAR") size * BYTES_PER_CHARACTER else size
         return when {
             length < size -> Decided(Verdict.SMALLER)
@@ -186,4 +212,10 @@ object PlaceVerdicts {
             else -> Decided(Verdict.UNKNOWN, VerdictReason.UNIT_MISMATCH)
         }
     }
+
+    /**
+     * The characters a number of [digits] digits before the point shows: those digits, and for a [scale] above zero the
+     * point and the scale's digits. The sign of a negative value is not counted.
+     */
+    fun shownCharacters(digits: Int, scale: Int?): Int = digits + if (scale != null && scale > 0) scale + 1 else 0
 }

@@ -16,7 +16,8 @@ import kotlinx.serialization.Serializable
  * (`BLOCK_QUERY`) is in no code: no [line] or [column], the item its [container] and [target], its path [targetWritten].
  * How the target is declared: [placeClass], [declaredType]
  * as written, [length] and [unit] (`CHAR`, `BYTE` or `DIGITS`; for a number, [length] is the digits it holds before the
- * point and [scale] its scale), [typeSource] the entity whose declaration decides it (the column an anchor ends at, the
+ * point and [scale] its scale; a Forms numeric item's is its maximum length in `CHAR`, and [maskDigits] the digits its
+ * format mask shows before the decimal separator), [typeSource] the entity whose declaration decides it (the column an anchor ends at, the
  * variable, field or type that writes the size), [parameterMode] (`OUT`, `IN OUT`) for a parameter target, whose
  * callers' arguments decide the size, and [reason] for `UNKNOWN`.
  *
@@ -82,15 +83,16 @@ data class ColumnPlace(
     val callCode: CodeAt? = null,
     /**
      * The largest size `S`, in the column's unit, at which the place fits ([PlaceVerdicts.fitsUpTo]): `FITS` up to it,
-     * and above it `SMALLER` (or `UNKNOWN`, `UNIT_MISMATCH`, for a target counting bytes against a column counting
-     * characters, below its own length). Null when the verdict does not depend on `S`.
+     * and above it `SMALLER` or `MASKED` (or `UNKNOWN`, `UNIT_MISMATCH`, for a target counting bytes against a column
+     * counting characters, below its own length). Null when the verdict does not depend on `S`.
      */
     val fitsUpTo: Int? = null,
     /**
      * For a [Verdict.CALLER_DECIDES] place whose callers' arguments are not all listed as places of their own, why
      * ([FORMS_CODE]: a call of its Forms routine binds no argument to it); null where the callers are followed.
      */
-    val callersNotFollowed: String? = null
+    val callersNotFollowed: String? = null,
+    val maskDigits: Int? = null
 )
 
 /**
@@ -172,7 +174,7 @@ data class PlaceFilter(
 /**
  * The places of one routine ([container]; null for an anonymous block or a script, grouped by file): its short name
  * [routine] (the file name without a container), [packageName] the package or routine it is in, [parameters] only for
- * overloads of one package with the same name, [path] its file, [smaller] and [places] counted under the filter, and
+ * overloads of one package with the same name, [path] its file, [smaller], [masked] and [places] counted under the filter, and
  * its [rows] in line order.
  */
 @Serializable
@@ -184,7 +186,8 @@ data class PlaceGroup(
     val path: String,
     val smaller: Int,
     val places: Int,
-    val rows: List<ColumnPlace>
+    val rows: List<ColumnPlace>,
+    val masked: Int = 0
 )
 
 /**

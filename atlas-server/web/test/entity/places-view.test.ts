@@ -70,8 +70,8 @@ const COLUMN = { datatype: "VARCHAR2", length: 10, unit: "BYTE" as const, scale:
 
 describe("verdict buttons", () => {
   it("lists the verdicts in the page's order, FOLLOWS off by default", () => {
-    expect(VERDICTS).toEqual(["SMALLER", "CALLER_DECIDES", "UNKNOWN", "FITS", "FOLLOWS", "OWN_SIZE"]);
-    expect(DEFAULT_VERDICTS).toEqual(["SMALLER", "CALLER_DECIDES", "UNKNOWN", "FITS", "OWN_SIZE"]);
+    expect(VERDICTS).toEqual(["SMALLER", "MASKED", "CALLER_DECIDES", "UNKNOWN", "FITS", "FOLLOWS", "OWN_SIZE"]);
+    expect(DEFAULT_VERDICTS).toEqual(["SMALLER", "MASKED", "CALLER_DECIDES", "UNKNOWN", "FITS", "OWN_SIZE"]);
   });
 
   it("orders the counts and says each in words with the size compared", () => {
@@ -87,18 +87,19 @@ describe("verdict buttons", () => {
 
   it("says every verdict in both languages", () => {
     expect(VERDICTS.map(v => verdictLabel(say, v, 10)))
-      .toEqual(["smaller than 10", "caller decides", "not known", "fits", "follows the column", "own size"]);
+      .toEqual(["smaller than 10", "mask under 10", "caller decides", "not known", "fits", "follows the column", "own size"]);
     expect(VERDICTS.map(v => verdictLabel(sayPt, v, 10)))
-      .toEqual(["menor que 10", "quem chama decide", "não se sabe", "cabe", "segue a coluna", "tamanho próprio"]);
+      .toEqual(["menor que 10", "máscara abaixo de 10", "quem chama decide", "não se sabe", "cabe", "segue a coluna", "tamanho próprio"]);
     expect(verdictLabel(say, "SMALLER", null)).toBe("smaller than ?");
   });
 
-  it("gives each verdict a tooltip: the class's meaning, or its own words for SMALLER and FITS", () => {
+  it("gives each verdict a tooltip: the class's meaning, or its own words for SMALLER, MASKED and FITS", () => {
     expect(verdictTitle(say, "FOLLOWS", 10)).toBe(en["places.classTitle.ANCHORED_TO_COLUMN"]);
     expect(verdictTitle(say, "CALLER_DECIDES", 10)).toBe(en["places.classTitle.CALLER_DECIDES"]);
     expect(verdictTitle(say, "UNKNOWN", 10)).toBe(en["places.classTitle.UNKNOWN"]);
     expect(verdictTitle(say, "OWN_SIZE", null)).toBe(en["places.classTitle.FIXED_SIZE"]);
     expect(verdictTitle(say, "SMALLER", 10)).toBe("Has a size of its own smaller than 10: a longer value does not fit.");
+    expect(verdictTitle(say, "MASKED", 8)).toBe("A Forms number item that holds a value of 8, but whose format mask shows fewer digits: Forms shows it as ######.");
     expect(verdictTitle(say, "FITS", 10)).toBe("Takes a value of 10: a size of 10 or more, no size limit, or room for all that SUBSTR keeps of the value.");
     expect(verdictTitle(sayPt, "FITS", 10))
       .toBe("Recebe um valor de 10: tamanho 10 ou maior, sem limite de tamanho, ou espaço para tudo o que o SUBSTR deixa do valor.");
@@ -114,6 +115,9 @@ describe("sizeShown", () => {
   it("adds the unit only when it is not the column's", () => {
     expect(sizeShown(say, place({ verdict: "FITS", comparedSize: 12, comparedUnit: "CHAR" }), 10, "BYTE").text).toBe("12 CHAR");
     expect(sizeShown(say, place({ verdict: "FITS", comparedSize: 12, comparedUnit: "CHAR" }), 10, "CHAR").text).toBe("12");
+    // A number item's mask: its digits beside the length, the bar no fuller than they are of S.
+    expect(sizeShown(say, place({ verdict: "MASKED", comparedSize: 14, comparedUnit: "CHAR", maskDigits: 6 }), 8, "DIGITS"))
+      .toEqual({ text: "14 CHAR", fill: 0.75, mask: "mask 6 digits" });
   });
 
   it("says %TYPE, the parameter's mode or ? for the verdicts that have no size", () => {
@@ -234,11 +238,14 @@ describe("the section's lines", () => {
   });
 
   it("counts a group's places and the smaller ones", () => {
-    expect(groupCountsText(say, { smaller: 1, places: 3 })).toBe("1 smaller · 3 places");
-    expect(groupCountsText(sayPt, { smaller: 2, places: 1 })).toBe("2 menores · 1 lugar");
+    expect(groupCountsText(say, { smaller: 1, masked: 0, places: 3 })).toBe("1 smaller · 3 places");
+    expect(groupCountsText(sayPt, { smaller: 2, masked: 0, places: 1 })).toBe("2 menores · 1 lugar");
     // None smaller: the places alone.
-    expect(groupCountsText(sayPt, { smaller: 0, places: 2 })).toBe("2 lugares");
-    expect(groupCountsText(say, { smaller: 0, places: 1 })).toBe("1 place");
+    expect(groupCountsText(sayPt, { smaller: 0, masked: 0, places: 2 })).toBe("2 lugares");
+    // A masked place counts beside the smaller ones.
+    expect(groupCountsText(say, { smaller: 1, masked: 1, places: 7 })).toBe("1 smaller · 1 masked · 7 places");
+    expect(groupCountsText(sayPt, { smaller: 0, masked: 2, places: 7 })).toBe("2 mascarados · 7 lugares");
+    expect(groupCountsText(say, { smaller: 0, masked: 0, places: 1 })).toBe("1 place");
   });
 
   it("says how many routines the next page shows of those left", () => {

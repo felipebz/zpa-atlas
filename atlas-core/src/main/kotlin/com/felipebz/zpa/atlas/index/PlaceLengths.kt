@@ -43,9 +43,12 @@ internal class PlaceLengths(
     /** A character length's [unit], where it comes from ([source]) and the unit whose compilation gave it ([compiledIn]). */
     class LengthUnit(val unit: String?, val source: UnitSource? = null, val compiledIn: CompiledUnit? = null)
 
-    /** The unit of [decision]'s length, at a place in the unit [unitIndex] of the file [path]: one written without a unit, [lengthUnit]'s. */
+    /**
+     * The unit of [decision]'s length, at a place in the unit [unitIndex] of the file [path]: one written without a unit,
+     * [lengthUnit]'s; a number's shown characters, without a source.
+     */
     fun unitOf(decision: PlaceTypes.Decision, path: String, unitIndex: Int?): LengthUnit =
-        when (val written = decision.unit) {
+        if (decision.number) LengthUnit(decision.unit) else when (val written = decision.unit) {
             TypeShapes.NLS_LENGTH_SEMANTICS -> lengthUnit(decision.source, path, unitIndex)
             "BYTE", "CHAR" -> LengthUnit(written, UnitSource.WRITTEN)
             else -> LengthUnit(written)

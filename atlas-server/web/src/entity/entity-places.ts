@@ -114,7 +114,9 @@ function renderPlacesHead(holder: HTMLElement, page: PlaceGroupsPage) {
 function placeRowHtml(p: ColumnPlace, index: number, page: PlaceGroupsPage, groupPath: string) {
   const shown = sizeShown(t, p, page.size, page.column.unit);
   const bar = shown.fill === null ? "" : `<span class="place-bar"><i style="width:${Math.round(shown.fill * 100)}%"></i></span>`;
-  const size = `<span class="place-sz">${bar}<span class="place-n">${esc(shown.text)}</span></span>`;
+  const sized = `<span class="place-sz">${bar}<span class="place-n">${esc(shown.text)}</span></span>`;
+  // A number item's mask, under its length: the digits it shows decide the verdict as much as the length.
+  const size = shown.mask === undefined ? sized : `<span class="place-szm">${sized}<span class="place-mask">${esc(shown.mask)}</span></span>`;
   const written = `<span class="mono">${codeBreaksHtml(p.targetWritten)}</span>`;
   const target = (p.target ? `<a href="${entityHref(p.target.key)}" title="${esc(p.target.display)}">${written}</a>` : written) +
     (p.field ? `<span class="mono">.${nameBreaksHtml(p.field)}</span>` : "");

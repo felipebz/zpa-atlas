@@ -116,43 +116,43 @@ internal object McpToolTexts {
             "(a variable, record field, Forms item or global it is read into, through; a block's own DML " +
             "has no line), PARAMETER (through the target passed, parameter written; passedThrough: the parameters passed on before it, in order), RECORD (a record written whole, " +
             "its field at the column's position); written: the value as written; path and line of the first " +
-            "write's value. sure, or doubts: TARGET_WRITTEN_ELSEWHERE (written at other places too), " +
+            "write's value. sure, or doubts: TARGET_WRITTEN_ELSEWHERE (written elsewhere too), " +
             "TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED (functions, outer first, or a concatenation), " +
-            "EXPRESSION (part of an expression), TYPE_ONLY (a record's field, by its type alone: no column is read into " +
+            "EXPRESSION (in an expression), TYPE_ONLY (a record's field, by its type alone: no column is read into " +
             "it). verdict: a value of size S (size, else the column's today) " +
-            "against the column's type, as find_column_places does: FITS, SMALLER, UNKNOWN with verdictReason, FOLLOWS (in growing); " +
+            "against the column's type, as find_column_places does (number into text: chars S needs): FITS, SMALLER, UNKNOWN with verdictReason, FOLLOWS (in growing); " +
             "room for a concatenated value. viaView: via a view column. parents: columns its foreign keys reference, " +
             "with type (must grow too). The column itself is " +
             "left out. notFollowed counts writes not followed on: TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND (" +
             "resolved: undecided overload, arguments not taken), CALL_NOT_RESOLVED (no routine known), CALLERS_NOT_FOLLOWED (OUT parameter an unbound Forms call reaches), " +
-            "ROUTINE_NOT_INDEXED (no body indexed), FIELD_NOT_KNOWN (element field in an expression); calls " +
-            "of Oracle's own are not counted. " +
-            "notFollowed covers rows up to this page's end: the last page has it all. " +
+            "ROUTINE_NOT_INDEXED (no body indexed), FIELD_NOT_KNOWN (element field in an expression); Oracle's own " +
+            "calls are not counted. " +
+            "notFollowed covers rows to this page's end; the last page has all. " +
             "A short list is not all. hops 2 or 3 follow each column on (from, hop); again (true only) marks a column " +
             "reached at an earlier hop, not followed again. Rows by hop, then by the column followed on, the sure first, " +
             "a page at a time (nextOffset, absent on the last page)."
 
     const val PLACES =
-        "Where a column's value lands in PL/SQL: needs a COLUMN key. Each row: a variable, parameter or " +
-            "field (or Forms item, parameter, global) it lands in: placeClass, how it is declared, verdict, that " +
-            "declaration against a size S (size, else the column's today; a number's: digits before the point), and " +
-            "fitsUpTo, the largest S it fits (none if the verdict ignores S). Rows by verdict, file, line; viaView: via a " +
-            "view column; counts: per verdict; fitsUpTo: places by largest S fitting; parents: columns its foreign keys reference, " +
-            "with type (they must grow too). placeClass (verdicts it gives): FIXED_SIZE (own length, precision, " +
-            "PLS_INTEGER): SMALLER, FITS, UNKNOWN, or OWN_SIZE without S; ANCHORED_ELSEWHERE (%TYPE of another column, " +
-            "typeSource): its size against S, FITS without one, FOLLOWS in growing; NO_SIZE (NUMBER, CLOB, DATE): FITS; " +
-            "ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor record of it): FOLLOWS; CALLER_DECIDES (OUT or IN OUT " +
-            "parameter: each caller's argument is a row; callersNotFollowed FORMS_CODE: a call binds none, " +
-            "find_usages on its container lists them): CALLER_DECIDES; UNKNOWN (reason): UNKNOWN. verdict: SMALLER (< S), FITS (>= S, or the most " +
-            "SUBSTR keeps fits), UNKNOWN with verdictReason UNIT_MISMATCH (< 4 bytes per CHAR), " +
-            "OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (number vs text). source: SELECT_INTO, FETCH, RETURNING (bulk), " +
-            "ASSIGNMENT (:= r.f), OUT_ARGUMENT and IN_ARGUMENT (argumentOf, routine; callCount, one at callPath, " +
-            "callLine), RETURNED (a function's result; callCount), BLOCK_QUERY (a Forms item; no line). line: " +
-            "where the value lands; shownLine, the one shown (argument, column read, target); Forms code: code, " +
-            "shownCode (unit, line in it). declaredType, length, unit (BYTE, CHAR, DIGITS), unitSource (WRITTEN; " +
-            "COMPILED: unitCompiledIn; OPTION: none written, optionUnit), comparedSize and comparedUnit, " +
-            "functions, outer first (SUBSTR a part: kept in keptUnit), concatenated (part of a ||; room: what is " +
-            "left). A text column also has optionUnit (unit of a length without one) and optionSized (places it sizes)."
+        "Where a column's value lands in PL/SQL: needs a COLUMN key. Each row: a variable, parameter, field (or Forms " +
+            "item, parameter, global) it lands in: placeClass (how it is declared), verdict against a size S (size, else " +
+            "the column's today; a number's: digits before the point), and fitsUpTo, the largest S it fits (none if S is " +
+            "moot). Rows by verdict, file, line; viaView: via a view; counts: per verdict; fitsUpTo: places by largest S " +
+            "fitting; parents: columns its foreign keys reference (type; grow too). placeClass (its verdicts): FIXED_SIZE " +
+            "(own length, precision, PLS_INTEGER; Forms number item: Maximum Length): SMALLER, MASKED, FITS, UNKNOWN, " +
+            "OWN_SIZE without S; ANCHORED_ELSEWHERE (%TYPE of another column, typeSource): its size vs S (none: FITS), " +
+            "FOLLOWS in growing; NO_SIZE (NUMBER, CLOB, DATE): FITS; ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor record): " +
+            "FOLLOWS; CALLER_DECIDES (OUT, IN OUT parameter: callers' arguments: rows; callersNotFollowed FORMS_CODE: a " +
+            "call binds none, find_usages on its container has them): CALLER_DECIDES; UNKNOWN (reason): UNKNOWN. verdict: " +
+            "SMALLER (< S; number into text, Forms number item: < chars S needs (+ point, scale; no sign)), MASKED (fits; " +
+            "mask shows maskDigits < S: ######), FITS (>= S, or all SUBSTR keeps fits), UNKNOWN, verdictReason " +
+            "UNIT_MISMATCH (< 4 bytes/CHAR), OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (text to number). source: " +
+            "SELECT_INTO, FETCH, RETURNING (bulk), ASSIGNMENT (:= r.f), OUT_ARGUMENT, IN_ARGUMENT (argumentOf, routine; " +
+            "callCount, one at callPath:callLine), RETURNED (a function's; callCount), BLOCK_QUERY (Forms item; no line). " +
+            "line (where it lands), shownLine (shown: argument, column read or target), code and shownCode (Forms unit, " +
+            "its line). declaredType, length, unit (BYTE, CHAR, DIGITS), unitSource (WRITTEN; COMPILED: unitCompiledIn; " +
+            "OPTION: none written, optionUnit), comparedSize, comparedUnit, functions (outer first; SUBSTR: kept in " +
+            "keptUnit), concatenated (in a ||; room left). Text column: optionUnit (unit of a bare length), optionSized " +
+            "(places it sizes)."
 
     const val REFERENCING = "The foreign keys to the keys of a table or view, or to those a column is in: needs the key " +
         "of the TABLE, VIEW or COLUMN; depth goes deeper. Whole, where get_entity's referencedBy cuts it: by level, " +

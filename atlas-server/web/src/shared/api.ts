@@ -539,7 +539,7 @@ export type PlaceClass = "FIXED_SIZE" | "UNKNOWN" | "CALLER_DECIDES" | "ANCHORED
  * What a place's target means for a size S of the column: smaller than S, decided by each caller (an `OUT` parameter),
  * not known, holds S, follows the column (`%TYPE`), or a size of its own when S is not known.
  */
-export type Verdict = "SMALLER" | "CALLER_DECIDES" | "UNKNOWN" | "FITS" | "FOLLOWS" | "OWN_SIZE";
+export type Verdict = "SMALLER" | "MASKED" | "CALLER_DECIDES" | "UNKNOWN" | "FITS" | "FOLLOWS" | "OWN_SIZE";
 
 /** What a size counts: bytes, characters, or a number's digits before the point. */
 export type SizeUnit = "BYTE" | "CHAR" | "DIGITS";
@@ -626,6 +626,8 @@ export interface ColumnPlace {
   callCode?: CodeAt | null;
   /** For a CALLER_DECIDES place whose callers are not all listed: why (FORMS_CODE, a call of its Forms routine binds no argument); null where they are. */
   callersNotFollowed?: "FORMS_CODE" | null;
+  /** For a Forms numeric item with a format mask the index reads: the digits it shows before the decimal separator. */
+  maskDigits?: number | null;
 }
 
 /** A row's line of code: where, the columns it marks (`to` null: to the end of the line), and its indexed text and colors when the page asked. */
@@ -660,6 +662,7 @@ export interface PlaceGroup {
   path: string;
   /** In this group, under all filters. */
   smaller: number;
+  masked: number;
   places: number;
   rows: ColumnPlace[];
 }

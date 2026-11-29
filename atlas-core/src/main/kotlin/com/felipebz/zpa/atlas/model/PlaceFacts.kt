@@ -21,9 +21,13 @@ sealed interface TypeShape {
      * A type whose size the declaration decides: [length] in [unit] (`CHAR`, `BYTE`, `DIGITS`, or
      * `NLS_LENGTH_SEMANTICS` for a character length written without a unit), null for a predefined bounded type
      * (`PLS_INTEGER`); for a number, [length] is the digits it holds before the point and [scale] its scale;
-     * [type] as written, upper-cased.
+     * [type] as written, upper-cased. A [number] held as the characters it shows (a Forms numeric item) has its
+     * [length] in `CHAR`, and [maskDigits] the digits its format mask shows before the decimal separator (null without
+     * a mask, or with one the index does not read).
      */
-    data class Sized(val type: String, val length: Int?, val unit: String?, val scale: Int? = null) : TypeShape
+    data class Sized(
+        val type: String, val length: Int?, val unit: String?, val scale: Int? = null, val number: Boolean = false, val maskDigits: Int? = null
+    ) : TypeShape
 
     /** A type with no size of its own: a parameter's `VARCHAR2`, `NUMBER` without precision, `CLOB`, `DATE`. */
     data class Unsized(val type: String) : TypeShape
@@ -233,7 +237,10 @@ data class ColumnPlaceFact(
     val callLine: Int? = null,
     /** For a character [unit]: where it comes from; [unitCompiledIn] the unit whose setting gave it ([UnitSource.COMPILED]). */
     val unitSource: UnitSource? = null,
-    val unitCompiledIn: CompiledUnit? = null
+    val unitCompiledIn: CompiledUnit? = null,
+    /** A number target whose [length] counts the characters it shows (a Forms numeric item), and the digits its mask shows before the decimal separator. */
+    val number: Boolean = false,
+    val maskDigits: Int? = null
 )
 
 /**

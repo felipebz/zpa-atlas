@@ -73,8 +73,9 @@ enum class FormsDataType { NONE, TABLE, PROCEDURE, QUERY, TRANSACTIONAL_TRIGGERS
 /**
  * An item: whether it is a [database] item, its [columnName] as written (blank: the item's own name), its [kind], and
  * whether it allows insert and update, and its size: its [dataType], its [maximumLength] and the unit of that length
- * ([lengthSemantics], null when the module leaves it to the session's `NLS_LENGTH_SEMANTICS`). Forms cuts a longer
- * value to the length (FRM-40831). The values are the Forms defaults where the file says nothing.
+ * ([lengthSemantics], null when the module leaves it to the session's `NLS_LENGTH_SEMANTICS`), and its [formatMask]
+ * (null when the item has none or the reader does not give it). Forms cuts a longer text to the length (FRM-40831),
+ * and refuses a number whose characters do not fit it. The values are the Forms defaults where the file says nothing.
  */
 data class FormsItem(
     val name: FormsValue,
@@ -87,8 +88,15 @@ data class FormsItem(
     val kindWord: String? = null,
     val dataType: FormsItemDataType = FormsItemDataType.CHAR,
     val maximumLength: Int = 30,
-    val lengthSemantics: FormsLengthSemantics? = null
-)
+    val lengthSemantics: FormsLengthSemantics? = null,
+    val formatMask: String? = null
+) {
+    /** An item without a format mask, as readers built before [formatMask] create it. */
+    constructor(
+        name: FormsValue, database: Boolean, columnName: String, kind: FormsItemKind, insertAllowed: Boolean, updateAllowed: Boolean,
+        kindWord: String?, dataType: FormsItemDataType, maximumLength: Int, lengthSemantics: FormsLengthSemantics?
+    ) : this(name, database, columnName, kind, insertAllowed, updateAllowed, kindWord, dataType, maximumLength, lengthSemantics, null)
+}
 
 /** The kind of an item. Only the kinds that hold a value ([holdsValue]) may stand for a column. */
 enum class FormsItemKind(val holdsValue: Boolean) {
