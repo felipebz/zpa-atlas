@@ -101,9 +101,9 @@ describe("a node in Forms code", () => {
   it("links its use to the code page of its unit at the unit's own line", () => {
     const hop = hopOf(forms, 7);
     expect(lineHref(hop.path, hop.line!, hop.code)).toBe(
-      "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FSTEUERBLOCK%2FPB_EXIT%2FWHEN-BUTTON-PRESSED&line=3#L3");
+      "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FSTEUERBLOCK%2FPB_EXIT%2FWHEN-BUTTON-PRESSED&line=3#L3");
     expect(lineHref(hopOf(forms, 6).path, 640, hopOf(forms, 6).code)).toBe(
-      "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=12#L12");
+      "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=12#L12");
   });
 
   it("writes the unit and its own line in the CSV, a database row's file and line with no unit", () => {

@@ -83,7 +83,7 @@ describe("places", () => {
       const code = { key: pressed, line: 1, unitKind: null };
       const page = entity({ key: pressed, kind: "FORMS_TRIGGER", definitions: [{ ...at("demo0004_fmb.xml", 412, null), code }] });
       expect(places(page).map(p => [p.line, p.code])).toEqual([[412, code]]);
-      expect(shown(page)).toEqual([[null, "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FSTEUERBLOCK%2FPB_EXIT%2FWHEN-BUTTON-PRESSED&line=1#L1"]]);
+      expect(shown(page)).toEqual([[null, "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FSTEUERBLOCK%2FPB_EXIT%2FWHEN-BUTTON-PRESSED&line=1#L1"]]);
     });
 
     it("places a package's specification, then its body, each at its line 1 on the code page", () => {
@@ -93,15 +93,15 @@ describe("places", () => {
         { ...at("demo0004_fmb.xml", 120, null), code: { key: pk, line: 1, unitKind: "PACKAGE" } }
       ] });
       expect(shown(page)).toEqual([
-        ["spec", "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE&line=1#L1"],
-        ["body", "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=1#L1"]
+        ["spec", "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE&line=1#L1"],
+        ["body", "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=1#L1"]
       ]);
     });
 
     it("leaves a database object's places to its file", () => {
       const page = entity({ key: pack.key, kind: "PACKAGE", definitions: [at("pkg/pack_orders.pks", 1, "PACKAGE")] });
       expect(places(page)[0].code).toBeNull();
-      expect(shown(page)).toEqual([["spec", "file.html?path=pkg%2Fpack_orders.pks&line=1#L1"]]);
+      expect(shown(page)).toEqual([["spec", "file?path=pkg%2Fpack_orders.pks&line=1#L1"]]);
     });
   });
 });

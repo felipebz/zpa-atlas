@@ -49,7 +49,7 @@ class ServerPagesTest {
 
     @Test
     fun `the web pages are served with every script and stylesheet they reference`() = api {
-        for (page in listOf("/", "/entity.html", "/file.html", "/query.html", "/impact.html", "/coverage.html")) {
+        for (page in listOf("/", "/entity", "/file", "/query", "/impact", "/coverage")) {
             val response = client.get(page)
             assertThat(response.status).describedAs(page).isEqualTo(HttpStatusCode.OK)
             val assets = references(response.bodyAsText())
@@ -65,8 +65,22 @@ class ServerPagesTest {
     }
 
     @Test
+    fun `a page answers by its name alone, its file name redirects there with its query, and its links name the pages alone`() = api {
+        val browser = createClient { followRedirects = false }
+        for (page in listOf("entity", "file", "query", "impact", "text", "coverage")) {
+            assertThat(browser.get("/$page?key=db:HR.COMPANY").status).describedAs(page).isEqualTo(HttpStatusCode.OK)
+            val old = browser.get("/$page.html?key=db:HR.COMPANY&lang=pt")
+            assertThat(old.status).describedAs(page).isEqualTo(HttpStatusCode.MovedPermanently)
+            assertThat(old.headers[HttpHeaders.Location]).describedAs(page).isEqualTo("$page?key=db:HR.COMPANY&lang=pt")
+        }
+        assertThat(browser.get("/index.html").headers[HttpHeaders.Location]).isEqualTo("./")
+        assertThat(browser.get("/entity").bodyAsText()).contains("href=\"query\"").doesNotContain("href=\"query.html\"")
+        assertThat(browser.get("/nope").status).isEqualTo(HttpStatusCode.NotFound)
+    }
+
+    @Test
     fun `the English and the Portuguese text reach the browser`() = api {
-        val pending = ArrayDeque(listOf("/", "/entity.html", "/file.html", "/query.html", "/impact.html", "/coverage.html")
+        val pending = ArrayDeque(listOf("/", "/entity", "/file", "/query", "/impact", "/coverage")
             .flatMap { references(client.get(it).bodyAsText()) }.filter { it.endsWith(".js") })
         val scripts = LinkedHashMap<String, String>()
         while (pending.isNotEmpty()) {

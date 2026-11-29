@@ -106,9 +106,9 @@ function panel(button: HTMLElement, html: string) {
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !pop.hidden) { show(false); button.focus(); } });
 }
 
-/** Marks the top bar's link to the page shown, by its file name (the home page is `index.html`). */
+/** Marks the top bar's link to the page shown, by its name (`entity` or `entity.html`; the home page is `index`). */
 function markCurrentPage() {
-  const file = (path: string) => path.split("/").pop() || "index.html";
+  const file = (path: string) => (path.split("/").pop() ?? "").replace(/\.html$/, "") || "index";
   const page = file(location.pathname);
   for (const link of document.querySelectorAll<HTMLAnchorElement>("header.top a.nav")) {
     if (file(new URL(link.href).pathname) === page) link.setAttribute("aria-current", "page");

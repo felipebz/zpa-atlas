@@ -112,17 +112,17 @@ describe("line links", () => {
   vi.stubGlobal("location", { search: "" });
   // A line of the trigger WHEN-BUTTON-PRESSED of the item PB_EXIT, at line 412 of the module's text, its line 3.
   const code = { key: "forms:DEMO0004/STEUERBLOCK/PB_EXIT/WHEN-BUTTON-PRESSED", line: 3, unitKind: null };
-  const pressed = "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FSTEUERBLOCK%2FPB_EXIT%2FWHEN-BUTTON-PRESSED&line=3#L3";
+  const pressed = "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FSTEUERBLOCK%2FPB_EXIT%2FWHEN-BUTTON-PRESSED&line=3#L3";
 
   it("leads to the code page of a Forms module: the unit, a package's half, the line marked", () => {
     expect(codeHref("demo0004_fmb.xml", code, 3)).toBe(pressed);
     expect(codeHref("forms/demo0004_fmb.xml", { key: "forms:DEMO0004/PK_ACCORDION", unitKind: "PACKAGE_BODY" }, 78))
-      .toBe("file.html?path=forms%2Fdemo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=78#L78");
+      .toBe("file?path=forms%2Fdemo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=78#L78");
     // A node chosen in the tree: its unit, no line marked.
     expect(codeHref("demo0004_fmb.xml", { key: "forms:DEMO0004/PK_ACCORDION", unitKind: "PACKAGE" }, null))
-      .toBe("file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE");
+      .toBe("file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE");
     // Without a unit, the page opens the module's first.
-    expect(codeHref("demo0004_fmb.xml", null, null)).toBe("file.html?path=demo0004_fmb.xml");
+    expect(codeHref("demo0004_fmb.xml", null, null)).toBe("file?path=demo0004_fmb.xml");
   });
 
   it("keeps the language", () => {
@@ -132,15 +132,15 @@ describe("line links", () => {
   });
 
   it("leads a line of Forms code (a Used by row, a search row) to its unit at its own line, any other line to its file", () => {
-    expect(lineHref("pkg/pack_orders.pkb", 59)).toBe("file.html?path=pkg%2Fpack_orders.pkb&line=59#L59");
+    expect(lineHref("pkg/pack_orders.pkb", 59)).toBe("file?path=pkg%2Fpack_orders.pkb&line=59#L59");
     expect(lineHref("demo0004_fmb.xml", 412, code)).toBe(pressed);
     expect(lineLink("demo0004_fmb.xml", 412, "line 3", code)).toBe(`<a class="mono" href="${pressed}" title="line 3">3</a>`);
-    expect(lineLink("pkg/pack_orders.pkb", 59, "line 59", null)).toBe(`<a class="mono" href="file.html?path=pkg%2Fpack_orders.pkb&line=59#L59" title="line 59">59</a>`);
+    expect(lineLink("pkg/pack_orders.pkb", 59, "line 59", null)).toBe(`<a class="mono" href="file?path=pkg%2Fpack_orders.pkb&line=59#L59" title="line 59">59</a>`);
   });
 
   it("leads a file link of a row in Forms code (a Used by group's file, a search group's header) to the row's unit", () => {
-    expect(fileHref("demo0004_fmb.xml", code)).toBe("file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FSTEUERBLOCK%2FPB_EXIT%2FWHEN-BUTTON-PRESSED");
-    expect(fileHref("pkg/pack_orders.pkb", null)).toBe("file.html?path=pkg%2Fpack_orders.pkb");
-    expect(fileHref("pkg/pack_orders.pkb")).toBe("file.html?path=pkg%2Fpack_orders.pkb");
+    expect(fileHref("demo0004_fmb.xml", code)).toBe("file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FSTEUERBLOCK%2FPB_EXIT%2FWHEN-BUTTON-PRESSED");
+    expect(fileHref("pkg/pack_orders.pkb", null)).toBe("file?path=pkg%2Fpack_orders.pkb");
+    expect(fileHref("pkg/pack_orders.pkb")).toBe("file?path=pkg%2Fpack_orders.pkb");
   });
 });

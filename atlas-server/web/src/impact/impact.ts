@@ -76,7 +76,7 @@ let loaded: { key: string | null; maxDepth: number; triggers: boolean } | null =
 
 /** The page's address from its state: a step of its own for options applied, the current one for a tab or a filter. */
 function writeState(change: UrlChange = "replace") {
-  writeUrl("entity.html" + impactViewSearch(location.search, state), change);
+  writeUrl("entity" + impactViewSearch(location.search, state), change);
 }
 
 // ---- loading ------------------------------------------------------------------------------------------------------

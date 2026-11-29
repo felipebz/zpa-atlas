@@ -103,8 +103,7 @@ private fun projectsJson(summaries: List<ProjectSummary>, defaultProject: String
 
 private val OMITTED_WHEN_NULL = setOf("title", "description")
 
-/** The pages a project serves with its name in a `<meta name="atlas-project">`: the page knows its project only from it. */
-private val PAGES = listOf("index.html", "entity.html", "file.html", "query.html", "impact.html", "text.html", "coverage.html")
+private const val PROJECTS_PAGE = "projects"
 
 /**
  * Several [projects], each under `<base path>/p/<name>/`: its pages, and its API at `p/<name>/api/…`, the API of `/api`
@@ -161,16 +160,21 @@ internal fun Application.atlasProjectsModule(
                 install(ProjectIndexed) { this.project = project }
                 indexApi(project.index, project.tabWidth)
             }
+            // A project's pages carry its name in a `<meta name="atlas-project">`: a page knows its project only from it. A
+            // page answers by its name alone (`entity?key=…`), the name the pages link with; its file name redirects there.
             get("$root/") { call.projectPage(project, "index.html") }
-            for (page in PAGES) get("$root/$page") { call.projectPage(project, page) }
+            for (name in PAGE_NAMES) {
+                get("$root/$name") { call.projectPage(project, "$name.html") }
+                get("$root/$name.html") { call.redirectToPage(name) }
+            }
             staticResources("$root/assets", "web/assets", index = null)
         }
         route(basePath.of("/health")) {
             get { call.projectsHealth(sorted, head = false) }
             head { call.projectsHealth(sorted, head = true) }
         }
-        get(basePath.of("/")) { call.page("projects.html", null) }
-        get(basePath.of("/projects.html")) { call.page("projects.html", null) }
+        for (path in listOf("/", "/$PROJECTS_PAGE")) get(basePath.of(path)) { call.page("$PROJECTS_PAGE.html", null) }
+        get(basePath.of("/$PROJECTS_PAGE.html")) { call.redirectToPage(PROJECTS_PAGE) }
         staticResources(basePath.of("/assets"), "web/assets", index = null)
     }
     mountMcp(mcp, auth, basePath) { projectsMcpServer(sorted, defaultProject, mcp.maxAnswerChars) }

@@ -475,19 +475,19 @@ describe("placeDetail", () => {
     it("says the unit's own line on the row and leads it there", () => {
       const at = rowAt(say, own, module);
       expect(at).toEqual({ path: module, line: 640, code: pk, text: "l. 12" });
-      expect("path" in at && lineHref(at.path, at.line, at.code)).toBe("file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=12#L12");
+      expect("path" in at && lineHref(at.path, at.line, at.code)).toBe("file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=12#L12");
     });
 
     it("names the unit of a call elsewhere in the module, and leads the call line and the target's line to their units", () => {
       expect(rowAt(say, passed, module).text).toBe("WHEN-BUTTON-PRESSED, l. 3");
       expect(links(placeDetail(say, passed))).toEqual([
-        "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FSTEUERBLOCK%2FPB_EXIT%2FWHEN-BUTTON-PRESSED&line=3#L3",
-        "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=12#L12"
+        "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FSTEUERBLOCK%2FPB_EXIT%2FWHEN-BUTTON-PRESSED&line=3#L3",
+        "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=12#L12"
       ]);
     });
 
     it("leaves a database row's lines to its file", () => {
-      expect(links(placeDetail(say, vCode))).toEqual(["file.html?path=mc.sql&line=28#L28"]);
+      expect(links(placeDetail(say, vCode))).toEqual(["file?path=mc.sql&line=28#L28"]);
     });
   });
 

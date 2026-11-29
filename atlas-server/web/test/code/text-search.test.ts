@@ -39,9 +39,9 @@ describe("the search in the URL", () => {
   it("writes it back, keeping the language, so a link reopens the same search", () => {
     const params = { text: "a b&c", container: "db:HR.PKG_X", path: "hr/*.pkb" };
     const href = textHref(params, "pt");
-    expect(href).toBe("text.html?text=a+b%26c&path=hr%2F*.pkb&container=db%3AHR.PKG_X&lang=pt");
-    expect(textParamsOf(href.slice("text.html".length))).toEqual(params);
-    expect(textHref({}, null)).toBe("text.html");
+    expect(href).toBe("text?text=a+b%26c&path=hr%2F*.pkb&container=db%3AHR.PKG_X&lang=pt");
+    expect(textParamsOf(href.slice("text".length))).toEqual(params);
+    expect(textHref({}, null)).toBe("text");
   });
 });
 

@@ -78,13 +78,13 @@ function pagesHtml(top: PackageUses | null) {
   const dotted = member ? `${top!.entity.name}.${member.name}`.toLowerCase() : null;
   const objects = dotted ? example(`./?q=${encodeURIComponent(dotted)}${langSuffix()}`, dotted) : "";
   const uses = member ? example(queryHref({ entity: member.key }), member.display.replace(/\(.*$/s, "")) : "";
-  const code = member ? example(`text.html?text=${encodeURIComponent(member.name.toLowerCase())}${langSuffix()}`, member.name.toLowerCase()) : "";
+  const code = member ? example(`text?text=${encodeURIComponent(member.name.toLowerCase())}${langSuffix()}`, member.name.toLowerCase()) : "";
   const page = (name: string, href: string, what: string, ex: string) =>
     `<div><a href="${esc(href)}"><b>${esc(t(name))}</b></a><span class="muted">${esc(t(what))}</span>${ex}</div>`;
   return `<section class="card home-panel ways"><h2>${esc(t("home.pages"))}</h2>` +
     page("header.objects", "./" + langSuffix().replace(/^&/, "?"), "home.objects", objects) +
     page("header.uses", queryHref({}), "query.intro", uses) +
-    page("header.code", "text.html" + langSuffix().replace(/^&/, "?"), "text.intro", code) +
+    page("header.code", "text" + langSuffix().replace(/^&/, "?"), "text.intro", code) +
     `</section>`;
 }
 

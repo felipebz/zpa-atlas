@@ -96,7 +96,9 @@ internal fun Application.atlasModule(
             get { call.health(index, head = false) }
             head { call.health(index, head = true) }
         }
-        staticResources(basePath.of("/"), "web", index = "index.html")
+        // A page answers by its name alone (`entity?key=…`), the name the pages link with; its file name redirects there.
+        for (name in PAGE_NAMES) get(basePath.of("/$name.html")) { call.redirectToPage(name) }
+        staticResources(basePath.of("/"), "web", index = "index.html") { extensions("html") }
     }
     atlasMcp(index, mcp, auth, basePath)
 }
@@ -283,6 +285,18 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
         val answer = index.file(call.required("path"), colors = call.optional("colors")?.toBooleanStrictOrNull() ?: false)
         if (answer.result == null) call.respondJson(ApiError(SOURCE_NOT_AVAILABLE), HttpStatusCode.NotFound) else call.respondJson(answer)
     }
+}
+
+/** The pages of the bundle by name: `entity` serves `entity.html`, and `entity.html` redirects to `entity`. */
+internal val PAGE_NAMES = listOf("index", "entity", "file", "query", "impact", "text", "coverage")
+
+/**
+ * A permanent redirect from a page's file name to its name, [name] (the home page's to its folder), the query kept: a
+ * relative one, which the browser resolves against the page's own address under any base path.
+ */
+internal suspend fun ApplicationCall.redirectToPage(name: String) {
+    val query = request.queryString()
+    respondRedirect((if (name == "index") "./" else name) + if (query.isEmpty()) "" else "?$query", permanent = true)
 }
 
 private class BareBasePathConfig {

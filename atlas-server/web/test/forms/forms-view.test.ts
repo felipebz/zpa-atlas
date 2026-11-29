@@ -232,7 +232,7 @@ describe("the code page", () => {
     const spec = { key: pkAccordion.key, unitKind: "PACKAGE" };
     expect(settledCode({ unit: { key: pkAccordion.key, unitKind: null }, line: 12 }, spec)).toEqual({ unit: spec, line: 12 });
     expect(settledCode({ unit: body, line: 78 }, body)).toBeNull();
-    expect(codeHref(path, first, null)).toBe("file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FWHEN-NEW-FORM-INSTANCE");
+    expect(codeHref(path, first, null)).toBe("file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FWHEN-NEW-FORM-INSTANCE");
   });
 
   it("marks the node of the unit shown, its branch opened", () => {
@@ -251,13 +251,13 @@ describe("the code page", () => {
   it("leads a piece of code chosen in the tree to its code page, the rest to their pages", () => {
     const units = tree.groups.flatMap(group => group.nodes).map(node => nodeUnit(node));
     expect(units.map(unit => unit && codeHref(path, unit, null))).toEqual([
-      "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FWHEN-NEW-FORM-INSTANCE",
+      "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FWHEN-NEW-FORM-INSTANCE",
       null,
       null,
       null,
-      "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE",
-      "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY",
-      "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FRG_LOCKS"
+      "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE",
+      "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY",
+      "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FRG_LOCKS"
     ]);
     expect(sameUnit(units[4]!, units[5]!)).toBe(false);
     expect(sameUnit({ key: locks.key }, { key: locks.key, unitKind: null })).toBe(true);
@@ -275,20 +275,20 @@ describe("the code page", () => {
     // The server shows the first unit in the tree's order; the address is replaced by one naming it.
     const shown = firstUnit(tree)!;
     const settled = settledCode({ unit: null, line: null }, shown)!;
-    expect(codeHref(path, settled.unit, settled.line)).toBe("file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FWHEN-NEW-FORM-INSTANCE");
+    expect(codeHref(path, settled.unit, settled.line)).toBe("file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FWHEN-NEW-FORM-INSTANCE");
   });
 
   it("leads the module's File to its first unit in the tree's order: depth first, a package's half by its kind", () => {
-    expect(fileHref(path, firstUnit(tree))).toBe("file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FWHEN-NEW-FORM-INSTANCE");
+    expect(fileHref(path, firstUnit(tree))).toBe("file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FWHEN-NEW-FORM-INSTANCE");
     // Without module triggers or libraries, a block's item's trigger comes before the program units.
     const blocks: FormsTree = { root: module, groups: tree.groups.filter(group => group.kind !== "TRIGGERS") };
     expect(firstUnit(blocks)).toEqual({ key: pressed.key, unitKind: null });
     const units: FormsTree = { root: module, groups: [{ kind: "PROGRAM_UNITS", nodes: [{ ...leaf(pkAccordion), unitKind: "PACKAGE_BODY" }, { ...leaf(pkAccordion), unitKind: "PACKAGE" }] }] };
-    expect(fileHref(path, firstUnit(units))).toBe("file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY");
+    expect(fileHref(path, firstUnit(units))).toBe("file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY");
     // A module without code: the file page finds that out.
     const none: FormsTree = { root: module, groups: [{ kind: "LIBRARIES", nodes: [leaf(accordion)] }] };
     expect(firstUnit(none)).toBeNull();
-    expect(fileHref(path, firstUnit(none))).toBe("file.html?path=demo0004_fmb.xml");
+    expect(fileHref(path, firstUnit(none))).toBe("file?path=demo0004_fmb.xml");
   });
 });
 

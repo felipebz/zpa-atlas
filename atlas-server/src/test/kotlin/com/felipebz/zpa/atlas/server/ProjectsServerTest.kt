@@ -109,7 +109,10 @@ class ProjectsServerTest {
         assertThat(root).contains("<html").doesNotContain("atlas-project")
         // The project pages are told their project; the bare folder goes to the folder.
         assertThat(client.get("/p/hr/").bodyAsText()).contains("<meta name=\"atlas-project\" content=\"hr\">")
-        assertThat(client.get("/p/billing/entity.html").bodyAsText()).contains("<meta name=\"atlas-project\" content=\"billing\">")
+        assertThat(client.get("/p/billing/entity?key=x").bodyAsText()).contains("<meta name=\"atlas-project\" content=\"billing\">")
+        assertThat(client.get("/p/billing/entity.html?key=x").headers[HttpHeaders.Location]).isEqualTo("entity?key=x")
+        assertThat(client.get("/projects").bodyAsText()).isEqualTo(root)
+        assertThat(client.get("/projects.html").headers[HttpHeaders.Location]).isEqualTo("projects")
         assertThat(client.get("/p/hr?lang=pt").headers[HttpHeaders.Location]).isEqualTo("/p/hr/?lang=pt")
         val asset = Regex("assets/[^\"]+\\.js").find(root)!!.value
         assertThat(client.get("/p/hr/$asset").status).isEqualTo(HttpStatusCode.OK)
@@ -138,6 +141,7 @@ class ProjectsServerTest {
         assertThat(client.get("/p/nope/").status).isEqualTo(HttpStatusCode.NotFound)
         assertThat(client.get("/api/run").status).isEqualTo(HttpStatusCode.NotFound)
         assertThat(client.get("/entity.html").status).isEqualTo(HttpStatusCode.NotFound)
+        assertThat(client.get("/entity").status).isEqualTo(HttpStatusCode.NotFound)
     }
 
     @Test
@@ -234,7 +238,7 @@ class ProjectsServerTest {
         assertThat(client.get("/atlas/p/hr/api/run") { header(HttpHeaders.Authorization, "Bearer ${keys.accessToken { audience = "atlas-web" }}") }.status)
             .isEqualTo(HttpStatusCode.Unauthorized)
         // The pages hold no data and stay open.
-        assertThat(client.get("/atlas/p/hr/entity.html").status).isEqualTo(HttpStatusCode.OK)
+        assertThat(client.get("/atlas/p/hr/entity").status).isEqualTo(HttpStatusCode.OK)
         assertThat(client.get("/atlas/").status).isEqualTo(HttpStatusCode.OK)
     }
 

@@ -33,7 +33,7 @@ export function queryHref(params: Record<string, string | null | undefined>) {
   const lang = new URLSearchParams(location.search).get("lang");
   if (lang) search.set("lang", lang);
   const text = search.toString();
-  return "query.html" + (text ? "?" + text : "");
+  return "query" + (text ? "?" + text : "");
 }
 
 /** `&lang=…` when the page was opened with one, so links keep the language. */
@@ -91,7 +91,7 @@ export function codeBreaksHtml(text: string) {
 }
 
 export function entityHref(key: string) {
-  return `entity.html?key=${encodeURIComponent(key)}${langSuffix()}`;
+  return `entity?key=${encodeURIComponent(key)}${langSuffix()}`;
 }
 
 /** A table that scrolls on its own when it is wider than the page. */
@@ -110,13 +110,13 @@ export function stackCell(inner: string, label?: string | null, className?: stri
 
 /**
  * The code page of the Forms module file [path] showing [unit] (null: the module's first piece of code), its [line]
- * marked (null: none): `file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=78#L78`.
+ * marked (null: none): `file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=78#L78`.
  */
 export function codeHref(path: string, unit: CodeUnit | null, line: number | null) {
   let query = `path=${encodeURIComponent(path)}`;
   if (unit !== null) query += `&unit=${encodeURIComponent(unit.key)}` + (unit.unitKind ? `&unitKind=${encodeURIComponent(unit.unitKind)}` : "");
   if (line !== null) query += `&line=${line}`;
-  return `file.html?${query}${langSuffix()}${line !== null ? `#L${line}` : ""}`;
+  return `file?${query}${langSuffix()}${line !== null ? `#L${line}` : ""}`;
 }
 
 /**
@@ -124,15 +124,15 @@ export function codeHref(path: string, unit: CodeUnit | null, line: number | nul
  * without one, the whole file, or a Forms module's first unit, which the page finds.
  */
 /** The coverage page at [part] (`#parse`), keeping the language. */
-export const coverageHref = (part = "") => "coverage.html" + langSuffix().replace("&", "?") + part;
+export const coverageHref = (part = "") => "coverage" + langSuffix().replace("&", "?") + part;
 
 export function fileHref(path: string, unit?: CodeUnit | null) {
-  return unit ? codeHref(path, unit, null) : `file.html?path=${encodeURIComponent(path)}${langSuffix()}`;
+  return unit ? codeHref(path, unit, null) : `file?path=${encodeURIComponent(path)}${langSuffix()}`;
 }
 
 /** Where a line leads: inside Forms code ([code]), the code page of its unit at its own line; else the whole of [path] at [line]. */
 export function lineHref(path: string, line: number, code?: CodeAt | null) {
-  return code ? codeHref(path, code, code.line) : `file.html?path=${encodeURIComponent(path)}&line=${line}${langSuffix()}#L${line}`;
+  return code ? codeHref(path, code, code.line) : `file?path=${encodeURIComponent(path)}&line=${line}${langSuffix()}#L${line}`;
 }
 
 /** A line's tooltip: its file and number (`pkg/pack_orders.pkb:59`), inside Forms code its file, unit and own line (`demo0004_fmb.xml, PK_ACCORDION:3`). */

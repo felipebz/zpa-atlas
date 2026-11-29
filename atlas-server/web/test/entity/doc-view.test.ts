@@ -29,7 +29,7 @@ describe("docPlace", () => {
     const own = doc("the account to post to");
     expect(docPlace(own)).toEqual({ key: "doc.place.endOfLine", line: 4 });
     expect(docPlace(doc("x", { shape: "ABOVE" })).key).toBe("doc.place.above");
-    expect(lineHref(own.path, own.line, own.code)).toBe("file.html?path=ledger%2Fpack_ledger.pks&line=4#L4");
+    expect(lineHref(own.path, own.line, own.code)).toBe("file?path=ledger%2Fpack_ledger.pks&line=4#L4");
   });
 
   it("says a comment in Forms code at its unit's own line, and leads to the code page there", () => {
@@ -38,7 +38,7 @@ describe("docPlace", () => {
     const above = doc("Closes the other panels.", { shape: "ABOVE", path: "demo0004_fmb.xml", line: 640, code });
     expect(docPlace(above)).toEqual({ key: "doc.place.above", line: 6 });
     expect(lineHref(above.path, above.line, above.code)).toBe(
-      "file.html?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=6#L6");
+      "file?path=demo0004_fmb.xml&unit=forms%3ADEMO0004%2FPK_ACCORDION&unitKind=PACKAGE_BODY&line=6#L6");
     expect(lineTitle(above.path, above.line, above.code)).toBe("demo0004_fmb.xml, PK_ACCORDION:6");
   });
 });

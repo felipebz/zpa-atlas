@@ -34,7 +34,7 @@ export function textHref(params: TextParams, lang: string | null): string {
   for (const name of NAMES) if (params[name]) query.set(name, params[name]!);
   if (lang) query.set("lang", lang);
   const text = query.toString();
-  return "text.html" + (text ? "?" + text : "");
+  return "text" + (text ? "?" + text : "");
 }
 
 /** Whether [text] is long enough to search: the server counts characters, not UTF-16 units. */
