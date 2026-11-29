@@ -35,7 +35,7 @@ class McpToolsTest {
         assertThat(tools.mapValues { it.value.inputSchema.required.orEmpty() }).isEqualTo(mapOf(
             "search_entities" to listOf("name"), "get_entity" to listOf("key"), "find_referencing_keys" to listOf("key"), "find_column_places" to listOf("key"), "find_written_columns" to listOf("key"),
             "find_occurrences" to emptyList(),
-            "find_usages" to listOf("key"), "group_occurrences" to listOf("group_by"), "group_usages" to listOf("key", "group_by"), "get_source" to listOf("path", "line"),
+            "find_usages" to listOf("key"), "group_occurrences" to listOf("group_by"), "group_usages" to listOf("key", "group_by"), "get_source" to emptyList(),
             "get_values" to listOf("key"), "find_value_sites" to listOf("key", "value_kind"), "find_impact" to listOf("key"), "search_text" to listOf("text")
         ))
         assertThat(tools.values).allMatch { it.annotations?.readOnlyHint == true }
@@ -68,7 +68,8 @@ class McpToolsTest {
         for (tool in client.listTools().tools) {
             val shown = String(tool.description!!.toByteArray().copyOf(minOf(768, tool.description!!.toByteArray().size)))
             val required = tool.inputSchema.required.orEmpty()
-            if (required.isEmpty()) assertThat(shown).describedAs(tool.name).contains("needs at least one filter")
+            // A tool without a required argument says what it needs instead: at least one filter, or one of two ways in.
+            if (required.isEmpty()) assertThat(shown).describedAs(tool.name).containsAnyOf("needs at least one filter", "needs path and line, or key")
             else assertThat(shown).describedAs(tool.name).contains("needs").contains(required)
         }
     }

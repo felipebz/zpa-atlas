@@ -37,7 +37,9 @@ data class KeyColumn(val name: String, val column: EntitySummary?)
 /**
  * A foreign key that references a key of the entity asked about: its [owner] and [name], the relation it is on ([table]
  * `OWNER.TABLE`, [relation] its entity, null when the index has none), its [columns] in key order, whether it is
- * [enabled], its [deleteRule], and the key it [references] (`OWNER.NAME`).
+ * [enabled], its [deleteRule], and the key it [references] (`OWNER.NAME`). Listed by `find_referencing_keys`, also its
+ * [level] (1 for a key of the entity asked about, 2 for a key of a level 1 table, and so on) and the [childKeys], the
+ * primary and unique keys of its table that hold its columns (empty when none does); null elsewhere.
  */
 @Serializable
 data class ReferencingKey(
@@ -48,8 +50,19 @@ data class ReferencingKey(
     val columns: List<ReferencingColumn>,
     val enabled: Boolean,
     val deleteRule: String?,
-    val references: String
+    val references: String,
+    val level: Int? = null,
+    val childKeys: List<ChildKey>? = null
 )
+
+/**
+ * A primary or unique key of a referencing foreign key's table that holds its columns: [name] (`OWNER.NAME`), [kind]
+ * (`PRIMARY_KEY`, `UNIQUE`), its [columns] in key order, and [holds]: `ALL` when every column of the foreign key is in
+ * it, `PART` when only some are, those listed in [inside]. Only keys the dictionary declares: a unique index without a
+ * constraint is none.
+ */
+@Serializable
+data class ChildKey(val name: String, val kind: String, val columns: List<String>, val holds: String, val inside: List<String>? = null)
 
 /**
  * A column of a referencing foreign key: its [name], its entity, the column it [references] (by name), at the same
@@ -59,9 +72,9 @@ data class ReferencingKey(
 data class ReferencingColumn(val name: String, val column: EntitySummary?, val references: String?, val type: ColumnSize? = null)
 
 /**
- * A page of the foreign keys referencing the keys of a relation or a column ([EntityDetail.referencedBy]), by table
- * then name: [total] of them, [rows] from [offset], [nextOffset] the offset of the next page (null on the last), and
- * [incomplete] as [EntityDetail.referencedByIncomplete].
+ * A page of the foreign keys referencing the keys of a relation or a column ([EntityDetail.referencedBy]), by level,
+ * then table and name: [total] of them over every level, [rows] from [offset], [nextOffset] the offset of the next page
+ * (null on the last), and [incomplete] as [EntityDetail.referencedByIncomplete].
  */
 @Serializable
 data class ReferencingKeyPage(

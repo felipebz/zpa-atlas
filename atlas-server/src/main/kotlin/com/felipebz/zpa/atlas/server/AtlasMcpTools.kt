@@ -128,7 +128,8 @@ internal class AtlasMcpTools(
         val answer = index.referencingKeys(
             key,
             offset,
-            args.size("limit", 1..McpLimits.REFERENCING_MAX, McpLimits.REFERENCING_DEFAULT)
+            args.size("limit", 1..McpLimits.REFERENCING_MAX, McpLimits.REFERENCING_DEFAULT),
+            args.int("depth", 1..AtlasIndex.REFERENCING_DEPTH_MAX) ?: 1
         )
         if (answer.result == null) throw unknownEntity(key)
         // The offset counts rows, so a cut page goes on right after its last row kept.
@@ -390,6 +391,7 @@ internal class AtlasMcpTools(
     }
 
     private fun getSource(args: Arguments): JsonElement {
+        args.string("key")?.let { return entitySource(args, it) }
         val path = args.requiredString("path")
         val line = args.requiredInt("line")
         if (line < 1) throw InvalidQueryException("line must be at least 1")
@@ -397,6 +399,41 @@ internal class AtlasMcpTools(
         if (endLine != null && endLine < line) throw InvalidQueryException("end_line must not be before line")
         // A range is read as asked: no lines around it unless context is given, so going on from nextLine repeats none.
         val context = args.size("context", 0..McpLimits.SOURCE_CONTEXT_MAX, if (endLine != null) 0 else McpLimits.SOURCE_CONTEXT_DEFAULT)
+        return sourceLines(args, path, line, endLine, context)
+    }
+
+    /**
+     * The lines of the definition of the entity [key]: its body's when it has one (a routine's or a package's, where
+     * its code is), else its only definition (for a table the sources create, its `CREATE` statement); from line when given (nextLine), within the definition. Every definition
+     * is listed, the one read marked, so the spec is one call away.
+     */
+    private fun entitySource(args: Arguments, key: String): JsonElement {
+        val definitions = index.codeDefinitions(key).result ?: throw unknownEntity(key)
+        if (definitions.isEmpty()) {
+            throw ToolException("$key has nothing in the indexed files: no definition and no CREATE statement. get_entity tells what it is.")
+        }
+        val shown = definitions.last()
+        val from = args.int("line") ?: shown.span.startLine
+        if (from !in shown.span.startLine..shown.span.endLine) {
+            throw InvalidQueryException("line must be within the definition, lines ${shown.span.startLine} to ${shown.span.endLine}")
+        }
+        val to = args.int("end_line")?.coerceAtMost(shown.span.endLine) ?: shown.span.endLine
+        if (to < from) throw InvalidQueryException("end_line must not be before line")
+        val read = sourceLines(args, shown.path, from, to, args.size("context", 0..McpLimits.SOURCE_CONTEXT_MAX, 0)).jsonObject
+        val listed = JsonArray(definitions.map { d ->
+            JsonObject(buildMap {
+                put("path", JsonPrimitive(d.path))
+                put("line", JsonPrimitive(d.span.startLine))
+                put("endLine", JsonPrimitive(d.span.endLine))
+                (d.code?.unitKind ?: d.unitKind)?.let { put("unitKind", JsonPrimitive(it)) }
+                if (d === shown) put("shown", JsonPrimitive(true))
+            })
+        })
+        return read.withResult("definitions", listed)
+    }
+
+    /** Lines [line] to [endLine] (or [line]) of [path], [context] lines around, cut to fit, with nextLine when the range goes on. */
+    private fun sourceLines(args: Arguments, path: String, line: Int, endLine: Int?, context: Int): JsonElement {
         val first = (line - context).coerceAtLeast(1)
         val wanted = (endLine ?: line) + context
         val last = minOf(wanted, first + McpLimits.SOURCE_LINES_MAX - 1)

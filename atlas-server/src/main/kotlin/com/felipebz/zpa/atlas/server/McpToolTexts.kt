@@ -5,6 +5,8 @@
 
 package com.felipebz.zpa.atlas.server
 
+import com.felipebz.zpa.atlas.query.AtlasIndex
+
 /**
  * What the agent reads of the tools: the server's instructions and each tool's description, and the notes they share.
  * Every text is sent as is, in `initialize` and `tools/list`.
@@ -135,33 +137,37 @@ internal object McpToolTexts {
             "field (or Forms item, parameter, global) it lands in: placeClass, how it is declared, verdict, that " +
             "declaration against a size S (size, else the column's today; a number's: digits before the point), and " +
             "fitsUpTo, the largest S it fits (none if the verdict ignores S). Rows by verdict, file, line; viaView: via a " +
-            "view column; counts: per verdict; fitsUpTo: per largest S; parents: the columns its foreign keys reference, " +
+            "view column; counts: per verdict; fitsUpTo: places by largest S fitting; parents: columns its foreign keys reference, " +
             "with type (they must grow too). placeClass (verdicts it gives): FIXED_SIZE (own length, precision, " +
             "PLS_INTEGER): SMALLER, FITS, UNKNOWN, or OWN_SIZE without S; ANCHORED_ELSEWHERE (%TYPE of another column, " +
             "typeSource): its size against S, FITS without one, FOLLOWS in growing; NO_SIZE (NUMBER, CLOB, DATE): FITS; " +
             "ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor record of it): FOLLOWS; CALLER_DECIDES (OUT or IN OUT " +
-            "parameter: each caller's argument is a row; callersNotFollowed FORMS_CODE: some call binds no argument, " +
+            "parameter: each caller's argument is a row; callersNotFollowed FORMS_CODE: a call binds none, " +
             "find_usages on its container lists them): CALLER_DECIDES; UNKNOWN (reason): UNKNOWN. verdict: SMALLER (< S), FITS (>= S, or the most " +
             "SUBSTR keeps fits), UNKNOWN with verdictReason UNIT_MISMATCH (< 4 bytes per CHAR), " +
             "OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (number vs text). source: SELECT_INTO, FETCH, RETURNING (bulk), " +
             "ASSIGNMENT (:= r.f), OUT_ARGUMENT and IN_ARGUMENT (argumentOf, routine; callCount, one at callPath, " +
             "callLine), RETURNED (a function's result; callCount), BLOCK_QUERY (a Forms item; no line). line: " +
-            "where the value lands; shownLine, the line shown (argument, column read, target); Forms code: code, " +
+            "where the value lands; shownLine, the one shown (argument, column read, target); Forms code: code, " +
             "shownCode (unit, line in it). declaredType, length, unit (BYTE, CHAR, DIGITS), unitSource (WRITTEN; " +
-            "COMPILED: unitCompiledIn; OPTION: optionUnit), comparedSize and comparedUnit, " +
+            "COMPILED: unitCompiledIn; OPTION: none written, optionUnit), comparedSize and comparedUnit, " +
             "functions, outer first (SUBSTR a part: kept in keptUnit), concatenated (part of a ||; room: what is " +
-            "left). A text column also has optionUnit (unit of a length without one) and optionSized (places sized by it)."
+            "left). A text column also has optionUnit (unit of a length without one) and optionSized (places it sizes)."
 
-    const val REFERENCING = "Every foreign key that references the keys of a table or view, or those a column is in: needs the key " +
-        "of the TABLE, VIEW or COLUMN. get_entity's referencedBy cuts this list; here it is whole, by table then name, " +
-        "a page at a time (nextOffset, absent on the last page). Each row: owner, name, table, relation (its entity, " +
-        "absent when the index has none), enabled, deleteRule, references (the referenced key, OWNER.NAME) and columns " +
-        "in key order, each with the referenced column (references) at the same position and its type (datatype, " +
-        "length, unit, scale, as find_column_places gives a column's; absent when not known): for a column, the " +
-        "row's column whose references is that column is the one that must follow its type and size. total counts them " +
-        "all; incomplete (TABLES_NOT_VISIBLE): there may be more, the loading user could not see every table's " +
-        "constraints. Only keys the dictionary declares are here: for columns that hold a key without one, search_entities " +
-        "with the column's name, exact true and kind COLUMN. $KEYS"
+    const val REFERENCING = "The foreign keys to the keys of a table or view, or to those a column is in: needs the key " +
+        "of the TABLE, VIEW or COLUMN; depth goes deeper. Whole, where get_entity's referencedBy cuts it: by level, " +
+        "table, name, paged (nextOffset, absent on the last page); total counts every level. Each row: level, owner, " +
+        "name, table, relation (its entity, absent if not indexed), enabled, deleteRule, references (OWNER.NAME; past " +
+        "level 1, a key in childKeys of the level above), columns in key order, each with references, the column at " +
+        "its position in that key, and type (datatype, length, unit, scale, as find_column_places gives it; absent if " +
+        "unknown), and childKeys: the primary or unique keys of the row's table holding its columns (holds ALL, or PART " +
+        "with inside, those in it), empty if none: such a key changes with the referenced one. depth (at most " +
+        "${AtlasIndex.REFERENCING_DEPTH_MAX}) goes from a table whose childKeys key holds the columns carrying the key " +
+        "asked about (all; for a column, the one referencing it) to the foreign keys to that key, each table once, so " +
+        "cycles end. For a column, the row's column referencing it must follow its type and size. incomplete " +
+        "(TABLES_NOT_VISIBLE): not every table's constraints were visible to the loading user. Only declared keys (a " +
+        "unique index without constraint is none); for a key without one, search_entities with the column's name, " +
+        "exact true, kind COLUMN. $KEYS"
 
     const val FIND = "Occurrences across the code (definitions, calls, reads, writes) matching filters " +
         "ANDed: needs at least one filter; for the whole index, use group_occurrences. Rows in id order, " +
@@ -265,10 +271,13 @@ internal object McpToolTexts {
         "changed since indexing. Rows in file and line order, a page at a time (nextAfter); total counts every line " +
         "found. $PATHS"
 
-    const val SOURCE = "The text of an indexed file: needs path and line, as another answer gives them; with end_line, the " +
+    const val SOURCE = "The text of an indexed file: needs path and line, or key, as another answer gives them. With key, an " +
+        "entity's definition: its body's when it has one (a routine's, a package's), else its only one (a table the sources " +
+        "create: its CREATE); definitions lists each (path, line, endLine, unitKind; shown: the one read), the spec one " +
+        "call away with path; an entity with nothing in the sources is refused. With path and end_line, the " +
         "lines from line to end_line (a span's startLine and endLine), ${McpLimits.SOURCE_LINES_MAX} at most at once, " +
         "with no lines around them unless context is given: nextLine, when present, is the line to go on from, with the " +
-        "same end_line. The files are on the server, not on the local disk: path " +
+        "same end_line (with key: key and line). The files are on the server, not on the local disk: path " +
         "is relative to the server's sources folder. Each line: line, text as the index read it and, in Forms code, " +
         "code (its unit's key and its line there); stale is true when the file changed since it was indexed."
 }

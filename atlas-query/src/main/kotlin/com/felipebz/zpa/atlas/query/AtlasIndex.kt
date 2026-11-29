@@ -111,15 +111,21 @@ class AtlasIndex(
 
     fun entity(key: String): Answer<EntityDetail?> = read { connection, _ -> EntityReader(connection).entity(key) }
 
+    /** Where the code of [key] is ([EntityReader.codeDefinitions]): its definitions and its other half's, the spec first; null for an unknown key. */
+    fun codeDefinitions(key: String): Answer<List<Location>?> = read { connection, _ -> EntityReader(connection).codeDefinitions(key) }
+
     /**
      * A page of the foreign keys that reference the dictionary keys of [key] (a relation's keys, or those a column is a
-     * column of), by table then name: [limit] of them from [offset], each column with the column it references. Null
-     * when there is no such entity.
+     * column of), [depth] levels deep (1 to [REFERENCING_DEPTH_MAX]: a level goes on from a table whose own primary or
+     * unique key holds the columns that carry [key]'s, see [EntityReader]), by level then table and name: [limit] of
+     * them from [offset], each column with the column it references, each row with the keys of its table that hold its
+     * columns. Null when there is no such entity.
      */
-    fun referencingKeys(key: String, offset: Int = 0, limit: Int = 100): Answer<ReferencingKeyPage?> {
+    fun referencingKeys(key: String, offset: Int = 0, limit: Int = 100, depth: Int = 1): Answer<ReferencingKeyPage?> {
         checkOffset(offset)
         if (limit !in 1..500) throw InvalidQueryException(LIMIT_UP_TO_500)
-        return read { connection, _ -> EntityReader(connection).referencingKeys(key, offset, limit) }
+        if (depth !in 1..REFERENCING_DEPTH_MAX) throw InvalidQueryException("depth must be between 1 and $REFERENCING_DEPTH_MAX")
+        return read { connection, _ -> EntityReader(connection).referencingKeys(key, offset, limit, depth) }
     }
 
     /**
@@ -475,6 +481,12 @@ class AtlasIndex(
 
         /** The most packages [topPackages] answers: a home page panel. */
         const val TOP_PACKAGES = 6
+
+        /**
+         * The most levels [referencingKeys] follows. Every table is followed once, which already ends the walk; the cap
+         * keeps an answer a key change can act on: past it, rows are mostly tables far from the change.
+         */
+        const val REFERENCING_DEPTH_MAX = 5
 
         /** The most lines [source] reads at once. */
         const val SOURCE_LINES_MAX = 1000

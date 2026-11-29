@@ -37,6 +37,12 @@ internal class McpSchemas(private val codes: Codes) {
         string("key", "A TABLE, VIEW or COLUMN key, as search_entities or another answer gives it.")
         integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
         size("limit", 1..McpLimits.REFERENCING_MAX, McpLimits.REFERENCING_DEFAULT)
+        integer(
+            "depth",
+            1..AtlasIndex.REFERENCING_DEPTH_MAX,
+            1,
+            "Levels to follow: 1, the foreign keys to this key; 2, also those to the keys of their tables that hold the columns carrying it; and so on."
+        )
     }
 
     fun findColumnPlaces() = schema(listOf("key")) {
@@ -206,9 +212,10 @@ internal class McpSchemas(private val codes: Codes) {
         size("limit", 1..McpLimits.TEXT_MAX, McpLimits.TEXT_DEFAULT)
     }
 
-    fun getSource() = schema(listOf("path", "line")) {
-        string("path", "A file path as an answer gives it (relative to the sources folder).")
-        integer("line", 1..Int.MAX_VALUE, null, "The line, from 1; the first of a range with end_line.")
+    fun getSource() = schema(emptyList()) {
+        string("path", "A file path as an answer gives it (relative to the sources folder); with line.")
+        integer("line", 1..Int.MAX_VALUE, null, "The line, from 1; the first of a range with end_line. With key: where to go on from (nextLine).")
+        string("key", "In place of path and line: an entity key; the lines of its definition, its body's when it has one.")
         integer(
             "end_line",
             1..Int.MAX_VALUE,

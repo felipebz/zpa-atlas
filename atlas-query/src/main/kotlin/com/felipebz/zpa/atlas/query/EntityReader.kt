@@ -5,6 +5,7 @@
 
 package com.felipebz.zpa.atlas.query
 
+import kotlinx.serialization.json.Json
 import java.sql.Connection
 import java.sql.ResultSet
 
@@ -208,6 +209,31 @@ internal class EntityReader(private val connection: Connection) {
     /** The definitions and declarations of the entity [key], alone; empty for an unknown key. */
     fun definitions(key: String): List<Location> = definitions("o.entity_id = (SELECT id FROM entity WHERE key = ?)", key)
 
+    /**
+     * Where the code of the entity [key] is: its definitions and declarations, and those of its other half (the body a
+     * routine's spec is implemented in, the spec a body implements; a package holds both halves itself), the spec first,
+     * and the `CREATE` statements the sources create it with (a table). Null for an unknown key; empty for an entity
+     * with nothing in the sources.
+     */
+    fun codeDefinitions(key: String): List<Location>? {
+        val id = connection.query("SELECT id FROM entity WHERE key = ?", listOf(key)) { it.getLong(1) }.singleOrNull() ?: return null
+        val partners = connection.query(
+            """SELECT to_id FROM relation WHERE kind = 'IMPLEMENTS' AND from_id = ? UNION SELECT from_id FROM relation WHERE kind = 'IMPLEMENTS' AND to_id = ?""",
+            listOf(id, id)
+        ) { it.getLong(1) }
+        val body = { location: Location -> (location.code?.unitKind ?: location.unitKind)?.endsWith("_BODY") == true }
+        return ((listOf(id) + partners).flatMap { definitions("o.entity_id = ?", it) } + createStatements(id)).distinct().sortedBy(body)
+    }
+
+    /** The `CREATE` statements of the sources that create the entity [id] (a table), each by the lines of its statement. */
+    private fun createStatements(id: Long): List<Location> = connection.query(
+        """SELECT f.path, s.start_line, s.start_col, s.end_line, s.end_col, o.roles, o.status, o.written, u.kind,
+                  ${FormsReader.codeAtSql("o.file_id", "s.start_line")}
+           FROM occurrence o JOIN sql_statement s ON s.id = o.statement_id JOIN source_file f ON f.id = o.file_id
+           LEFT JOIN unit u ON u.id = o.unit_id
+           WHERE o.entity_id = ? AND instr(',' || o.roles || ',', ',DDL_CREATE,') > 0 ORDER BY o.id""", listOf(id)
+    ) { Location(it.getString(1), span(it, 2), roles(it.getString(6)), it.getString(7), it.getString(8), it.getString(9), FormsReader.codeAt(it.getString(10))) }
+
     private fun definitions(entity: String, parameter: Any): List<Location> = connection.query(
         """SELECT f.path, o.start_line, o.start_col, o.end_line, o.end_col, o.roles, o.status, o.written, u.kind,
                   ${FormsReader.codeAtSql("o.file_id", "o.start_line")}
@@ -326,26 +352,132 @@ internal class EntityReader(private val connection: Connection) {
         if (own.isEmpty()) return 0 to emptyList()
         val json = own.joinToString(",", "[", "]")
         val total = connection.query("SELECT count(*) FROM dictionary_key WHERE referenced_id IN (SELECT value FROM json_each(?))", listOf(json)) { it.getInt(1) }.single()
-        val rows = connection.query(
+        return total to withColumns(referencingRows(own, offset, limit)).map { it.key }
+    }
+
+    /** A foreign key referencing a key: its [id], the key it references ([referencedId]), and the row as the answer gives it. */
+    private class RefRow(val id: Long, val referencedId: Long, val key: ReferencingKey)
+
+    /** The foreign keys referencing the keys [own], by table then name, [limit] of them from [offset] (all with a null [limit]), without their columns. */
+    private fun referencingRows(own: Collection<Long>, offset: Int = 0, limit: Int? = null): List<RefRow> {
+        if (own.isEmpty()) return emptyList()
+        return connection.query(
             """SELECT k.id, k.referenced_id, k.owner, k.name, k.table_owner || '.' || k.table_name, k.enabled, k.delete_rule,
                       k.referenced_owner || '.' || k.referenced_name, e.key, e.kind, e.display, e.external, e.name
                FROM dictionary_key k LEFT JOIN entity e ON e.id = k.relation_id
                WHERE k.referenced_id IN (SELECT value FROM json_each(?))
                ORDER BY k.table_owner, k.table_name, k.name, k.owner LIMIT ? OFFSET ?""",
-            listOf(json, limit ?: -1, offset)
+            listOf(own.joinToString(",", "[", "]"), limit ?: -1, offset)
         ) { rs ->
-            Triple(rs.getLong(1), rs.getLong(2), ReferencingKey(
+            RefRow(rs.getLong(1), rs.getLong(2), ReferencingKey(
                 rs.getString(3), rs.getString(4), rs.getString(5),
                 rs.getString(9)?.let { EntitySummary(it, rs.getString(10), rs.getString(11), rs.getInt(12) == 1, rs.getString(13)) },
                 emptyList(), rs.getInt(6) == 1, rs.getString(7), rs.getString(8)
             ))
         }
-        val columns = keyColumns(rows.flatMap { listOf(it.first, it.second) }.toSet())
-        val types = columnTypes(rows.flatMap { columns[it.first].orEmpty() }.mapNotNull { it.column?.key }.toSet())
-        return total to rows.map { (id, referenced, key) ->
-            val targets = columns[referenced].orEmpty()
-            key.copy(columns = columns[id].orEmpty().mapIndexed { i, c -> ReferencingColumn(c.name, c.column, targets.getOrNull(i)?.name, c.column?.let { types[it.key] }) })
+    }
+
+    /** [rows] with their columns, each with the column it references and its type. */
+    private fun withColumns(rows: List<RefRow>): List<RefRow> {
+        val columns = keyColumns(rows.flatMap { listOf(it.id, it.referencedId) }.toSet())
+        val types = columnTypes(rows.flatMap { columns[it.id].orEmpty() }.mapNotNull { it.column?.key }.toSet())
+        return rows.map { row ->
+            val targets = columns[row.referencedId].orEmpty()
+            RefRow(row.id, row.referencedId, row.key.copy(columns = columns[row.id].orEmpty().mapIndexed { i, c ->
+                ReferencingColumn(c.name, c.column, targets.getOrNull(i)?.name, c.column?.let { types[it.key] })
+            }))
         }
+    }
+
+    /** A primary or unique key of a table: its [id], [name] `OWNER.NAME`, [kind] and [columns] in key order. */
+    private class OwnKey(val id: Long, val name: String, val kind: String, val columns: List<String>)
+
+    /** The primary and unique keys of the tables [tables] (`OWNER.TABLE`), primary first, then by name: by table. */
+    private fun primaryAndUniqueKeys(tables: Set<String>): Map<String, List<OwnKey>> {
+        if (tables.isEmpty()) return emptyMap()
+        val keys = connection.query(
+            """SELECT id, owner || '.' || name, kind, table_owner || '.' || table_name FROM dictionary_key
+               WHERE kind <> 'FOREIGN_KEY' AND table_owner || '.' || table_name IN (SELECT value FROM json_each(?))
+               ORDER BY kind <> 'PRIMARY_KEY', name, owner""",
+            listOf(Json.encodeToString(tables.toList()))
+        ) { rs -> rs.getString(4) to Triple(rs.getLong(1), rs.getString(2), rs.getString(3)) }
+        val columns = keyColumns(keys.map { it.second.first })
+        return keys.groupBy({ it.first }, { (_, k) -> OwnKey(k.first, k.second, k.third, columns[k.first].orEmpty().map { it.name }) })
+    }
+
+    /**
+     * The keys of the row's table that hold its columns ([ReferencingKey.childKeys]): `ALL` when every column of the
+     * foreign key is in the key, `PART` with the ones that are when only some are; primary first.
+     */
+    private fun childKeys(row: ReferencingKey, keys: List<OwnKey>): List<ChildKey> {
+        val columns = row.columns.map { it.name }
+        return keys.mapNotNull { key ->
+            val inside = columns.filter { it in key.columns }
+            when {
+                inside.isEmpty() -> null
+                inside.size == columns.size -> ChildKey(key.name, key.kind, key.columns, "ALL")
+                else -> ChildKey(key.name, key.kind, key.columns, "PART", inside)
+            }
+        }.sortedBy { it.holds != "ALL" }
+    }
+
+    /**
+     * Every foreign key reached from the keys [own] of the entity asked about, [depth] levels deep, by level then
+     * table and name: level 1 references [own]; a child whose primary or unique key holds the columns that carry the
+     * key asked about ([carried]: all of a foreign key's columns for a relation, for the column [column] the one that
+     * references it) leads, through that key, to the foreign keys of level 2 that reference it, and so on. Each table is
+     * followed once, the table asked about ([start]) first, so that a table that references itself or a cycle of tables
+     * ends; its foreign keys are still listed where they reference a key reached.
+     */
+    private fun reached(own: List<Long>, start: Set<String>, column: String?, depth: Int): List<RefRow> {
+        val result = mutableListOf<RefRow>()
+        val followedTables = start.toMutableSet()
+        val followedKeys = own.toMutableSet()
+        // The columns of each key reached that carry the key asked about: for own keys, a column's position or all of them.
+        var carriedOf: Map<Long, Set<String>> = keyColumns(own).mapValues { (_, columns) ->
+            columns.map { it.name }.filter { column == null || it == column }.toSet()
+        }
+        var keysOfLevel: Collection<Long> = own
+        for (level in 1..depth) {
+            val rows = withColumns(referencingRows(keysOfLevel))
+            if (rows.isEmpty()) break
+            val tables = primaryAndUniqueKeys(rows.map { it.key.table }.toSet())
+            for (row in rows) result += RefRow(row.id, row.referencedId, row.key.copy(level = level, childKeys = childKeys(row.key, tables[row.key.table].orEmpty())))
+            if (level == depth) break
+            val next = nextKeys(rows, tables, carriedOf, followedTables, followedKeys)
+            carriedOf = next
+            keysOfLevel = next.keys
+            if (keysOfLevel.isEmpty()) break
+        }
+        return result.sortedWith(compareBy({ it.key.level }, { it.key.table }, { it.key.name }, { it.key.owner }))
+    }
+
+    /**
+     * The keys the walk follows from [rows], each with the columns that carry the key asked about: a key of a row's table
+     * that holds the row's own carrying columns (its columns at the positions of the carried columns, [carriedOf], of the
+     * key it references), one foreign key at a time, as [ReferencingKey.childKeys] reads them. A table counts as followed
+     * ([followedTables], updated) once a key of it is: a table already followed at an earlier level, or a key already
+     * followed ([followedKeys], updated), is not followed again, which ends cycles.
+     */
+    private fun nextKeys(
+        rows: List<RefRow>, tables: Map<String, List<OwnKey>>, carriedOf: Map<Long, Set<String>>,
+        followedTables: MutableSet<String>, followedKeys: MutableSet<Long>
+    ): Map<Long, Set<String>> {
+        val earlier = followedTables.toSet()
+        val next = mutableMapOf<Long, MutableSet<String>>()
+        for (row in rows) {
+            if (row.key.table in earlier) continue
+            val referencedCarried = carriedOf[row.referencedId].orEmpty()
+            val carried = row.key.columns.filter { it.references in referencedCarried }.map { it.name }.toSet()
+            if (carried.isEmpty()) continue
+            for (key in tables[row.key.table].orEmpty()) {
+                if (!key.columns.containsAll(carried) || (key.id in followedKeys && key.id !in next)) continue
+                next.getOrPut(key.id) { mutableSetOf() } += carried
+                followedKeys += key.id
+                followedTables += row.key.table
+            }
+        }
+        return next
     }
 
     /** The types of the columns [keys], as [PlaceReader] gives a column's: the declared datatype read with the run's default unit. */
@@ -380,11 +512,17 @@ internal class EntityReader(private val connection: Connection) {
      * A page of the foreign keys that reference the keys of the entity [key] ([EntityDetail.referencedBy]): [limit] from
      * [offset]. Null when there is no such entity.
      */
-    fun referencingKeys(key: String, offset: Int, limit: Int): ReferencingKeyPage? {
-        val row = connection.query("SELECT id, kind FROM entity WHERE key = ?", listOf(key)) { it.getLong(1) to it.getString(2) }.singleOrNull() ?: return null
+    fun referencingKeys(key: String, offset: Int, limit: Int, depth: Int = 1): ReferencingKeyPage? {
+        val row = connection.query("SELECT id, kind, name FROM entity WHERE key = ?", listOf(key)) {
+            Triple(it.getLong(1), it.getString(2), it.getString(3))
+        }.singleOrNull() ?: return null
         val own = ownKeys(row.first, row.second)
-        val (total, rows) = referencing(own, offset, limit)
-        return ReferencingKeyPage(total, offset, rows, (offset + rows.size).takeIf { it < total }, referencedByIncomplete(own))
+        val start = connection.query(
+            "SELECT DISTINCT table_owner || '.' || table_name FROM dictionary_key WHERE id IN (SELECT value FROM json_each(?))", listOf(own.joinToString(",", "[", "]"))
+        ) { it.getString(1) }.toSet()
+        val all = reached(own, start, row.third.takeIf { row.second == "COLUMN" }, depth)
+        val rows = all.drop(offset).take(limit).map { it.key }
+        return ReferencingKeyPage(all.size, offset, rows, (offset + rows.size).takeIf { it < all.size }, referencedByIncomplete(own))
     }
 
     private class KeyRow(val id: Long, val referencedId: Number?, val key: TableKey)
