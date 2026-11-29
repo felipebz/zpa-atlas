@@ -150,7 +150,7 @@ function renderSummary(view: ImpactView) {
   const total = summaryPhrase(view.nodes.length, view.certain);
   const reach = reachPhrase(view.levels);
   const stops = view.stops.map(stop =>
-    `<li title="${esc(stop.value)}">${countLink(stop.count, `data-stop="${esc(stop.value)}"`)} ${esc(t("impact.stop." + stop.value))}</li>`);
+    `<li title="${esc(stop.value)}">${countLink(stop.count, `data-stop="${esc(stop.value)}"`)} ${esc(t("impact.stop." + stop.value, { count: stop.count }))}</li>`);
   summary.innerHTML =
     `<p class="lead">${phraseHtml(total, {
       total: countLink(view.nodes.length, 'data-show="all"'),

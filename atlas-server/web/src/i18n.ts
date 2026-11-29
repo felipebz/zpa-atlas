@@ -1,7 +1,7 @@
 // ---- i18n ---------------------------------------------------------------------------------------------------------
 
 import type {Catalog, Params} from "./i18n-format";
-import {formatMessage} from "./i18n-format";
+import {formatMessage, replaceInstants} from "./i18n-format";
 
 export type { Catalog, Message } from "./i18n-format";
 
@@ -38,6 +38,11 @@ export function formatDate(iso: string) {
   return Number.isNaN(date.getTime()) ? String(iso) : dates.format(date);
 }
 
+/** [text] with each ISO 8601 instant in it (`2026-11-29T00:27:22.5Z`) written as [formatDate] writes a date. */
+export function withDates(text: string) {
+  return replaceInstants(text, formatDate);
+}
+
 /** A date and time in few characters, for the top bar. */
 export function formatShortDate(iso: string) {
   const date = new Date(iso);
@@ -48,7 +53,7 @@ export type { Params };
 
 /**
  * The message [key] in the chosen locale, else English, else the key itself. Placeholders {name} are filled from
- * [params] (numbers are formatted); `count` selects the exact form (`=0`) or else the plural category. The result is plain text: escape it for HTML.
+ * [params] (numbers are formatted, line and column numbers aside); `count` selects the exact form (`=0`) or else the plural category. The result is plain text: escape it for HTML.
  */
 export function t(key: string, params?: Params) {
   return formatMessage(CATALOGS[LOCALE]?.[key] ?? CATALOGS[FALLBACK]?.[key] ?? key, key, params ?? {}, plurals, numbers);

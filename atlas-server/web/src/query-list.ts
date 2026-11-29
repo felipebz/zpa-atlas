@@ -49,13 +49,12 @@ export async function runList(params: QueryParams, ran: number) {
     if (ran !== state.generation) return;
     const { total, facets } = s.result;
     document.getElementById("total")!.textContent = t("query.total", { count: total });
-    document.getElementById("facets")!.innerHTML = FACETS.map(([, filter]) =>
-      `<div class="facet"><span class="muted">${esc(t("query." + filter))}:</span> <span id="facet-${filter}"></span></div>`).join("");
+    document.getElementById("facets")!.innerHTML = FACETS.map(([, filter]) => `<div class="facet" id="facet-${filter}"></div>`).join("");
     for (const [facet, filter] of FACETS) {
       const selected = new Set((params[filter] ?? "").split(",").filter(Boolean));
       renderFacet(filter, facets[facet], selected, false);
       const target = document.getElementById("facet-" + filter)!;
-      if (!target.innerHTML) target.parentElement!.remove();
+      if (!target.innerHTML) target.remove();
     }
   }, e => {
     if (ran === state.generation) document.getElementById("total")!.textContent = t("error.message", { error: errorMessage(e) });
@@ -69,7 +68,7 @@ export async function runList(params: QueryParams, ran: number) {
 function renderFacet(filter: string, counts: Count[], selected: Set<string>, all: boolean) {
   const sorted = [...counts].sort((a, b) => b.count - a.count || (a.value < b.value ? -1 : 1));
   const shown = all ? sorted : sorted.filter((c, i) => i < FACET_SHOWN || selected.has(c.value));
-  renderChips("facet-" + filter, shown, selected, "value", labelOf(filter));
+  renderChips("facet-" + filter, shown, selected, "value", labelOf(filter), t("query." + filter));
   const hidden = sorted.length - shown.length;
   if (hidden > 0) {
     const target = document.getElementById("facet-" + filter)!;

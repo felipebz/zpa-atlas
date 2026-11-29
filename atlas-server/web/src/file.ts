@@ -2,7 +2,17 @@ import type {Answer, EntityDetail, EntitySummary, FileOccurrence, FileView, Form
 import {api, errorMessage} from "./api";
 import {showBanner} from "./banner";
 import type {NameOptions} from "./entity-html";
-import {fillHtml, formsNameLink, kindBadgeNode, listNameOptions, nameNodes, parseLabel, placeHtml, roleLabel, statusBadge} from "./entity-html";
+import {
+    fillHtml,
+    formsNameLink,
+    kindBadgeNode,
+    listNameOptions,
+    nameNodes,
+    parseLabel,
+    placeHtml,
+    roleLabel,
+    statusBadge
+} from "./entity-html";
 import {places} from "./entity-view";
 import type {OutlineEntry, Segment} from "./file-view";
 import {
@@ -18,7 +28,17 @@ import {declaredLine} from "./declared-view";
 import type {FormsTreeView} from "./forms";
 import {renderFormsTree} from "./forms";
 import type {CodeUnit} from "./forms-view";
-import {codePageAsk, formsDefinition, formsName, nodeId, sameUnit, settledCode, unitKindWord, unitNode, wantedCode} from "./forms-view";
+import {
+    codePageAsk,
+    formsDefinition,
+    formsName,
+    nodeId,
+    sameUnit,
+    settledCode,
+    unitKindWord,
+    unitNode,
+    wantedCode
+} from "./forms-view";
 import {codeHref, entityHref, getOrPut, langSuffix} from "./html";
 import {formatNumber, initI18n, t} from "./i18n";
 import {fileTitleParts, setPageTitle} from "./project";
@@ -69,6 +89,8 @@ function renderLine(number: number, text: string, segments: Segment[] | undefine
   row.id = "L" + number;
   const anchor = el("a", "num", String(number));
   anchor.href = "#L" + number;
+  // Clickable, but one per line: in the Tab order they would stand between the reader and everything after the code.
+  anchor.tabIndex = -1;
   row.appendChild(anchor);
   const code = el("span", "code");
   let at = 0;

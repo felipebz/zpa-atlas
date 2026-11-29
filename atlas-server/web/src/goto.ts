@@ -1,5 +1,5 @@
 import type {Answer, SearchHit, SearchPage} from "./api";
-import {api} from "./api";
+import {api, errorMessage} from "./api";
 import type {NameOptions} from "./entity-html";
 import {kindBadge, listNameOptions, nameHtml} from "./entity-html";
 import {enterAction, firstOrObjects} from "./goto-choice";
@@ -113,15 +113,18 @@ function key(e: KeyboardEvent) {
 /** Opens the first suggestion of [q], or the Objects page with it, once its suggestions are in. */
 async function enterWhenListed(q: string) {
   const enter = ++entering;
-  const groups = groupHits(await hitsFor(q));
+  // Without suggestions the Objects page asks again, and says why when it fails too.
+  const groups = groupHits(await hitsFor(q).catch(() => []));
   if (enter !== entering || !dialog?.open) return;
   go(firstOrObjects(groups.map(g => entityHref((g.spec ?? g.body)!.key)), objectsHref(q)));
 }
 
-/** The suggestions of [q]: the ones already asked for, or a new request. */
+/** The suggestions of [q]: the ones already asked for, or a new request; a failed request is asked again next time. */
 function hitsFor(q: string) {
   if (fetched?.q !== q) {
-    fetched = { q, hits: api<Answer<SearchPage>>("api/entities", { q, limit: SUGGESTIONS }).then(answer => answer.result.rows, () => []) };
+    const hits = api<Answer<SearchPage>>("api/entities", { q, limit: SUGGESTIONS }).then(answer => answer.result.rows);
+    hits.catch(() => { if (fetched?.hits === hits) fetched = null; });
+    fetched = { q, hits };
   }
   return fetched.hits;
 }
@@ -159,7 +162,15 @@ function fill() {
     return;
   }
   timer = window.setTimeout(async () => {
-    const hits = await hitsFor(q);
+    let hits: SearchHit[];
+    try {
+      hits = await hitsFor(q);
+    } catch (e) {
+      if (ask !== asked) return;
+      items = [{ href: objectsHref(q), html: `<span class="goto-all">${esc(t("goto.all", { q }))}</span>`, all: true }];
+      render(q, `<li class="goto-none goto-error" role="alert">${esc(t("error.message", { error: errorMessage(e) }))}</li>`);
+      return;
+    }
     if (ask !== asked) return;
     const groups = groupHits(hits);
     const options = listNameOptions(groups.map(g => (g.spec ?? g.body)!));

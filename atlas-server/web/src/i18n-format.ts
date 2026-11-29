@@ -10,9 +10,13 @@ export type Params = { count?: number; [name: string]: string | number | null | 
 /** A translator: the text of a catalog key with its values filled in. */
 export type Say = (key: string, params?: Params) => string;
 
+/** The placeholders that hold a place in a file: written as the file page writes its line numbers, without grouping. */
+const POSITIONS = new Set(["line", "column"]);
+
 /**
  * [message] as text: `count` selects the exact form (`=0`) or else the plural category; placeholders {name} are filled
- * from [params], numbers formatted. A placeholder without a value stays as written; [key] stands for a missing form.
+ * from [params], numbers formatted except [POSITIONS]. A placeholder without a value stays as written; [key] stands for
+ * a missing form.
  */
 export function formatMessage(message: Message, key: string, params: Params, plurals: Intl.PluralRules, numbers: Intl.NumberFormat) {
   if (typeof message === "object") {
@@ -23,8 +27,13 @@ export function formatMessage(message: Message, key: string, params: Params, plu
   return message.replace(/\{(\w+)\}/g, (match, name) => {
     const value = params[name];
     if (value === undefined || value === null) return match;
-    return typeof value === "number" ? numbers.format(value) : String(value);
+    return typeof value === "number" && !POSITIONS.has(name) ? numbers.format(value) : String(value);
   });
+}
+
+/** [text] with each ISO 8601 instant in it (`2026-11-29T00:27:22.536746949Z`) replaced by what [format] makes of it. */
+export function replaceInstants(text: string, format: (iso: string) => string) {
+  return text.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})/g, format);
 }
 
 /** A translator over [catalog] in [locale], for code that runs without the page (tests). */

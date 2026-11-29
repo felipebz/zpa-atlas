@@ -2,7 +2,16 @@ import type {Answer, CallArgument, CodeAt, Count, EntitySummary, OccurrenceLine,
 import {api} from "./api";
 import {sourceLine} from "./banner";
 import {codeLineNode} from "./code-line";
-import {entityLink, kindBadge, nameHtml, originLabel, roleLabel, statusBadge, unitKindLabel, valueKindLabel} from "./entity-html";
+import {
+    entityLink,
+    kindBadge,
+    nameHtml,
+    originLabel,
+    roleLabel,
+    statusBadge,
+    unitKindLabel,
+    valueKindLabel
+} from "./entity-html";
 import {entityHref, esc, fileHref, lineLink, literalText, nameBreaksHtml} from "./html";
 import {formatNumber, t} from "./i18n";
 import {shownLine} from "./text-search";
@@ -187,7 +196,8 @@ function useRowHtml(row: OccurrenceRow, context: UsesContext) {
   const at = rowLine(row);
   const implicit = at === null ? `<div><span class="badge implicit" title="${esc(row.origin)}">${esc(originLabel("FORMS_IMPLICIT"))}</span></div>` : "";
   const link = at === null ? "" : lineLink(row.path, at.line, t("usage.at", { line: at.shown, column: at.column }), at.code);
-  const snip = at === null ? `<span></span>` : `<button type="button" class="snip" title="${esc(t("source.show"))}">▸</button>`;
+  const snip = at === null ? `<span></span>`
+    : `<button type="button" class="snip" title="${esc(t("source.show"))}" aria-label="${esc(t("source.showAt", { line: at.shown }))}" aria-expanded="false">▸</button>`;
   return `<div class="use" data-path="${esc(row.path)}"${at === null ? "" : ` data-line="${at.line}"`}><span class="at">${link}</span>
     <div class="what"><div class="uline" hidden></div>${implicit}${head}${argumentsHtml(row.arguments)}${written}${via}${others}</div>
     <span class="how" title="${esc(row.roles.join(", "))}">${esc(row.roles.map(roleLabel).join(", "))}${statementHtml}${status}</span>
@@ -214,20 +224,22 @@ export function setupUseRows() {
     if (next?.classList.contains("snippet")) {
       next.remove();
       button.textContent = "▸";
+      button.setAttribute("aria-expanded", "false");
       return;
     }
     row.insertAdjacentHTML("afterend", `<div class="snippet"></div>`);
     const shown = rowsShown.get(row);
     sourceLine(row.dataset.path!, Number(row.dataset.line), row.nextElementSibling as HTMLElement, 2, shown && (text => rowMark(shown, text)));
     button.textContent = "▾";
+    button.setAttribute("aria-expanded", "true");
   });
 }
 
 /**
- * Facet chips into the element [id]: one per counted value in words ([label]), `data-<attribute>` holding the value
- * and the tooltip the code, the [selected] ones on.
+ * Facet chips into the element [id], after the name of the facet ([group]): one toggle button per counted value in
+ * words ([label]), `data-<attribute>` holding the value and the tooltip the code, the [selected] ones pressed.
  */
-export function renderChips(id: string, counts: Count[], selected: Set<string>, attribute: string, label: (value: string) => string) {
+export function renderChips(id: string, counts: Count[], selected: Set<string>, attribute: string, label: (value: string) => string, group: string) {
   const target = document.getElementById(id)!;
   // A single value filters nothing; it shows only when it is selected.
   if (counts.length <= 1 && selected.size === 0) {
@@ -237,6 +249,10 @@ export function renderChips(id: string, counts: Count[], selected: Set<string>, 
   // A selected value stays visible (count 0) even when the other filter leaves it out of the facet.
   const listed = new Set(counts.map(c => c.value));
   counts = counts.concat([...selected].filter(v => !listed.has(v)).map(v => ({ value: v, count: 0 })));
-  target.innerHTML = counts.map(c =>
-    `<span class="chip ${selected.has(c.value) ? "on" : ""}" data-${attribute}="${esc(c.value)}" title="${esc(c.value)}">${esc(label(c.value))} (${esc(formatNumber(c.count))})</span>`).join("");
+  const chips = counts.map(c => {
+    const on = selected.has(c.value);
+    return `<button type="button" class="chip ${on ? "on" : ""}" aria-pressed="${on}" data-${attribute}="${esc(c.value)}" title="${esc(c.value)}">` +
+      `${esc(label(c.value))} (${esc(formatNumber(c.count))})</button>`;
+  }).join("");
+  target.innerHTML = `<span class="facet-name muted">${esc(group)}:</span> <span role="group" aria-label="${esc(group)}">${chips}</span>`;
 }

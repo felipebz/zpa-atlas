@@ -650,19 +650,30 @@ function renderEntity(entity: EntityDetail) {
   followSections();
 }
 
-/** Marks, in the list of sections, the section at the top of the screen as one scrolls. */
+/**
+ * Marks, in the list of sections, the section at the top of the screen as one scrolls and as the sections that load
+ * later change the page's height. A link to a section (`#places`) is followed once that section has loaded, and kept
+ * in view while those above it load, until the reader scrolls or presses a key.
+ */
 function followSections() {
   const links = new Map([...document.querySelectorAll<HTMLAnchorElement>("#sections a")].map(a => [a.dataset.section!, a]));
   const sections = [...links.keys()].map(id => document.getElementById(id)).filter((s): s is HTMLElement => s !== null);
   const mark = () => {
     const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--stick-top")) || 0;
     let current = sections[0];
-    for (const section of sections) if (section.getBoundingClientRect().top - top <= 80) current = section;
+    for (const section of sections) if (section.offsetHeight > 0 && section.getBoundingClientRect().top - top <= 80) current = section;
     for (const [id, link] of links) {
       if (id === current?.id) link.setAttribute("aria-current", "true");
       else link.removeAttribute("aria-current");
     }
   };
+  let wanted = sections.find(section => "#" + section.id === location.hash) ?? null;
+  const stop = () => { wanted = null; };
+  for (const type of ["wheel", "touchstart", "keydown", "mousedown"]) addEventListener(type, stop, { once: true, passive: true });
+  new ResizeObserver(() => {
+    if (wanted && wanted.offsetHeight > 0) wanted.scrollIntoView();
+    mark();
+  }).observe(document.getElementById("content")!);
   document.addEventListener("scroll", mark, { passive: true });
   mark();
 }
@@ -1102,8 +1113,9 @@ function setupPlaces(joinedOnly: boolean) {
 
 function renderScope() {
   const toggle = (name: ScopeName) =>
-    `<span class="chip ${state[name] ? "on" : ""}" data-scope="${name}">${esc(t("usage.scope." + name))}</span>`;
-  document.getElementById("scope")!.innerHTML = state.scopes.length === 0 ? "" : esc(t("usage.scope")) + " " + state.scopes.map(toggle).join("");
+    `<button type="button" class="chip ${state[name] ? "on" : ""}" data-scope="${name}" aria-pressed="${state[name]}">${esc(t("usage.scope." + name))}</button>`;
+  document.getElementById("scope")!.innerHTML = state.scopes.length === 0 ? ""
+    : `<span role="group" aria-label="${esc(t("usage.scope"))}">${esc(t("usage.scope"))} ${state.scopes.map(toggle).join("")}</span>`;
 }
 
 /** The count of [side] in a page's `bySide` facet. */
@@ -1133,29 +1145,53 @@ const usesContext = (): UsesContext => ({
   grouping: state.side === "OUTSIDE" ? "program" : "routine", page: { key, kind: state.kind, display: state.display }
 });
 
+/** Loads the uses: from the start ([reset]) with the filters chosen, or the next page; a failure is said in the section. */
+async function showUsages(reset: boolean) {
+  const error = document.getElementById("usesError")!;
+  // The filter buttons are drawn again: the one pressed from the keyboard gets the focus back.
+  const pressed = focusedFilter();
+  try {
+    await loadUsages(reset);
+    error.hidden = true;
+  } catch (e) {
+    error.textContent = t("error.message", { error: errorMessage(e) });
+    error.hidden = false;
+  }
+  if (pressed) document.querySelector<HTMLElement>(pressed)?.focus();
+}
+
+/** The selector of the uses' filter button that has the focus, if one has. */
+function focusedFilter() {
+  const button = document.activeElement?.closest<HTMLElement>("#usage button:is([data-role], [data-status], [data-scope], [data-side])");
+  if (!button) return null;
+  const [name, value] = Object.entries(button.dataset)[0];
+  return `#usage button[data-${name}="${CSS.escape(value ?? "")}"]`;
+}
+
 async function loadUsages(reset: boolean) {
+  const scope = ["SELF"];
+  if (state.implementations) scope.push("IMPLEMENTATIONS");
+  if (state.children) scope.push("CHILDREN");
+  if (state.views) scope.push("VIEWS");
+  // The rows on screen stay until the new ones come: a failed request leaves them as they were.
+  const answer = await api<Answer<OccurrencePage>>("api/occurrences", {
+    key, scope: scope.join(","), roles: [...state.roles].join(","), status: [...state.statuses].join(","),
+    candidates: true, side: state.side, after: reset ? null : state.after, limit: 100
+  });
   if (reset) {
-    state.after = null;
     state.direct = usesBlock(usesContext());
     state.ambiguous = usesBlock(usesContext());
     document.getElementById("direct")!.replaceChildren(state.direct.element);
     document.getElementById("ambiguousRows")!.replaceChildren(state.ambiguous.element);
     document.getElementById("ambiguous")!.hidden = true;
   }
-  const scope = ["SELF"];
-  if (state.implementations) scope.push("IMPLEMENTATIONS");
-  if (state.children) scope.push("CHILDREN");
-  if (state.views) scope.push("VIEWS");
-  const answer = await api<Answer<OccurrencePage>>("api/occurrences", {
-    key, scope: scope.join(","), roles: [...state.roles].join(","), status: [...state.statuses].join(","),
-    candidates: true, side: state.side, after: state.after, limit: 100
-  });
   const page = answer.result;
   renderScope();
   renderSide(page);
-  renderChips("roleChips", page.facets.byRole, state.roles, "role", roleLabel);
-  renderChips("statusChips", page.facets.byStatus, state.statuses, "status", statusLabel);
-  if (state.roles.size || state.statuses.size) {
+  const filtered = state.roles.size > 0 || state.statuses.size > 0;
+  renderChips("roleChips", page.facets.byRole, state.roles, "role", roleLabel, t("usage.roles"));
+  renderChips("statusChips", page.facets.byStatus, state.statuses, "status", statusLabel, t("usage.statuses"));
+  if (filtered) {
     document.getElementById("statusChips")!.insertAdjacentHTML("beforeend", ` <a href="#" id="clear">${esc(t("filters.clear"))}</a>`);
   }
   const direct = page.rows.filter(r => !r.viaCandidate);
@@ -1166,27 +1202,44 @@ async function loadUsages(reset: boolean) {
   if (ambiguous.length) document.getElementById("ambiguous")!.hidden = false;
   // Without filters the summary line already says there is no direct use; one side can still be empty while the other is not.
   const otherSide = state.side !== null && sideCount(page, "OUTSIDE") + sideCount(page, "INSIDE") > 0;
-  if (reset && direct.length === 0 && (state.roles.size || state.statuses.size || otherSide)) {
+  if (reset && direct.length === 0 && (filtered || otherSide)) {
     document.getElementById("direct")!.insertAdjacentHTML("afterbegin", `<p class="muted">${esc(t("usage.noDirect"))}</p>`);
   }
-  // The summary line and the section count give the listed total; with members, implementations or views in scope it
-  // is more than the entity's own uses, which the line keeps beside it. With the switch, the section counts both sides.
-  if (reset) {
-    const bothSides = state.side ? sideCount(page, "OUTSIDE") + sideCount(page, "INSIDE") : page.total;
-    document.getElementById("total")!.textContent = scope.length > 1
-      ? t("usage.scoped", { listed: t("usage.listed", { count: page.total }), own: state.own })
-      : t("usage.own", { own: state.own });
-    document.querySelector('#sections a[data-section="usage"] .count')!.textContent = formatNumber(bothSides);
-    // The header's count is a fact about the object: the total of the first, unfiltered load, kept while filters change;
-    // a package or a type names both numbers.
-    if (!headerCounted) {
-      document.getElementById("ent-uses")!.textContent = state.side && bothSides > 0
-        ? t("usage.sides", { count: bothSides, outside: sideCount(page, "OUTSIDE") })
-        : t("search.usages", { count: bothSides });
-      headerCounted = true;
-    }
+  if (reset) showTotals(page, scope.length > 1, filtered);
+  await linkQuery();
+  state.after = page.nextAfter;
+  document.getElementById("more")!.hidden = page.nextAfter === null;
+}
+
+/**
+ * The summary line and the section count give the listed total; with members, implementations or views in scope
+ * ([scoped]) it is more than the entity's own uses, which the line keeps beside it, and so it is with filters, which
+ * list fewer. With the switch, the section counts both sides.
+ */
+function showTotals(page: OccurrencePage, scoped: boolean, filtered: boolean) {
+  const bothSides = state.side ? sideCount(page, "OUTSIDE") + sideCount(page, "INSIDE") : page.total;
+  const listed = t("usage.listed", { count: page.total });
+  let line: string;
+  if (filtered) line = t(scoped ? "usage.scopedFiltered" : "usage.filtered", { listed, own: state.own });
+  else if (scoped) line = t("usage.scoped", { listed, own: state.own });
+  else line = t("usage.own", { own: state.own });
+  document.getElementById("total")!.textContent = line;
+  document.querySelector('#sections a[data-section="usage"] .count')!.textContent = formatNumber(bothSides);
+  // The header's count is a fact about the object: the total of the first, unfiltered load, kept while filters change;
+  // a package or a type names both numbers.
+  if (!headerCounted) {
+    document.getElementById("ent-uses")!.textContent = state.side && bothSides > 0
+      ? t("usage.sides", { count: bothSides, outside: sideCount(page, "OUTSIDE") })
+      : t("search.usages", { count: bothSides });
+    headerCounted = true;
   }
-  // The query has no filter for spec and body or for uses through views: it covers the entity and, with members, its contents.
+}
+
+/**
+ * "Open in Uses" with the filters chosen. The query has no filter for spec and body or for uses through views: it
+ * covers the entity and, with members, its contents.
+ */
+async function linkQuery() {
   const open = document.getElementById("openQuery") as HTMLAnchorElement;
   try {
     const roles = state.roles.size ? [...state.roles] : usageRoles(await loadCodes());
@@ -1199,8 +1252,6 @@ async function loadUsages(reset: boolean) {
     open.removeAttribute("href");
     open.textContent = t("error.message", { error: errorMessage(e) });
   }
-  state.after = page.nextAfter;
-  document.getElementById("more")!.hidden = page.nextAfter === null;
 }
 
 document.getElementById("usage")!.addEventListener("click", e => {
@@ -1208,14 +1259,14 @@ document.getElementById("usage")!.addEventListener("click", e => {
     e.preventDefault();
     state.roles.clear();
     state.statuses.clear();
-    loadUsages(true);
+    void showUsages(true);
     return;
   }
   const side = (e.target as Element).closest<HTMLElement>("button[data-side]");
   if (side) {
     if (side.dataset.side !== state.side) {
       state.side = side.dataset.side as Side;
-      loadUsages(true);
+      void showUsages(true);
     }
     return;
   }
@@ -1226,9 +1277,9 @@ document.getElementById("usage")!.addEventListener("click", e => {
     const value = chip.dataset[attribute];
     if (value) set.has(value) ? set.delete(value) : set.add(value);
   }
-  loadUsages(true);
+  void showUsages(true);
 });
-document.getElementById("more")!.addEventListener("click", () => loadUsages(false));
+document.getElementById("more")!.addEventListener("click", () => showUsages(false));
 
 (async () => {
   await initI18n();
@@ -1240,12 +1291,18 @@ document.getElementById("more")!.addEventListener("click", () => loadUsages(fals
   }
   // The roles "open in query" names by default come from the code lists, read beside the entity.
   loadCodes().catch(() => {});
+  const header = document.getElementById("header")!;
+  header.setAttribute("aria-busy", "true");
+  header.textContent = t("banner.loading");
   try {
     const answer = await api<Answer<EntityDetail>>("api/entity", { key });
     renderEntity(answer.result);
-    await loadUsages(true);
   } catch (e) {
     setPageTitle(t(e instanceof ApiFailure && e.status === 404 ? "page.entity.titleFailed" : "page.entity.titleError"));
-    document.getElementById("header")!.innerHTML = `<p>${esc(t("error.message", { error: errorMessage(e) }))}</p>`;
+    header.innerHTML = `<p role="alert">${esc(t("error.message", { error: errorMessage(e) }))}</p>`;
+    return;
+  } finally {
+    header.removeAttribute("aria-busy");
   }
+  await showUsages(true);
 })();

@@ -7,7 +7,7 @@ import {parseLabel} from "./entity-html";
 import {setupGoto} from "./goto";
 import {unitLines} from "./forms-view";
 import {esc, fileHref} from "./html";
-import {formatDate, formatShortDate, t} from "./i18n";
+import {formatDate, formatShortDate, t, withDates} from "./i18n";
 import type {ProjectList} from "./project";
 import {
     baseUrl,
@@ -62,7 +62,7 @@ function indexPanelHtml(run: RunStamp, summary: RunSummary) {
     <div>${esc(t("banner.date", { date: formatDate(run.finishedAt) }))}</div>
     <div>${esc(t("home.files", { count: sum(summary.filesByParseStatus) }))} · ${esc(t("home.occurrences", { count: sum(summary.occurrencesByStatus) }))}</div>
     <div>${esc(t("banner.schema", { schema: run.compilationSchema ?? t("banner.none") }))}</div>
-    <div>${esc(t("banner.metadata", { metadata: run.metadataOrigin ?? t("banner.none") }))}</div>`;
+    <div>${esc(t("banner.metadata", { metadata: run.metadataOrigin === null ? t("banner.none") : withDates(run.metadataOrigin) }))}</div>`;
 }
 
 /** After the date: one short item for the files whose parse failed or was recovered, opening their list. */
