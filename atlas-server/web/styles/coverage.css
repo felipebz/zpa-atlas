@@ -1,0 +1,13 @@
+/* The coverage page: one card per part, a kind of notes a line that opens on its notes. */
+.coverage-page { display: grid; gap: var(--gap); }
+.coverage-page > h1, .coverage-page > .page-intro { margin: 0; }
+.coverage-page .card > h2 { margin-bottom: 2px; }
+.coverage-page h3 { font-size: var(--fs-m); margin: 16px 0 2px; }
+.coverage-page details.kind { border-top: 1px solid var(--border); padding: 6px 0; }
+.coverage-page details.kind > summary { cursor: pointer; }
+.coverage-page .kind-label { font-weight: 600; }
+.coverage-page ul.notes, .coverage-page ul.files { margin: 6px 0 0; padding-left: 18px; font-size: var(--fs-s); display: grid; gap: 3px; }
+.coverage-page ul.notes li, .coverage-page ul.files li { overflow-wrap: anywhere; }
+.coverage-page ul.notes li.more { list-style: none; }
+.coverage-page table.compact td { padding-right: 16px; }
+p.warn.no-dictionary { margin: 0; }

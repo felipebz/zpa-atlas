@@ -1,0 +1,51 @@
+/* A file's parse status in the parse note's list. */
+.badge.parse-RECOVERED { background: var(--warning-soft); color: var(--warning); }
+.badge.parse-FAILED { background: var(--error-soft); color: var(--error); }
+
+/* "Go to object…": one field and a list of suggestions over the page. */
+dialog.goto-dialog { width: min(640px, calc(100vw - 32px)); margin: max(56px, 10vh) auto auto; padding: 0; border: 1px solid var(--border-strong);
+  border-radius: 10px; background: var(--surface); color: var(--fg); box-shadow: var(--shadow-dialog); overflow: hidden; }
+dialog.goto-dialog::backdrop { background: var(--backdrop); }
+dialog.goto-dialog input { width: 100%; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; font-size: var(--fs-l); padding: 14px 16px; }
+dialog.goto-dialog input:focus-visible { outline: none; }
+dialog.goto-dialog ul { list-style: none; margin: 0; padding: 6px; max-height: min(420px, 60vh); overflow-y: auto; }
+dialog.goto-dialog li { display: flex; align-items: flex-start; gap: 10px; padding: 7px 10px; border-radius: var(--radius); cursor: pointer; min-width: 0; }
+dialog.goto-dialog li[aria-selected="true"] { background: var(--accent-soft); }
+dialog.goto-dialog li.goto-head, dialog.goto-dialog li.goto-none { display: block; cursor: default; color: var(--faint); font-size: var(--fs-xs); }
+dialog.goto-dialog li.goto-error { color: var(--error); }
+dialog.goto-dialog li .kind { margin: 1px 0 0; }
+dialog.goto-dialog .goto-text { flex: 1; min-width: 0; }
+dialog.goto-dialog .goto-name { font-weight: 600; margin-right: 8px; }
+dialog.goto-dialog .goto-in { min-width: 0; color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+dialog.goto-dialog .goto-all { color: var(--accent); }
+dialog.goto-dialog .foot { display: flex; gap: 14px; justify-content: space-between; flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--border);
+  font-size: var(--fs-xs); color: var(--muted); }
+
+/* The home page: a heading and the search form, then the panels where to start. */
+.home-page .hero { display: grid; gap: 10px; padding: 12px 0 8px; }
+.home-page .hero h1 { font-size: var(--fs-2xl); margin: 0; }
+.home-page .hero p { margin: 0; max-width: 62ch; }
+.home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--gap); margin-top: var(--gap); align-items: start; }
+.home-grid[hidden] { display: none; }
+.home-panel h2 { font-size: var(--fs-m); }
+ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+ul.plain li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+ul.plain li .kind { align-self: center; }
+ul.plain .grow { flex: 1; min-width: 0; }
+.ways { display: grid; gap: 12px; align-content: start; }
+.ways > h2 { margin: 0; }
+.ways > div { display: grid; gap: 2px; }
+.ways .ex { font-size: var(--fs-xs); color: var(--muted); }
+/* The Uses and Code pages: their name and what they do, above their form. */
+.query-page > h1 { margin: 0 0 4px; }
+.query-page > .page-intro { margin: 0 0 var(--gap); }
+/* The action that runs a form: filled with the accent. Last, so it wins over the form's own control rules. */
+form#search > button, form.query .buttons button, form#options > button { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+form#search > button:hover:not(:disabled), form.query .buttons button:hover:not(:disabled), form#options > button:hover:not(:disabled) { color: var(--on-accent); filter: brightness(1.08); }
+/* "Tab width: 2 · 4 · 8": a quiet line, the width shown marked. */
+.tab-width { white-space: nowrap; font-size: var(--fs-xs); }
+.tab-width button { border: 0; background: none; padding: 0 3px; font: inherit; color: var(--accent); cursor: pointer; }
+.tab-width button[aria-pressed="true"] { color: var(--fg); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.total-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.total-bar .total { margin: 0; }
+.total-bar .tab-width { margin-left: auto; }

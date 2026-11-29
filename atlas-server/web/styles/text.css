@@ -1,0 +1,32 @@
+/*
+ * The text search: the lines found, grouped by file, the container above each run of lines in it. Every line starts at
+ * the same column, colored as the file page colors it, and wraps rather than scroll: a continuation is indented a
+ * little, clear of the line number column.
+ */
+.text-front { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; }
+@media (max-width: 760px) { .text-front { grid-template-columns: minmax(0, 1fr); } }
+.text-groups { margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.tgrp { padding-bottom: 4px; }
+.tgrp + .tgrp { border-top: 1px solid var(--border); }
+.tgrp-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 6px 12px; background: var(--surface-2); }
+.tgrp-h > a { min-width: 0; color: var(--fg); font-weight: 600; overflow-wrap: break-word; }
+.tgrp-h .folder { color: var(--muted); font-weight: 400; }
+.tgrp-h .grp-n { margin-left: auto; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.tin, .tline { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); column-gap: 10px; padding: 0 12px; }
+.tin { padding-top: 6px; font-size: var(--fs-xs); }
+.tin > a { grid-column: 2; min-width: 0; overflow-wrap: break-word; color: var(--muted); }
+.tline { font-size: var(--fs-xs); line-height: 18px; }
+.tline > a { text-align: right; color: var(--faint); text-decoration: none; font-variant-numeric: tabular-nums; }
+.tline > a:hover { color: var(--accent); }
+/*
+ * A line of code shown in a row (a found line, a use's line) wraps with its continuation rows 2 characters in, while its
+ * tab stops count from its first character: they count from the box's left edge, so the first row starts there
+ * (text-indent -2ch, then the 2ch padding of the inline box around the text), and every later row gets the same padding
+ * again (box-decoration-break: clone). The `hanging` keyword of text-indent would say this directly, but Chromium does
+ * not support it.
+ */
+code.cl { display: block; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; text-indent: -2ch; tab-size: var(--tab-width); }
+code.cl > .flow { padding-left: 2ch; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+code.cl mark { background: var(--mark); color: inherit; border-radius: 2px; }
+.use .uline { font-size: var(--fs-xs); line-height: 18px; margin-bottom: 2px; }
+button.more-rows { margin-top: 8px; }

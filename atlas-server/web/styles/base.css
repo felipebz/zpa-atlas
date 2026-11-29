@@ -1,0 +1,92 @@
+/*
+ * The top bar: home, the project picker, "Go to object…", the pages, then the index date and the parse note at the
+ * right. On a phone it is two rows (home, go to, parse note; then the pages and the date) and scrolls away.
+ */
+header.top { position: sticky; top: 0; z-index: 20; background: var(--bar); color: var(--bar-fg); padding: 8px var(--page); display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
+header.top a { color: var(--bar-fg); font-weight: 700; font-size: var(--fs-l); text-decoration: none; }
+header.top nav.pages { display: flex; gap: 4px; }
+header.top a.nav { font-weight: 500; font-size: var(--fs-m); color: var(--bar-muted); padding: 4px 10px; border-radius: var(--radius); }
+header.top a.nav:hover { color: var(--bar-fg); background: var(--bar-field); }
+header.top a.nav[aria-current="page"] { color: var(--bar-fg); background: var(--bar-field); }
+header.top button.goto { flex: 0 1 300px; min-width: 0; display: flex; align-items: center; gap: 8px; background: var(--bar-field); color: var(--bar-muted);
+  border: 1px solid transparent; border-radius: var(--radius); padding: 5px 10px; text-align: left; cursor: text; }
+header.top button.goto:hover:not(:disabled) { border-color: var(--bar-muted); color: var(--bar-fg); }
+header.top button.goto > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+kbd { font-family: var(--mono); font-size: var(--fs-xs); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+header.top button.run, header.top .parse-note { font-size: var(--fs-xs); font-weight: 400; padding: 2px 9px; background: transparent; white-space: nowrap; }
+header.top button.run { margin-left: auto; color: var(--bar-muted); border: 1px solid transparent; }
+header.top button.run:hover:not(:disabled) { color: var(--bar-fg); border-color: var(--bar-muted); }
+header.top .parse-note { color: var(--bar-warning); border: 1px solid var(--bar-warning); border-radius: 999px; }
+header.top .parse-note:hover { color: var(--bar-fg); border-color: var(--bar-fg); text-decoration: none; }
+header.top .parse-note .short { display: none; }
+/* The panels the date and the parse note open, under the bar at its right. */
+.bar-pop { position: absolute; right: var(--page); top: 100%; margin-top: 6px; width: min(420px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto;
+  background: var(--surface); color: var(--fg); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-popover);
+  padding: 12px 14px; font-size: var(--fs-s); display: grid; gap: 6px; }
+.bar-pop[hidden] { display: none; }
+header.top .bar-pop a { color: var(--accent); font-size: var(--fs-xs); font-weight: 400; overflow-wrap: anywhere; }
+.bar-pop ul { margin: 4px 0 0; padding-left: 18px; }
+.bar-pop li { margin: 2px 0; overflow-wrap: anywhere; }
+header.top .push { margin-left: auto; }
+/* On a project's page: the project after the home link, a picker once the server's projects load. */
+header.top .project { font-weight: 600; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+header.top select.project { background: var(--bar-field); color: var(--bar-fg); border: 1px solid transparent; border-radius: var(--radius);
+  max-width: min(16em, 100%); padding: 2px 6px; font-size: var(--fs-s); text-overflow: ellipsis; }
+header.top select.project:hover { border-color: var(--bar-muted); }
+header.top .user { display: flex; gap: 8px; align-items: center; font-size: var(--fs-xs); color: var(--bar-muted); }
+header.top .user-name { max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+header.top .user form { margin: 0; }
+header.top .user button { font-size: var(--fs-xs); padding: 1px 8px; background: transparent; color: var(--bar-fg); border-color: var(--bar-muted); }
+header.top .user button:hover { color: var(--bar-fg); border-color: var(--bar-fg); }
+@media (max-width: 700px) {
+  :root { --stick-top: 0px; }
+  header.top { position: relative; padding: 8px 12px; gap: 8px; }
+  header.top .home, header.top .project { order: 0; }
+  header.top select.project { max-width: 9em; }
+  header.top button.goto { order: 1; flex: 1 1 120px; }
+  header.top button.goto kbd { display: none; }
+  header.top .parse-note, header.top .user { order: 2; }
+  header.top .parse-note .long { display: none; }
+  header.top .parse-note .short { display: inline; }
+  /* The second row: the pages, then the date at its end. */
+  header.top::after { content: ""; order: 3; flex-basis: 100%; height: 0; }
+  header.top nav.pages { order: 4; }
+  header.top button.run { order: 5; }
+  header.top a.nav { padding: 3px 8px; }
+  .bar-pop { right: 12px; }
+}
+.warn { background: var(--warning-soft); border-bottom: 1px solid var(--warning-line); padding: 6px var(--page); font-size: var(--fs-s); }
+main { padding: var(--gap) var(--page); }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+/* A link inside a sentence is underlined: beside the text around it its color alone is not enough. */
+.ent-facts a, .ent-head .crumbs a, .popover a, .bar-pop a, .sec-line a, .impact-page .impact-of a { text-decoration: underline; text-underline-offset: 2px; }
+/* The first thing a Tab reaches: hidden until it has the focus. */
+a.skip { position: absolute; left: var(--page); top: -100px; z-index: 30; background: var(--surface); color: var(--accent); padding: 6px 12px;
+  border: 1px solid var(--control-border); border-radius: var(--radius); }
+a.skip:focus { top: 8px; }
+main:focus { outline: none; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* On the dark bar the ring is the bar's text color, which stands out there. */
+header.top :focus-visible { outline-color: var(--bar-fg); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code, .mono { font-family: var(--mono); font-size: var(--fs-s); }
+input[type=text], input[type=number], select { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius); }
+input[type=text] { padding: 6px 8px; font-size: var(--fs-m); }
+select { padding: 5px 8px; font-size: var(--fs-s); }
+/* One button style; the action that runs a form is filled; row buttons are smaller. */
+button { font-family: inherit; font-size: var(--fs-s); color: var(--fg); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius); padding: 5px 11px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+button:disabled { opacity: .55; cursor: default; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.num, .count, .hit-uses, .project-files { font-variant-numeric: tabular-nums; }
+/* A name breaks only between words (a qualifier after each dot); a table wider than the page scrolls on its own. */
+h1 { overflow-wrap: anywhere; }
+.name, .qualifier { overflow-wrap: break-word; }
+/* A routine's parameter names: muted after its name. */
+.ename .params { color: var(--muted); font-weight: 400; }
+/* A routine's spec and body, after its name in a list. */
+.specbody { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; white-space: nowrap; margin-left: 4px; }
+a, td { overflow-wrap: break-word; }
+.scroll { overflow-x: auto; max-width: 100%; }
+table.compact { width: auto; }

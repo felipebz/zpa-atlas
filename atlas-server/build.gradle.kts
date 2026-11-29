@@ -51,7 +51,7 @@ val WEB_GROUP = "web"
 val webDir = layout.projectDirectory.dir("web")
 val webBundle = layout.buildDirectory.dir("web-bundle")
 val webSources = webDir.asFileTree.matching {
-    include("src/**", "*.html", "*.css", "*.json", "vite.config.ts")
+    include("src/**", "styles/**", "*.html", "*.css", "*.json", "vite.config.ts")
     exclude("node_modules/**")
 }
 

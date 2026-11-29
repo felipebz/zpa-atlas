@@ -1,0 +1,45 @@
+/* Cards and panels: one border, one radius, no shadow. */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; }
+.card > :first-child { margin-top: 0; } .card > :last-child { margin-bottom: 0; }
+h1 { font-size: var(--fs-xl); margin: 0 0 8px; }
+h2 { font-size: var(--fs-l); margin: 0 0 10px; border: 0; padding: 0; }
+a.badge { text-decoration: none; color: inherit; }
+button.copy, table.impact button.why, button.more-rows, button.more:not(.chip) { padding: 1px 8px; font-size: var(--fs-xs); }
+.qualifier { color: var(--muted); }
+td, th { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { background: var(--surface-2); font-size: var(--fs-xs); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+tr:hover > td { background: var(--surface-2); }
+/* A badge: the soft background and strong text of its status family. */
+.badge { display: inline-block; padding: 1px 6px; border-radius: var(--radius); font-family: var(--sans); font-size: var(--fs-xs); font-weight: 400; letter-spacing: 0;
+  background: var(--surface-2); color: var(--muted); margin-right: 4px; }
+.badge.external, .st-EXTERNAL { background: var(--external-soft); color: var(--external); }
+.st-RESOLVED { background: var(--ok-soft); color: var(--ok); }
+.st-UNRESOLVED { background: var(--error-soft); color: var(--error); }
+.st-AMBIGUOUS, .st-UNVERIFIED, .st-DYNAMIC, .st-PARTIAL_SOURCE, .badge.uncertain, .badge.warn-badge { background: var(--warning-soft); color: var(--warning); }
+/* A kind: a colored square with its letters, then the word; the compact variant shows the square alone. */
+.kind { display: inline-flex; align-items: center; gap: 5px; font-family: var(--sans); font-size: var(--fs-xs); font-weight: 400; color: var(--muted);
+  white-space: nowrap; margin-right: 4px; vertical-align: baseline; letter-spacing: 0; }
+.kind i { font-style: normal; font-weight: 700; font-size: 10px; min-width: 17px; height: 17px; padding: 0 2px; border-radius: 4px; display: inline-grid;
+  place-items: center; color: var(--on-kind); background: var(--kind-color, var(--kind-other)); font-family: var(--mono); }
+.kind.only > span { display: none; }
+.kind.k-unit { --kind-color: var(--kind-unit); } .kind.k-type { --kind-color: var(--kind-type); }
+.kind.k-relation { --kind-color: var(--kind-relation); } .kind.k-member { --kind-color: var(--kind-member); }
+.chip { display: inline-block; border: 1px solid var(--control-border); border-radius: 999px; padding: 2px 10px; margin: 2px; cursor: pointer; font-size: var(--fs-xs);
+  background: var(--surface); color: var(--fg); }
+.chip.on, .chip.on:hover:not(:disabled) { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.facet-name { margin-right: 2px; }
+/*
+ * A row's source, laid out as the file page lays out a file: each line a block as wide as its code, the number in a
+ * column of its own that stays at the left while the code scrolls inside the box, the code a block of its own so a tab
+ * stop counts from its first character.
+ */
+pre.src { background: var(--surface-2); padding: 4px 0; margin: 2px 0; overflow-x: auto; font-size: var(--fs-xs); tab-size: var(--tab-width); }
+pre.src .src-lines { display: block; width: max-content; min-width: 100%; }
+pre.src .sl { display: block; }
+pre.src .sl .n { position: sticky; left: 0; display: inline-block; width: 5ch; padding-right: 1ch; margin-right: 1ch; text-align: right;
+  color: var(--faint); background: var(--surface-2); user-select: none; }
+pre.src .sl .c { display: inline-block; padding-right: 8px; }
+pre.src .sl.hl, pre.src .sl.hl .n { background: var(--hl); }
+pre.src mark { background: var(--mark); color: inherit; border-radius: 2px; }
+.muted { color: var(--muted); }
+.warn.inline { border: 1px solid var(--warning-line); border-radius: var(--radius); margin: 8px 0; }

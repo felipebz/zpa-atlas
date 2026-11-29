@@ -1,0 +1,27 @@
+/*
+ * The head of an answer: a bar of how sure its parts are, each status a strong color and, in the legend, a mark and its
+ * words; then what the answer may not include, a gap marked with ⚠ and a check that found nothing with ✔.
+ */
+.certainty { margin: 4px 0 8px; }
+.certainty-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; max-width: 560px; background: var(--surface-2); }
+.certainty-bar i { display: block; min-width: 2px; background: var(--faint); }
+.certainty-bar i.st-RESOLVED { background: var(--ok); }
+.certainty-bar i.st-AMBIGUOUS, .certainty-bar i.st-UNVERIFIED, .certainty-bar i.st-DYNAMIC, .certainty-bar i.st-PARTIAL_SOURCE { background: var(--warning); }
+.certainty-bar i.st-UNRESOLVED { background: var(--error); }
+.certainty-bar i.st-EXTERNAL { background: var(--external); }
+.certainty-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 4px 0 0; font-size: var(--fs-s); }
+.st-text-RESOLVED { color: var(--ok); }
+.st-text-AMBIGUOUS, .st-text-UNVERIFIED, .st-text-DYNAMIC, .st-text-PARTIAL_SOURCE { color: var(--warning); }
+.st-text-UNRESOLVED { color: var(--error); }
+.st-text-EXTERNAL { color: var(--external); }
+.reach { margin: 8px 0 12px; padding: 8px 12px; border: 1px solid var(--warning-line); border-radius: var(--radius); background: var(--warning-soft); font-size: var(--fs-s); }
+.reach-title { margin: 0 0 4px; font-weight: 600; }
+.reach ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.reach li { overflow-wrap: anywhere; }
+.reach li.none .reach-mark { color: var(--ok); }
+.reach li.gap .reach-mark { color: var(--warning); }
+.reach-list { margin: 2px 0 4px 20px; }
+.reach-list ul { margin-top: 4px; gap: 2px; }
+.reach-list code { font-size: var(--fs-xs); }
+.reach-more { margin: 6px 0 0; }
+.impact-reach .reach { margin-bottom: 0; }

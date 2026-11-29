@@ -1,0 +1,253 @@
+/*
+ * Entity: a header across the page (path, title, a routine's parameter names, where it is, its uses, the actions),
+ * then the list of sections on the left, sticky on a desktop, and the sections on the right. On a phone the list is one
+ * wrapping row of links above the sections.
+ */
+main.entity { display: grid; gap: var(--gap); }
+.ent-head { display: grid; gap: 8px; }
+.ent-head .crumbs { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; font-size: var(--fs-s); color: var(--muted); min-width: 0; }
+.ent-head .crumbs > * { min-width: 0; overflow-wrap: anywhere; }
+.ent-head .crumbs .sep { color: var(--faint); }
+.ent-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+/* The entity's own name: monospace, at the largest size. */
+.ent-title h1 { font-family: var(--mono); font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -.01em; margin: 0; min-width: 0; }
+.ent-sig { font-family: var(--mono); font-size: var(--fs-s); color: var(--muted); overflow-wrap: anywhere; }
+.ent-facts { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: var(--fs-s); color: var(--muted); }
+.ent-facts > span { min-width: 0; overflow-wrap: anywhere; }
+.ent-facts a.half { font-weight: 600; }
+/* Uses the index may have missed: a warning beside the count, never mistaken for the whole answer. */
+.uses-gap { color: var(--warning); }
+.badge.gap { background: var(--warning-soft); color: var(--warning); }
+/*
+ * A column's places, compared with a size: the verdict buttons (a smaller target in the error colors, one its callers
+ * decide or one not known in the warning colors), the size compared, the filters, then a group per routine. A row: the
+ * size with a bar of how much of the size compared it holds, the target, how the value arrives, and the line; its
+ * detail opens under it. On a phone a row is two lines (the size, the target and the line; how the value arrives under
+ * the target) and nothing scrolls sideways, open details included.
+ */
+.place-verdicts { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 8px; }
+.place-verdicts button { font-size: var(--fs-xs); padding: 2px 10px; border-radius: 999px; border-style: dashed; color: var(--muted); }
+.place-verdicts button .count { font-variant-numeric: tabular-nums; font-weight: 600; margin-left: 2px; }
+.place-verdicts button[aria-pressed="true"] { border-style: solid; border-color: var(--fg); background: var(--surface-2); color: var(--fg); }
+.place-verdicts button.v-SMALLER[aria-pressed="true"] { border-color: var(--error); background: var(--error-soft); color: var(--error); }
+.place-verdicts button.v-CALLER_DECIDES[aria-pressed="true"], .place-verdicts button.v-UNKNOWN[aria-pressed="true"] {
+  border-color: var(--warning); background: var(--warning-soft); color: var(--warning); }
+.place-option { margin: 0 0 8px; font-size: var(--fs-xs); }
+.place-compare { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 8px; font-size: var(--fs-s); }
+.place-compare input { width: 6.5em; padding: 2px 6px; font-size: var(--fs-s); }
+button.place-back { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); }
+button.place-back:hover:not(:disabled) { text-decoration: underline; }
+.place-filters select { min-width: 0; max-width: 100%; }
+/* Wide enough for its placeholder in either language. */
+.sec .tools.place-filters .filter { flex: 0 1 25em; }
+.place-joined { display: inline-flex; align-items: baseline; gap: 4px; font-size: var(--fs-s); min-width: 0; }
+.place-shown { margin: 0 0 6px; font-size: var(--fs-s); }
+.place-groups { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.place-groups:empty { display: none; }
+.place-groups > p { margin: 0; padding: 8px 12px; }
+.place-grp + .place-grp { border-top: 1px solid var(--border); }
+.place-grp-h { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; padding: 6px 12px; background: var(--surface-2); cursor: pointer; }
+.place-grp-h::before { content: "▾"; flex: none; color: var(--muted); font-size: var(--fs-xs); }
+.place-grp-h[aria-expanded="false"]::before { content: "▸"; }
+.place-grp-h[aria-expanded="false"] + .place-rows { display: none; }
+/* Names break after an underscore or a dot (nameBreaksHtml), inside a word only when one alone is wider than the line. */
+.place-grp-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: break-word; }
+.place-grp-name .params { color: var(--muted); font-weight: 400; }
+.place-where { color: var(--muted); font-weight: 400; font-size: var(--fs-xs); margin-left: 6px; }
+.place-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) minmax(0, 1fr) 4.5em; gap: 2px 12px; align-items: baseline;
+  padding: 4px 12px; border-top: 1px dashed var(--border); font-size: var(--fs-s); cursor: pointer; }
+.place-row:hover, .place-row[aria-expanded="true"] { background: var(--surface-2); }
+.place-row > * { min-width: 0; overflow-wrap: anywhere; }
+.place-sz { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.place-bar { flex: none; width: 3em; height: 6px; border-radius: 3px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border-strong); overflow: hidden; }
+.place-bar > i { display: block; height: 100%; background: var(--faint); }
+.place-row.v-SMALLER .place-bar > i { background: var(--error); }
+.place-row.v-SMALLER .place-n { color: var(--error); font-weight: 600; }
+.place-row.v-CALLER_DECIDES .place-n, .place-row.v-UNKNOWN .place-n { color: var(--warning); font-weight: 600; }
+.place-row.v-FITS .place-bar > i { background: var(--ok); }
+.place-row.v-FOLLOWS .place-n { color: var(--ok); font-family: var(--mono); font-size: var(--fs-xs); }
+.place-how { color: var(--muted); }
+/* The row's line of code, under its parts, as "Used by" shows it. */
+.place-row .place-code { grid-column: 2 / -1; grid-row: 2; font-size: var(--fs-xs); line-height: 18px; }
+.place-fn { font-size: var(--fs-xs); background: var(--surface-2); border-radius: 4px; padding: 0 4px; color: var(--fg); }
+.place-mark { font-size: var(--fs-xs); white-space: nowrap; border: 1px solid var(--border-strong); border-radius: 999px; padding: 0 6px; }
+.place-at { text-align: right; white-space: nowrap; font-size: var(--fs-xs); }
+.place-detail { display: grid; gap: 2px; min-width: 0; padding: 4px 12px 8px calc(7.5em + 24px); background: var(--surface-2); font-size: var(--fs-s);
+  overflow-wrap: anywhere; }
+.place-detail[hidden] { display: none; }
+.place-detail > div { min-width: 0; }
+/* A word with a hint as its tooltip (where an unwritten unit came from). */
+abbr.hint { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
+@media (max-width: 700px) {
+  .sec .tools.place-filters .filter { flex: 1 1 100%; }
+  /* The routine's name on its own line, the package under it, then the counts. */
+  .place-grp-h { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; }
+  .place-grp-h::before { grid-row: 1; }
+  .place-grp-h .grp-n { grid-column: 2; }
+  .place-grp-h .place-where { display: block; margin-left: 0; }
+  .place-grp-h .place-sep, .place-grp-h .place-file { display: none; }
+  .place-row { grid-template-columns: 8.5em minmax(0, 1fr) auto; padding: 6px 8px 6px 12px; }
+  .place-row .place-sz { grid-column: 1; grid-row: 1; }
+  .place-row .place-target { grid-column: 2; grid-row: 1; }
+  .place-row .place-at { grid-column: 3; grid-row: 1; }
+  .place-row .place-how { grid-column: 2 / -1; grid-row: 2; }
+  .place-row .place-code { grid-column: 1 / -1; grid-row: 3; }
+  .place-detail { padding-left: 12px; }
+}
+/* A name that breaks only between its parts (partBreaksHtml), even inside a cell that breaks anywhere. */
+.parts { overflow-wrap: break-word; word-break: normal; }
+/* What the declaration says: the code as written, wrapping anywhere so a long value never widens the page. */
+.ent-decl { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: var(--fs-s); }
+.ent-decl > span { min-width: 0; overflow-wrap: anywhere; }
+code.decl { font-family: var(--mono); overflow-wrap: anywhere; white-space: normal; }
+table.members .mtype { color: var(--muted); font-size: var(--fs-xs); }
+table.params .note { font-family: var(--sans); color: var(--muted); }
+/* A key's columns: the page's own column marked. */
+table.keys mark { background: var(--mark); color: inherit; border-radius: 2px; }
+/* A parameter's documentation: a row of its own under the parameter, across the table, so it wraps on a phone. */
+table.params tr.with-doc > td { border-bottom: 0; }
+table.params tr.pdoc > td { padding-top: 0; font-size: var(--fs-xs); color: var(--muted); overflow-wrap: anywhere; }
+/*
+ * The documentation under the header: quiet, in the code's font so the tables written with spaces line up, wrapping
+ * anywhere so a long line never widens the page; folded after a few lines.
+ */
+.ent-doc { display: grid; gap: 10px; }
+.ent-doc:empty { display: none; }
+.ent-doc .doc { border-left: 2px solid var(--border-strong); padding: 2px 0 2px 12px; min-width: 0; }
+.ent-doc .doc-src { font-size: var(--fs-xs); color: var(--muted); margin-bottom: 4px; }
+.ent-doc .doc-text { margin: 0; font-family: var(--mono); font-size: var(--fs-s); color: var(--muted); white-space: pre-wrap;
+  overflow-wrap: anywhere; tab-size: var(--tab-width); line-height: 1.5; }
+.ent-doc .doc-text.folded { max-height: calc(6 * 1.5em); overflow: hidden; }
+.ent-doc .doc-more { padding: 0; margin-top: 2px; font-size: var(--fs-xs); }
+.ent-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+a.button { display: inline-flex; align-items: center; border: 1px solid var(--control-border); border-radius: var(--radius); padding: 4px 11px;
+  font-size: var(--fs-s); color: var(--fg); background: var(--surface); }
+a.button:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+button.quiet { border-color: transparent; background: transparent; color: var(--muted); }
+/* An action that reads as a link: "Clear filters". */
+button.link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+/* A part of the page that failed to load: what went wrong, then "Try again". */
+.failure { color: var(--error); }
+.failure button.retry { margin-left: 4px; padding: 1px 8px; font-size: var(--fs-xs); }
+/* The views of an entity's page: one tab each, scrolling sideways on a narrow screen rather than wrapping. */
+.ent-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
+.ent-tabs button { flex: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px;
+  margin-bottom: -1px; color: var(--muted); white-space: nowrap; }
+.ent-tabs button:hover { color: var(--fg); }
+.ent-tabs button.on { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+.ent-tabs .count { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 400; margin-left: 2px; }
+.ent-view { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.ent-view[hidden] { display: none; }
+#content { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+#content section.sec, #contents > section.sec { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px;
+  scroll-margin-top: var(--gap); }
+#contents { display: flex; flex-direction: column; gap: var(--gap); }
+#contents:empty { display: none; }
+#content section.sec:empty { display: none; }
+.sec > h2 { margin: 0 0 2px; }
+.sec-line { margin: 0 0 10px; font-size: var(--fs-s); color: var(--muted); }
+#ambiguous h3 { margin: 16px 0 8px; font-size: var(--fs-m); }
+/* The overload switcher: the signature shown, opening on every overload, the parameters that tell them apart marked. */
+details.overloads { margin-top: 4px; }
+details.overloads > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+details.overloads .overload-at { font-size: var(--fs-xs); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
+details.overloads ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; font-size: var(--fs-s); }
+details.overloads li { overflow-wrap: anywhere; padding: 2px 6px; border-left: 2px solid transparent; }
+details.overloads li.current { border-left-color: var(--accent); background: var(--surface-2); }
+details.overloads li a[aria-current] { font-weight: 600; }
+mark.differs { background: var(--warning-soft); color: inherit; border-radius: 2px; padding: 0 2px; }
+/* "Who uses" by routine: a line per routine, its count and a bar against the largest, opening on its uses. */
+.by-routine { display: none; }
+.ugroups { display: grid; }
+details.ugroup { border-top: 1px solid var(--border); }
+details.ugroup > summary { cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; gap: 8px; align-items: center; padding: 6px 0; }
+.ugroup-name { min-width: 0; overflow-wrap: anywhere; }
+.ugroup-bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
+.ugroup-bar i { display: block; height: 100%; background: var(--accent); }
+.ugroup-rows { padding: 0 0 8px; }
+.ugroups-more, .ugroup-more { justify-self: start; margin-top: 6px; }
+#grouping:not(:empty) { margin: 4px 0 8px; }
+table.reads-matrix th:first-child { width: auto; }
+/* A column with no size to compare (a date) lists where its value lands, without verdicts. */
+#places.unsized .place-verdicts, #places.unsized .place-compare { display: none; }
+/* An entity's code: the object's first line kept on top, the folds that open the lines around it, its members beside. */
+.code-tools .code-actions { margin-left: auto; display: flex; gap: 8px; }
+a.button.code-whole { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.code-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--gap); align-items: start; }
+.code-main { min-width: 0; }
+.code-context { position: sticky; top: var(--stick-top); z-index: 2; display: flex; align-items: center; background: var(--surface-2); border-radius: var(--radius) var(--radius) 0 0; }
+.code-context .ln { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); }
+.code-context .num { background: var(--surface-2); }
+.code-context .code-within { flex: none; padding: 0 10px; font-family: var(--sans); font-size: var(--fs-s); }
+.code-fold { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 4px 10px; font-size: var(--fs-s); border: 1px dashed var(--border); background: var(--surface); }
+.code-fold:empty { display: none; }
+.code-from { margin: 0 0 8px; padding: 4px 12px; border-radius: 999px; background: var(--accent-soft); font-size: var(--fs-s); }
+.code-lines .ln.hl { box-shadow: inset 3px 0 var(--accent); }
+details.code-outline { position: sticky; top: calc(var(--stick-top) + var(--gap)); max-height: calc(100vh - var(--stick-top) - 2 * var(--gap)); overflow: auto;
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; font-size: var(--fs-s); }
+details.code-outline > summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+details.code-outline .filter { width: 100%; margin: 6px 0; padding: 3px 6px; font-size: var(--fs-s); }
+ul.code-members { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.code-outline .fpane .tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+ul.code-members li, a.code-all { display: flex; align-items: baseline; gap: 6px; padding: 2px 6px; border-left: 3px solid transparent; overflow-wrap: anywhere; }
+ul.code-members .num, a.code-all .num { margin-left: auto; color: var(--faint); font-size: var(--fs-xs); }
+ul.code-members li.current, a.code-all.current { border-left-color: var(--accent); background: var(--surface-2); font-weight: 600; }
+a.code-all { border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent-soft); font-weight: 600; text-decoration: none; }
+.code-keys { margin: 10px 0 0; font-size: var(--fs-xs); }
+/* While open, the inspector takes the members' place beside the code. */
+.code-layout:has(> .inspector:not([hidden])) > .code-outline { display: none; }
+.code-layout:has(> .inspector:not([hidden])) { grid-template-columns: minmax(0, 1fr) 360px; }
+@media (max-width: 900px) {
+  .code-layout { grid-template-columns: minmax(0, 1fr); }
+  details.code-outline { position: static; max-height: none; order: -1; }
+  .code-tools .code-actions { margin-left: 0; flex-wrap: wrap; }
+}
+.sec .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.sec .tools .filter { flex: 0 1 260px; min-width: 0; padding: 4px 8px; font-size: var(--fs-s); }
+.seg { display: inline-flex; border: 1px solid var(--control-border); border-radius: var(--radius); overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: var(--surface); padding: 4px 10px; font-size: var(--fs-xs); color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.seg button[aria-pressed="true"]:hover:not(:disabled) { color: var(--bg); }
+/* The member tables wrap their names and need no scroll box: they sit in the page, their header under the top bar. */
+table.members .num { width: 1%; white-space: nowrap; text-align: right; }
+table.members .c-kind { width: 28px; padding-right: 0; }
+table.members th { position: sticky; top: var(--stick-top); z-index: 1; }
+/*
+ * Parameters. On a wide screen the columns share the width (fixed layout) and anything may wrap. On a phone the table
+ * stacks (`table.stack`, below): each parameter is a block, the number and the name on its first line, the mode, the
+ * type and the default (marked "Default") under the name, then its documentation. The name keeps its line and breaks
+ * after an underscore only when wider than it; a type or default moves to a line of its own before breaking at its
+ * spaces, operators, commas, dots and percent signs (the page marks them), and inside a word only when still wider.
+ */
+table.params { table-layout: fixed; }
+table.params th:nth-child(1) { width: 2.5em; } table.params th:nth-child(3) { width: 5.5em; }
+table.params td { overflow-wrap: anywhere; }
+.nobr { white-space: nowrap; }
+@media (max-width: 700px) {
+  /* No content of the page widens its column: what does not fit wraps inside its card. */
+  main.entity, .ent-doc { grid-template-columns: minmax(0, 1fr); }
+  .ent-title h1 { overflow-wrap: break-word; }
+  details.ugroup > summary { grid-template-columns: minmax(0, 1fr) auto; }
+  .ugroup-bar { display: none; }
+  .ent-title h1 { font-size: var(--fs-xl); }
+  /*
+   * Every line of a parameter starts under its name: the row is indented by the number's column, the number hangs
+   * into that indent, and the name fills the first line, so the mode, type and default start the next ones.
+   */
+  table.params.stack tr { padding-left: 2.5em; }
+  table.params.stack td.num { flex: 0 0 2em; margin-left: -2.5em; margin-right: calc(0.5em - 10px); }
+  table.params.stack td.pname { flex: 1 1 calc(100% - 1px); }
+  table.params.stack tr.pdoc > td { flex: 1 1 100%; padding: 0; }
+  table.params.stack tr.with-doc { border-bottom: 0; padding-bottom: 2px; }
+  table.params.stack tr.pdoc { padding-top: 0; }
+  table.params.stack td[data-label]::before { font-family: var(--sans); font-size: var(--fs-xs); }
+}
+/*
+ * The entity page at phone width: a member name wraps (at its spaces and underscores, inside a word only when that
+ * word alone is wider), so the uses column keeps its place.
+ */
+@media (max-width: 700px) {
+  table.members td, table.members td * { overflow-wrap: break-word; }
+}
+ul.cols { columns: 22em; column-gap: 24px; }
+ul.cols li { break-inside: avoid; }

@@ -1,0 +1,24 @@
+/* Search: the form, then the hits as a two-line list. */
+form#search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#q { width: min(640px, 100%); }
+#results { margin-top: var(--gap); }
+ol.hits { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+ol.hits li { padding: 8px 16px; border-bottom: 1px solid var(--border); }
+ol.hits li:last-child { border-bottom: 0; }
+ol.hits li:hover { background: var(--surface-2); }
+.hit-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.hit-name { flex: 1 1 auto; min-width: 0; font-weight: 600; }
+.hit-uses { color: var(--muted); white-space: nowrap; }
+.hit-in { margin-top: 2px; font-size: var(--fs-s); }
+
+/* Projects: one row per project, its facts wrapping under the name on a narrow screen. */
+ul.projects { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+ul.projects li { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+ul.projects li:last-child { border-bottom: 0; }
+ul.projects .project-head { flex: 1 1 12em; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+ul.projects .project-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+ul.projects .project-id { color: var(--muted); font-size: var(--fs-xs); font-family: var(--mono); }
+ul.projects .project-default { font-size: var(--fs-xs); padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); }
+ul.projects .project-description { flex-basis: 100%; margin: 2px 0 0; color: var(--fg); font-size: var(--fs-s); overflow-wrap: anywhere; }
+ul.projects .project-date, ul.projects .project-files { color: var(--muted); white-space: nowrap; }
+ul.projects .project-state { color: var(--muted); overflow-wrap: anywhere; min-width: 0; }

@@ -1,0 +1,34 @@
+/*
+ * Tokens: every color, size and radius the page uses. A dark theme redefines these alone.
+ * Kinds share a color by group; each status family has a strong color (text) and a soft one (background).
+ */
+:root {
+  /* How wide a tab shows in code: the project's default or the reader's choice, set by the page. */
+  --tab-width: 8;
+  --bg: #f4f6f9; --surface: #ffffff; --surface-2: #eef1f5; --border: #e1e5eb; --border-strong: #cbd2dc;
+  /* The edge of a field, a button or a chip: 3:1 against the surface it sits on, so the control can be found. */
+  --control-border: #868fa0;
+  --fg: #172033; --muted: #5b6577; --faint: #626b7c;
+  --bar: #1c2740; --bar-fg: #e9eef8; --bar-muted: #9fb0cf; --bar-field: #2a3757; --bar-warning: #f5c46b;
+  --accent: #2456c4; --accent-soft: #e5edfc; --on-accent: #ffffff;
+  --kind-unit: #6a4bc4; --kind-type: #9a5b12; --kind-relation: #127567; --kind-member: #b0412f; --kind-other: #5b6577;
+  --on-kind: #ffffff;
+  --ok: #1b7a45; --ok-soft: #e1f3e8;
+  /* Code, colored as the analyzer's highlighter reads it: keywords, literals, comments and documentation comments. */
+  --code-kw: #8a2bb0; --code-str: #18703f; --code-com: #59626f; --code-doc: #2c6a8c;
+  --warning: #9a5c00; --warning-soft: #fdf0d9; --warning-line: #f0d39a;
+  --error: #b3261e; --error-soft: #fbe4e2;
+  --external: #2456c4; --external-soft: #e5edfc;
+  --hl: #fff3b8; --mark: #ffe08a;
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / .18); --shadow-dialog: 0 18px 48px rgb(0 0 0 / .3); --backdrop: rgb(8 12 20 / .45);
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
+  --fs-xs: 12px; --fs-s: 13px; --fs-m: 14px; --fs-l: 16px; --fs-xl: 20px; --fs-2xl: 26px;
+  --radius: 6px; --gap: 16px; --page: 24px;
+  /* The top bar's height, kept by the page script as the bar wraps; sticky headers sit under it ([--stick-top]). */
+  --bar-h: 44px;
+  --stick-top: var(--bar-h);
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: var(--stick-top); }
+body { font-family: var(--sans); margin: 0; color: var(--fg); background: var(--bg); font-size: var(--fs-m); }
