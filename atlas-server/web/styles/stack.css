@@ -16,7 +16,5 @@
   table.stack td.pad { display: none; }
   table.stack td[data-label]::before { content: attr(data-label) " "; color: var(--muted); }
   table.stack td:empty { display: none; }
-  table.impact.stack tr.path { padding: 0; border: 0; }
-  table.impact.stack tr.path td.whole { padding: 6px 8px; }
 }
 button.more-rows { margin-top: 6px; }

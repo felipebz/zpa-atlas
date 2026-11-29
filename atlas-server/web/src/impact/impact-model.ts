@@ -112,7 +112,13 @@ export interface ImpactState {
   stop: string | null;
   depth: number | null;
   certain: boolean;
+  /** Words the names shown hold (in a node's own name or its group's); "" for every node. */
+  find: string;
+  /** How the entry points' groups follow each other: the most nodes first, by name, or the closest first. */
+  order: GroupOrder;
 }
+
+export type GroupOrder = "count" | "name" | "depth";
 
 function positive(text: string | null, max: number) {
   if (text === null || !/^\d+$/.test(text)) return null;
@@ -131,12 +137,14 @@ export function readState(search: string): ImpactState {
     tab: params.get("tab") === "all" ? "all" : params.get("tab") === "tree" ? "tree" : "entries",
     stop: stop && STOPS.includes(stop) ? stop : null,
     depth: positive(params.get("depth"), MAX_DEPTH),
-    certain: params.get("certain") === "true"
+    certain: params.get("certain") === "true",
+    find: params.get("find")?.trim() ?? "",
+    order: params.get("order") === "name" ? "name" : params.get("order") === "depth" ? "depth" : "count"
   };
 }
 
 /** The parameters of the address that [stateSearch] writes for the impact's options, tab and filters. */
-const IMPACT_PARAMS = new Set(["triggers", "maxDepth", "tab", "stop", "depth", "certain"]);
+const IMPACT_PARAMS = new Set(["triggers", "maxDepth", "tab", "stop", "depth", "certain", "find", "order"]);
 
 /**
  * The entity page's [search] showing [state]'s impact: its other parameters kept (the uses' filters, the language),
@@ -163,6 +171,8 @@ export function stateSearch(state: ImpactState, lang?: string | null) {
     if (state.depth !== null) params.set("depth", String(state.depth));
     if (state.certain) params.set("certain", "true");
   }
+  if (state.tab === "entries" && state.order !== "count") params.set("order", state.order);
+  if (state.tab !== "tree" && state.find) params.set("find", state.find);
   if (lang) params.set("lang", lang);
   const text = params.toString();
   return text ? "?" + text : "";
@@ -171,6 +181,7 @@ export function stateSearch(state: ImpactState, lang?: string | null) {
 /** The nodes [state]'s tab shows, by index in the graph's order: the tree shows every node, without filters. */
 export function shownNodes(view: ImpactView, state: ImpactState) {
   const shown: number[] = [];
+  const words = state.find.toLowerCase().split(/\s+/).filter(Boolean);
   view.nodes.forEach((node, index) => {
     if (state.tab === "tree") {
       shown.push(index);
@@ -178,6 +189,10 @@ export function shownNodes(view: ImpactView, state: ImpactState) {
     }
     if (state.tab === "entries" ? node.stop !== "ENTRY_POINT"
       : (state.stop !== null && node.stop !== state.stop) || (state.depth !== null && node.depth !== state.depth) || (state.certain && !node.certain)) return;
+    if (words.length > 0) {
+      const text = (nodeText(view, index) + " " + (node.owner !== null ? view.entities[node.owner].display : node.schema ?? "")).toLowerCase();
+      if (!words.every(word => text.includes(word))) return;
+    }
     shown.push(index);
   });
   return shown;
@@ -240,11 +255,12 @@ export function hopPlace(hop: Hop): { file: string; line: number | ""; unit: str
 }
 
 /**
- * [pathOf] as one line of text, the hops joined by " < ": `name (file:line, fires INSERT, UNVERIFIED) < … < target`;
- * inside Forms code the unit stands for the file (`name (forms:DEMO0004/PK_ACCORDION PACKAGE_BODY:12)`); a use Forms
- * makes without code names its file and [implicit], the words for it (`name (data_desk_fmb.xml, Forms, no code)`).
+ * [pathOf] as text, one step each, from the node to the target: `name (file:line, fires INSERT, UNVERIFIED)`; inside
+ * Forms code the unit stands for the file (`name (forms:DEMO0004/PK_ACCORDION PACKAGE_BODY:12)`); a use Forms makes
+ * without code names its file and [implicit], the words for it (`name (data_desk_fmb.xml, Forms, no code)`); the target
+ * last, by its name alone.
  */
-export function pathText(view: ImpactView, index: number, fires: (events: string) => string, implicit: string) {
+export function pathSteps(view: ImpactView, index: number, fires: (events: string) => string, implicit: string) {
   const { hops, target } = pathOf(view, index);
   const parts = hops.map(hop => {
     const place = hopPlace(hop);
@@ -253,7 +269,17 @@ export function pathText(view: ImpactView, index: number, fires: (events: string
     if (hop.status !== "RESOLVED") notes.push(hop.status);
     return `${nodeText(view, hop.node)} (${notes.join(", ")})`;
   });
-  return [...parts, target.display].join(" < ");
+  return [...parts, target.display];
+}
+
+/** [pathSteps] as one line, as the CSV writes it: the steps joined by " < ". */
+export function pathText(view: ImpactView, index: number, fires: (events: string) => string, implicit: string) {
+  return pathSteps(view, index, fires, implicit).join(" < ");
+}
+
+/** [pathSteps] to paste into a ticket: [title], then each step on its own line, each after the first indented as what the one above uses. */
+export function pathCopyText(title: string, steps: string[]) {
+  return [title, ...steps.map((step, i) => i === 0 ? step : "  ".repeat(i) + "↳ " + step)].join("\n");
 }
 
 // ---- groups -------------------------------------------------------------------------------------------------------
@@ -269,9 +295,10 @@ export interface NodeGroup {
 
 /**
  * [indexes] grouped by the package, type or Forms module each node belongs to, or by its schema for standalone code; script files
- * are a group of their own, last. Groups are in the order of their names; nodes keep the graph's order.
+ * are a group of their own, last. The groups follow [order]: the most nodes first, by name, or the closest node first
+ * (ties by name); nodes keep the graph's order.
  */
-export function groupByOwner(view: ImpactView, indexes: number[]): NodeGroup[] {
+export function groupByOwner(view: ImpactView, indexes: number[], order: GroupOrder = "count"): NodeGroup[] {
   const groups = new Map<string, NodeGroup>();
   for (const index of indexes) {
     const node = view.nodes[index];
@@ -285,7 +312,11 @@ export function groupByOwner(view: ImpactView, indexes: number[]): NodeGroup[] {
     group.nodes.push(index);
   }
   const label = (group: NodeGroup) => group.owner?.display ?? group.schema ?? "";
-  return [...groups.values()].sort((a, b) => Number(a.files) - Number(b.files) || label(a).localeCompare(label(b)) || a.id.localeCompare(b.id));
+  const closest = (group: NodeGroup) => Math.min(...group.nodes.map(index => view.nodes[index].depth));
+  const ordered = (a: NodeGroup, b: NodeGroup) =>
+    order === "count" ? b.nodes.length - a.nodes.length : order === "depth" ? closest(a) - closest(b) : 0;
+  return [...groups.values()].sort((a, b) => Number(a.files) - Number(b.files) || ordered(a, b) ||
+    label(a).localeCompare(label(b)) || a.id.localeCompare(b.id));
 }
 
 /** [indexes] grouped by depth, shallowest first. */

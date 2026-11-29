@@ -19,7 +19,12 @@
 .impact-page .tabs button.on { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
 .impact-page .toolbar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 10px; }
 .impact-page details.ngroup { border-top: 1px solid var(--border); padding: 6px 0; }
-.impact-page details.ngroup > summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.impact-page details.ngroup > summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 160px auto; gap: 8px; align-items: center; }
+.impact-page details.ngroup > summary::before { content: "▸"; color: var(--muted); }
+.impact-page details.ngroup[open] > summary::before { content: "▾"; }
+.impact-page details.ngroup > summary::-webkit-details-marker { display: none; }
+.impact-page .ngroup-kind { font-weight: 400; font-size: var(--fs-xs); }
 .impact-page details.ngroup .rows { margin-top: 6px; }
 /*
  * The tree tab: each object under the one it was first reached through. A vertical line runs down each level from its
@@ -51,13 +56,32 @@ ul.tree .steps { display: none; }
   ul.tree .steps { display: inline; }
 }
 /* Fixed columns but Name, which gets the rest: the minimum width keeps at least 16em for it. */
-table.impact { min-width: 56em; table-layout: fixed; }
-table.impact.with-stop { min-width: 66em; }
-table.impact col.c-why { width: 6.5em; } table.impact col.c-kind { width: 9em; } table.impact col.c-depth { width: 8.5em; }
-table.impact col.c-stop { width: 10em; } table.impact col.c-notes { width: 16em; }
+table.impact { min-width: 30em; table-layout: fixed; }
+table.impact.with-stop { min-width: 40em; }
+table.impact .node-notes { font-size: var(--fs-xs); margin-top: 2px; }
+table.impact col.c-why { width: 7.5em; } table.impact col.c-depth { width: 8.5em; }
+table.impact col.c-stop { width: 10em; }
 table.impact .num { text-align: right; white-space: nowrap; padding-right: 12px; }
 table.impact button.why { white-space: nowrap; }
-table.impact tr.path td { background: var(--surface-2); }
-table.impact tr.path p { margin: 0 0 4px; }
-table.impact ol.hops { margin: 0; padding-left: 20px; }
-table.impact ol.hops li { padding: 2px 0; }
+table.impact tr.on td { background: var(--accent-soft); }
+table.impact .sure { color: var(--ok); } table.impact .unsure { color: var(--warning); }
+/* The path of a node: a panel beside the list while it is open (under it on a narrower screen, as the inspector). */
+.impact-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); align-items: start; }
+.impact-layout:has(> .inspector:not([hidden])) { grid-template-columns: minmax(0, 1fr) 380px; }
+/* The steps as a line from the entry point (filled in the accent) down to the object of the page (filled dark). */
+.impact-path .hop-about { margin: 0 0 10px; }
+.impact-path ol.hops { list-style: none; margin: 0; padding: 0; }
+.impact-path ol.hops li { position: relative; padding: 0 0 12px 22px; overflow-wrap: anywhere; }
+.impact-path ol.hops li::before { content: ""; position: absolute; left: 4px; top: 5px; width: 8px; height: 8px; border-radius: 50%;
+  border: 2px solid var(--accent); background: var(--surface); }
+.impact-path ol.hops li:not(:last-child)::after { content: ""; position: absolute; left: 9px; top: 17px; bottom: 0; border-left: 2px solid var(--border-strong); }
+.impact-path ol.hops li.entry::before { background: var(--accent); }
+.impact-path ol.hops li.target::before { background: var(--fg); border-color: var(--fg); }
+.impact-path .hop-name { font-family: var(--mono); }
+.impact-path .hop-name a { text-decoration: underline; text-underline-offset: 2px; }
+.impact-path .hop-sig b { font-weight: 700; }
+.impact-path .hop-at { font-size: var(--fs-s); }
+.impact-path .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 0; }
+.impact-path .insp-keys { margin: 8px 0 0; font-size: var(--fs-xs); }
+.impact-page .toolbar .impact-find { flex: 0 1 240px; min-width: 0; padding: 4px 8px; font-size: var(--fs-s); }
+@media (max-width: 1100px) { .impact-layout:has(> .inspector:not([hidden])) { grid-template-columns: minmax(0, 1fr); } }

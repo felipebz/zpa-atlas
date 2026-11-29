@@ -11,7 +11,9 @@ import {
     hopOf,
     hopPlace,
     impactViewSearch,
+    pathCopyText,
     pathOf,
+    pathSteps,
     pathText,
     readState,
     shownNodes,
@@ -147,11 +149,20 @@ describe("viewOf", () => {
 });
 
 describe("groupByOwner", () => {
-  it("groups by package or type, standalone code by schema, and script files last", () => {
+  it("groups by package or type, standalone code by schema, the largest first, and script files last", () => {
     const groups = groupByOwner(view, view.nodes.map((_, i) => i));
     expect(groups.map(group => `${group.owner?.key ?? (group.files ? "files" : "schema " + group.schema)}: ${group.nodes.join(",")}`)).toEqual([
-      "schema APP: 5", "schema HR: 0,3", "db:HR.PACK_A: 1", "db:HR.PACK_B: 2", "files: 4"
+      "schema HR: 0,3", "schema APP: 5", "db:HR.PACK_A: 1", "db:HR.PACK_B: 2", "files: 4"
     ]);
+  });
+
+  it("by name, or the closest node first, when asked", () => {
+    const all = view.nodes.map((_, i) => i);
+    const key = (group: { owner: EntitySummary | null; files: boolean; schema: string | null }) => group.owner?.key ?? (group.files ? "files" : "schema " + group.schema);
+    expect(groupByOwner(view, all, "name").map(key)).toEqual(["schema APP", "schema HR", "db:HR.PACK_A", "db:HR.PACK_B", "files"]);
+    expect(groupByOwner(view, all, "depth").map(key)).toEqual(["schema HR", "db:HR.PACK_A", "db:HR.PACK_B", "schema APP", "files"]);
+    expect(stateSearch({ ...readState("?key=x"), order: "name" })).toBe("?key=x&order=name");
+    expect(readState("?key=x&order=depth").order).toBe("depth");
   });
 
   it("the entry points only, in the graph's order within a group", () => {
@@ -182,12 +193,12 @@ describe("csv", () => {
 
 describe("the URL state", () => {
   it("reads the defaults from a bare key", () => {
-    expect(readState("?key=db%3AHR.X")).toEqual({ key: "db:HR.X", triggers: true, maxDepth: 10, tab: "entries", stop: null, depth: null, certain: false });
+    expect(readState("?key=db%3AHR.X")).toEqual({ key: "db:HR.X", triggers: true, maxDepth: 10, tab: "entries", stop: null, depth: null, certain: false, find: "", order: "count" });
   });
 
   it("reads every option and filter, and refuses values out of range", () => {
     expect(readState("?key=k&triggers=false&maxDepth=25&tab=all&stop=TRIGGER&depth=3&certain=true")).toEqual(
-      { key: "k", triggers: false, maxDepth: 25, tab: "all", stop: "TRIGGER", depth: 3, certain: true });
+      { key: "k", triggers: false, maxDepth: 25, tab: "all", stop: "TRIGGER", depth: 3, certain: true, find: "", order: "count" });
     expect(readState("?key=k&maxDepth=51&stop=NOPE&depth=0&tab=x")).toMatchObject({ maxDepth: 10, stop: null, depth: null, tab: "entries" });
     expect(readState("?key=k&maxDepth=2.5").maxDepth).toBe(10);
   });
@@ -288,5 +299,28 @@ describe("impactViewSearch", () => {
     expect(params.get("view")).toBe("impact");
     expect(params.get("roles")).toBe("WRITE");
     expect(readState(search)).toEqual(state);
+  });
+});
+
+describe("the names shown", () => {
+  it("keep the nodes whose name or group holds every word typed, ignoring case", () => {
+    expect(shownNodes(view, { ...readState("?key=x&tab=all"), find: "top" })).toEqual([2, 5]);
+    expect(shownNodes(view, { ...readState("?key=x&tab=all"), find: "Pack_B TOP" })).toEqual([2]);
+    expect(shownNodes(view, { ...readState("?key=x"), find: "top" })).toEqual([2, 5]);
+    expect(stateSearch({ ...readState("?key=x&tab=all"), find: "top" })).toBe("?key=x&tab=all&find=top");
+    expect(readState("?key=x&find=%20top%20").find).toBe("top");
+  });
+});
+
+describe("pathCopyText", () => {
+  it("puts each step on its own line, each after the first as what the one above uses", () => {
+    const steps = pathSteps(view, 5, events => `fires ${events}`, "Forms, no code");
+    expect(pathCopyText("Path", steps)).toBe([
+      "Path",
+      "APP.TOP_INS() (app/top_ins.prc:4, fires INSERT)",
+      "  ↳ HR.TRG (hr/trg.trg:5)",
+      "    ↳ HR.PACK_A.MID(P IN NUMBER) (hr/pack_a.pkb:11)",
+      "      ↳ HR.PACK_A.LEAF(P IN NUMBER)"
+    ].join("\n"));
   });
 });

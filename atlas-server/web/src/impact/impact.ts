@@ -10,11 +10,11 @@ import {
     originLabel,
     statusBadge
 } from "../shared/entity-html";
-import {esc, lineHref, scrollTable, stackCell} from "../shared/html";
+import {entityHref, esc, lineHref, scrollTable, stackCell} from "../shared/html";
 import {formatList, formatNumber, t} from "../shared/i18n";
 import type {Phrase} from "./impact-words";
 import {distanceText, nameShape, pathEnd, pathLine, reachPhrase, summaryPhrase, triggerNote} from "./impact-words";
-import type {ImpactAnswer, ImpactTab, ImpactTrigger, ImpactView, NodeGroup, TreeItem} from "./impact-model";
+import type {GroupOrder, ImpactAnswer, ImpactTab, ImpactTrigger, ImpactView, NodeGroup, TreeItem} from "./impact-model";
 import {
     buildTree,
     csvText,
@@ -25,14 +25,18 @@ import {
     impactViewSearch,
     MAX_DEPTH,
     nodeText,
+    pathCopyText,
     pathOf,
+    pathSteps,
     pathText,
     readState,
     shownNodes,
     STOPS,
     viewOf
 } from "./impact-model";
-import {listParameterDetail, shownNameText} from "../shared/names";
+import {listParameterDetail, shownName, shownNameText} from "../shared/names";
+import type {SignaturePart} from "../entity/signature-view";
+import {overloadSignatures} from "../entity/signature-view";
 import {announce, markBusy, markDone, showFailure} from "../shared/region";
 import {selectTab, setupTabs} from "../shared/tabs";
 import {showReach} from "../shared/answer-head";
@@ -212,14 +216,21 @@ function renderNodes() {
       : t(tab.dataset.tab === "tree" ? "impact.tab.tree" : "impact.tab.all", { count: view.nodes.length });
   }
   selectTab(nodes.querySelector<HTMLElement>(".tabs")!, "tab", state.tab);
+  renderToolbar(view);
+  renderGroups(view);
+}
+
+/** The groups of the tab shown, as its filters leave them, and the count shown in the toolbar. */
+function renderGroups(view: ImpactView) {
   const shown = shownNodes(view, state);
-  renderToolbar(view, shown.length);
+  document.querySelector("#toolbar .impact-shown")!.textContent = t("impact.shown", { count: shown.length });
+  closePath(false);
   page.tree = null;
   if (state.tab === "tree") {
     renderTree(view);
     return;
   }
-  const groups = state.tab === "entries" ? groupByOwner(view, shown) : groupByDepth(view, shown);
+  const groups = state.tab === "entries" ? groupByOwner(view, shown, state.order) : groupByDepth(view, shown);
   page.groups = groups.map(group => group.nodes);
   page.built = groups.map(() => 0);
   if (shown.length === 0) {
@@ -227,9 +238,13 @@ function renderNodes() {
     return;
   }
   const open = shown.length <= OPEN_ALL;
+  // A bar against the largest group, as the groups of "Used by" read.
+  const largest = Math.max(...groups.map(group => group.nodes.length));
   groupsElement.innerHTML = groups.map((group, i) => {
     const label = "depth" in group ? esc(distanceText(t, group.depth)) : groupLabel(group);
-    return `<details class="ngroup" data-group="${i}"${open ? " open" : ""}><summary>${label} <span class="muted">· ${esc(formatNumber(group.nodes.length))}</span></summary>` +
+    const width = Math.max(2, Math.round(100 * group.nodes.length / largest));
+    return `<details class="ngroup" data-group="${i}"${open ? " open" : ""}><summary><span class="ngroup-name">${label}</span>` +
+      `<span class="ugroup-bar" aria-hidden="true"><i style="width: ${width}%"></i></span><span class="grp-n">${esc(formatNumber(group.nodes.length))}</span></summary>` +
       `<div class="rows"></div></details>`;
   }).join("");
   if (open) for (const details of groupsElement.querySelectorAll<HTMLDetailsElement>("details.ngroup")) buildRows(details);
@@ -237,13 +252,20 @@ function renderNodes() {
 
 function groupLabel(group: NodeGroup) {
   if (group.files) return esc(t("impact.group.files"));
-  if (group.owner) return `${nameHtml(group.owner, { ...nameShape(group.owner), noBodyBadge: true })} ${kindBadge(group.owner.kind)}`;
+  if (group.owner) return `${nameHtml(group.owner, { ...nameShape(group.owner), noBodyBadge: true })} <span class="muted ngroup-kind">${esc(kindLabel(group.owner.kind))}</span>`;
   return esc(t("impact.group.schema", { schema: group.schema ?? t("entity.schemaUnknown") }));
 }
 
-function renderToolbar(view: ImpactView, shown: number) {
+function renderToolbar(view: ImpactView) {
   const toolbar = document.getElementById("toolbar")!;
+  // Typing in it redraws the groups alone: the field keeps the focus.
+  const find = state.tab === "tree" ? "" : `<input type="search" class="filter impact-find" name="find" value="${esc(state.find)}" ` +
+    `placeholder="${esc(t("impact.find"))}" aria-label="${esc(t("impact.find"))}">`;
   let filters = "";
+  if (state.tab === "entries") {
+    const order = (value: GroupOrder) => `<button type="button" data-order="${value}" aria-pressed="${state.order === value}">${esc(t("impact.order." + value))}</button>`;
+    filters = `<span class="seg" role="group" aria-label="${esc(t("impact.order"))}">${order("count")}${order("name")}${order("depth")}</span>`;
+  }
   if (state.tab === "all") {
     const present = new Set(view.nodes.map(node => node.stop));
     const stopOptions = STOPS.filter(stop => present.has(stop))
@@ -258,7 +280,7 @@ function renderToolbar(view: ImpactView, shown: number) {
     filters = `<p class="tree-about muted">${esc(t("impact.tree.about"))}</p>` +
       `<button type="button" data-tree="open">${esc(t("impact.tree.openAll"))}</button> <button type="button" data-tree="close">${esc(t("impact.tree.closeAll"))}</button>`;
   }
-  toolbar.innerHTML = `${filters}<span class="muted">${esc(t("impact.shown", { count: shown }))}</span> <button type="button" data-csv>${esc(t("impact.csv"))}</button>`;
+  toolbar.innerHTML = `${find}${filters}<span class="muted impact-shown"></span> <button type="button" data-csv>${esc(t("impact.csv"))}</button>`;
 }
 
 document.getElementById("nodes")!.addEventListener("click", e => {
@@ -267,6 +289,14 @@ document.getElementById("nodes")!.addEventListener("click", e => {
     state.depth = null;
     writeState();
     renderNodes();
+    return;
+  }
+  const order = target.closest<HTMLElement>("button[data-order]");
+  if (order) {
+    state.order = order.dataset.order as GroupOrder;
+    for (const button of document.querySelectorAll("#toolbar button[data-order]")) button.setAttribute("aria-pressed", String(button === order));
+    writeState();
+    renderGroups(page.view!);
     return;
   }
   const all = target.closest<HTMLElement>("[data-tree]");
@@ -285,7 +315,9 @@ document.getElementById("nodes")!.addEventListener("click", e => {
   }
   const why = target.closest<HTMLButtonElement>("button.why");
   if (why) {
-    togglePath(why);
+    const index = Number(why.closest("tr")!.dataset.node);
+    if (pathShown === index) closePath(true);
+    else showPath(index);
     return;
   }
   const more = target.closest<HTMLButtonElement>("button.more-rows");
@@ -298,8 +330,17 @@ setupTabs(document.querySelector<HTMLElement>("#nodes .tabs")!, "tab", value => 
   renderNodes();
 });
 
+document.getElementById("toolbar")!.addEventListener("input", e => {
+  const input = e.target as HTMLInputElement;
+  if (input.name !== "find") return;
+  state.find = input.value.trim();
+  writeState();
+  renderGroups(page.view!);
+});
+
 document.getElementById("toolbar")!.addEventListener("change", e => {
   const input = e.target as HTMLInputElement;
+  if (input.name === "find") return;
   if (input.name === "stop") state.stop = input.value || null;
   if (input.name === "certain") state.certain = input.checked;
   writeState();
@@ -340,10 +381,10 @@ function buildRows(details: HTMLDetailsElement) {
   if (!body) {
     const stop = state.tab === "all" ? `<th>${esc(t("impact.head.stop"))}</th>` : "";
     // Fixed column widths, so the tables of every group line up.
-    const columns = `<colgroup><col class="c-why"><col class="c-name"><col class="c-kind"><col class="c-depth">` +
-      `${state.tab === "all" ? '<col class="c-stop">' : ""}<col class="c-notes"></colgroup>`;
-    holder.innerHTML = scrollTable(`${columns}<thead><tr><th></th><th>${esc(t("impact.column.name"))}</th><th>${esc(t("impact.column.kind"))}</th>` +
-      `<th>${esc(t("impact.head.distance"))}</th>${stop}<th>${esc(t("impact.column.notes"))}</th></tr></thead><tbody></tbody>`,
+    // The kind's square and the notes go with the name: the list keeps its width for the names.
+    const columns = `<colgroup><col class="c-name"><col class="c-depth">${state.tab === "all" ? '<col class="c-stop">' : ""}<col class="c-why"></colgroup>`;
+    holder.innerHTML = scrollTable(`${columns}<thead><tr><th>${esc(t("impact.column.name"))}</th>` +
+      `<th>${esc(t("impact.head.distance"))}</th>${stop}<th></th></tr></thead><tbody></tbody>`,
       state.tab === "all" ? "impact with-stop stack" : "impact stack");
     body = holder.querySelector("tbody")!;
   }
@@ -379,48 +420,148 @@ function rowHtml(index: number, naming: (entity: EntitySummary, owner: number | 
   const node = view.nodes[index];
   const entity = node.entity !== null ? view.entities[node.entity] : null;
   const notes: string[] = [];
-  if (!node.certain) notes.push(`<span class="badge uncertain" title="${esc(t("impact.notCertainHint"))}">${esc(t("impact.notCertain"))}</span>`);
+  // How sure the path is, before the name: ✔ every step resolved, ◐ one is not.
+  const sure = node.certain
+    ? `<span class="sure" role="img" aria-label="${esc(t("impact.certainMark"))}" title="${esc(t("impact.certainMark"))}">✔</span>`
+    : `<span class="unsure" role="img" aria-label="${esc(t("impact.notCertainHint"))}" title="${esc(t("impact.notCertainHint"))}">◐</span>`;
   if (node.trigger) notes.push(esc(triggerNote(t, node.trigger)));
   if (node.uses !== null) notes.push(esc(t("impact.fileUses", { count: node.uses })));
   const stop = state.tab === "all" ? `<td title="${esc(node.stop)}">${esc(t("impact.stopWord." + node.stop))}</td>` : "";
-  return `<tr data-node="${index}"><td><button type="button" class="why" aria-expanded="false">${esc(t("impact.why"))}</button></td>` +
-    `<td class="grow">${nodeNameHtml(view, index, entity ? naming(entity, node.owner) : undefined)}</td>` +
-    `<td>${node.kind === "FILE" ? esc(t("impact.kind.FILE")) : kindBadge(node.kind)}</td>` +
-    `${stackCell(esc(distanceText(t, node.depth)))}${stop}<td>${notes.join(" ")}</td></tr>`;
+  const kind = node.kind === "FILE" ? `<span class="badge">${esc(t("impact.kind.FILE"))}</span>` : kindBadge(node.kind, true);
+  return `<tr data-node="${index}"><td class="grow">${sure} ${kind} ${nodeNameHtml(view, index, entity ? naming(entity, node.owner) : undefined)}` +
+    `${notes.length ? `<div class="node-notes muted">${notes.join(" · ")}</div>` : ""}</td>` +
+    `${stackCell(esc(distanceText(t, node.depth)))}${stop}` +
+    `<td><button type="button" class="why" aria-controls="impactPath" aria-expanded="false">${esc(t("impact.path.open"))}</button></td></tr>`;
 }
 
+// ---- the path of a node ------------------------------------------------------------------------------------------
+
+/** The node whose path the panel shows; null while it is closed. */
+let pathShown: number | null = null;
+const pathPanel = document.getElementById("impactPath")!;
+
 /**
- * Unfolds the path of a row's node below it, one line per step back to the object the page starts from, each read
- * like a "Used by" row: the short name, then "line 7" linking the file (its path in the tooltip), the status in words
- * and what the step fires; a second click folds it.
+ * Shows the path of node [index] in the panel beside the list (under it on a narrower screen): one line per step back
+ * to the object the page starts from: the short name, then "line 7" linking the file (its path in the tooltip), the
+ * status in words and what the step fires; and "Copy path", the steps as text for a
+ * ticket. The panel stays open while the arrows move from row to row.
  */
-function togglePath(button: HTMLButtonElement) {
-  const row = button.closest("tr")!;
-  const open = row.nextElementSibling?.classList.contains("path");
-  button.setAttribute("aria-expanded", String(!open));
-  if (open) {
-    row.nextElementSibling!.remove();
-    return;
-  }
+function showPath(index: number) {
   const view = page.view!;
-  const { hops, target } = pathOf(view, Number(row.dataset.node));
-  // Overloads of one name often follow each other on a path: each shows as much of its parameters as tells it apart.
+  const { hops, target } = pathOf(view, index);
+  // Overloads of one name often follow each other on a path: each shows as much of its parameters as tells it apart,
+  // and two overloads of one routine on the path show every parameter, those that tell them apart in bold.
   const named = [...hops.map(hop => pathLine(t, view, hop).entity).filter((e): e is EntitySummary => e !== null), target];
   const detail = listParameterDetail(named);
   const shape = (entity: EntitySummary) => ({ ...nameShape(entity), parameters: detail(entity) });
-  const lines = hops.map(hop => {
+  const signatures = overloadsOnPath(named);
+  const nameOf = (entity: EntitySummary) => {
+    const parts = signatures.get(entity.key);
+    if (!parts) return entityLink(entity, shape(entity));
+    const name = shownName(entity.display, entity.name, nameShape(entity)).qualifier + entity.name;
+    return `<a class="mono" href="${entityHref(entity.key)}" title="${esc(entity.display)}">${esc(name)}</a>` +
+      `<span class="mono hop-sig">(${parts.map(p => p.differs ? `<b>${esc(p.text)}</b>` : esc(p.text)).join(", ")})</span>`;
+  };
+  const lines = hops.map((hop, i) => {
     const line = pathLine(t, view, hop);
-    const name = line.entity ? entityLink(line.entity, shape(line.entity)) : `<span class="mono">${esc(line.name)}</span>`;
-    const notes = [hopAtHtml(line),
-      `<span class="muted mono">${esc(line.path)}</span>`];
+    const name = line.entity ? nameOf(line.entity) : `<span class="mono">${esc(line.name)}</span>`;
+    // The file is in the line's tooltip: the panel names the code, not where it is stored.
+    const notes = [hopAtHtml(line)];
     if (line.fires) notes.push(esc(line.fires));
     if (line.status) notes.push(statusBadge(hop.status));
-    return `<li>${name} <span class="muted">·</span> ${notes.join(" ")}</li>`;
+    return `<li${i === 0 ? ' class="entry"' : ""}><div class="hop-name">${name}</div><div class="hop-at">${notes.join(" · ")}</div></li>`;
   });
-  lines.push(`<li>${entityLink(target, shape(target))} <span class="muted">(${esc(pathEnd(t, view, target))})</span></li>`);
-  row.insertAdjacentHTML("afterend", `<tr class="path"><td class="pad"></td><td class="whole" colspan="${row.children.length - 1}">` +
-    `<p class="muted">${esc(t("impact.path.title"))}</p><ol class="hops">${lines.join("")}</ol></td></tr>`);
+  lines.push(`<li class="target"><div class="hop-name">${nameOf(target)}</div><div class="hop-at muted">${esc(pathEnd(t, view, target))}</div></li>`);
+  const first = hops.length > 0 ? pathLine(t, view, hops[0]) : null;
+  const open = first && first.line !== null
+    ? `<a class="button" href="${lineHref(first.path, first.line, first.code)}">${esc(t("impact.path.openFile"))}</a>` : "";
+  pathPanel.className = "inspector impact-path";
+  pathPanel.setAttribute("role", "complementary");
+  pathPanel.setAttribute("aria-labelledby", "impactPath-title");
+  pathPanel.innerHTML = `<div class="insp-head"><h2 class="insp-title" id="impactPath-title">${esc(t("impact.path.panel"))}</h2>` +
+    `<button type="button" class="insp-close" aria-label="${esc(t("inspector.close"))}" title="${esc(t("inspector.close"))}">×</button></div>` +
+    `<div class="insp-body" aria-live="polite"><p class="muted hop-about">${esc(t("impact.path.title"))}</p><ol class="hops">${lines.join("")}</ol>` +
+    `<div class="actions"><button type="button" class="copy-path">${esc(t("impact.path.copy"))}</button>${open}</div>` +
+    `<p class="muted insp-keys">${esc(t("impact.path.overloads"))}<br>${esc(t("impact.path.keys"))}</p></div>`;
+  pathPanel.hidden = false;
+  pathShown = index;
+  for (const row of groupsElement.querySelectorAll<HTMLElement>("tr[data-node]")) {
+    const on = Number(row.dataset.node) === index;
+    row.classList.toggle("on", on);
+    row.querySelector("button.why")?.setAttribute("aria-expanded", String(on));
+  }
 }
+
+/**
+ * The parameters of the routines that appear on a path with another overload of theirs ([named], the path's entities):
+ * by key, each parameter with its type, those that tell it from the other overloads marked.
+ */
+function overloadsOnPath(named: EntitySummary[]) {
+  const byRoutine = new Map<string, EntitySummary[]>();
+  for (const entity of named) {
+    const routine = entity.key.replace(/\(.*$/s, "");
+    const list = byRoutine.get(routine) ?? [];
+    if (!list.some(e => e.key === entity.key)) list.push(entity);
+    byRoutine.set(routine, list);
+  }
+  const signatures = new Map<string, SignaturePart[]>();
+  for (const list of byRoutine.values()) {
+    if (list.length < 2) continue;
+    overloadSignatures(list.map(e => e.display), list[0].name).forEach((parts, i) => signatures.set(list[i].key, parts));
+  }
+  return signatures;
+}
+
+/** Closes the panel; [refocus] gives the focus back to the button of the row it showed. */
+function closePath(refocus: boolean) {
+  if (pathShown === null) return;
+  const row = groupsElement.querySelector<HTMLElement>(`tr[data-node="${pathShown}"]`);
+  row?.classList.remove("on");
+  row?.querySelector("button.why")?.setAttribute("aria-expanded", "false");
+  pathShown = null;
+  pathPanel.hidden = true;
+  if (refocus) row?.querySelector<HTMLElement>("button.why")?.focus();
+}
+
+pathPanel.addEventListener("click", async e => {
+  const target = e.target as Element;
+  if (target.closest(".insp-close")) {
+    closePath(true);
+    return;
+  }
+  const copy = target.closest<HTMLButtonElement>("button.copy-path");
+  if (!copy || pathShown === null) return;
+  const view = page.view!;
+  const steps = pathSteps(view, pathShown, events => t("impact.fires", { events }), originLabel("FORMS_IMPLICIT"));
+  const text = pathCopyText(t("impact.path.copyTitle", { from: nodeText(view, pathShown), to: view.entity.display }), steps);
+  try {
+    await navigator.clipboard.writeText(text);
+    copy.textContent = t("entity.copied");
+    setTimeout(() => { copy.textContent = t("impact.path.copy"); }, 1500);
+  } catch {
+    prompt(t("impact.path.copy"), text);
+  }
+});
+
+// The arrows move from row to row (the rows built so far, every group's), the panel following while it is open;
+// Escape closes it.
+groupsElement.addEventListener("keydown", e => {
+  const why = (e.target as Element).closest<HTMLButtonElement>("button.why");
+  if (!why || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+  const buttons = [...groupsElement.querySelectorAll<HTMLButtonElement>("button.why")].filter(b => b.offsetParent !== null);
+  const next = buttons[buttons.indexOf(why) + (e.key === "ArrowDown" ? 1 : -1)];
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+  next.scrollIntoView({ block: "nearest" });
+  if (pathShown !== null) showPath(Number(next.closest("tr")!.dataset.node));
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && pathShown !== null && !document.querySelector("dialog[open]")) {
+    e.preventDefault();
+    closePath(true);
+  }
+});
 
 // ---- the tree ----------------------------------------------------------------------------------------------------
 
