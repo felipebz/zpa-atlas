@@ -12,23 +12,23 @@ const sayPt = sayIn(pt, "pt");
 const text = (phrase: Phrase, using = say) => using(phrase.key, phrase.params);
 
 describe("summaryPhrase", () => {
-  it("says how many objects may be affected and how many for certain, singular and plural", () => {
-    expect(text(summaryPhrase(164, 162))).toBe("164 objects may be affected, 162 of them for certain.");
-    expect(text(summaryPhrase(2, 1))).toBe("2 objects may be affected, 1 of them for certain.");
-    expect(text(summaryPhrase(1, 1))).toBe("1 object may be affected, for certain.");
-    expect(text(summaryPhrase(1, 0))).toBe("1 object may be affected, not for certain.");
+  it("says how many objects may be affected and how many through resolved steps, singular and plural", () => {
+    expect(text(summaryPhrase(164, 162))).toBe("164 objects may be affected, 162 of them through resolved steps.");
+    expect(text(summaryPhrase(2, 1))).toBe("2 objects may be affected, 1 of them through resolved steps.");
+    expect(text(summaryPhrase(1, 1))).toBe("1 object may be affected, through resolved steps.");
+    expect(text(summaryPhrase(1, 0))).toBe("1 object may be affected, through a step not resolved.");
   });
 
-  it("says when all of them or none of them are certain", () => {
-    expect(text(summaryPhrase(20, 20))).toBe("20 objects may be affected, all of them for certain.");
-    expect(text(summaryPhrase(55, 0))).toBe("55 objects may be affected, none of them for certain.");
-    expect(text(summaryPhrase(1234, 1000))).toBe("1,234 objects may be affected, 1,000 of them for certain.");
+  it("says when all of them or none of them are reached through resolved steps", () => {
+    expect(text(summaryPhrase(20, 20))).toBe("20 objects may be affected, all of them through resolved steps.");
+    expect(text(summaryPhrase(55, 0))).toBe("55 objects may be affected, none of them through resolved steps alone.");
+    expect(text(summaryPhrase(1234, 1000))).toBe("1,234 objects may be affected, 1,000 of them through resolved steps.");
   });
 
   it("reads in Portuguese with the same numbers", () => {
-    expect(text(summaryPhrase(164, 162), sayPt)).toBe("164 objetos podem ser afetados, 162 deles com certeza.");
-    expect(text(summaryPhrase(1, 0), sayPt)).toBe("1 objeto pode ser afetado, sem certeza.");
-    expect(text(summaryPhrase(55, 0), sayPt)).toBe("55 objetos podem ser afetados, nenhum com certeza.");
+    expect(text(summaryPhrase(164, 162), sayPt)).toBe("164 objetos podem ser afetados, 162 deles por passos resolvidos.");
+    expect(text(summaryPhrase(1, 0), sayPt)).toBe("1 objeto pode ser afetado, por um passo não resolvido.");
+    expect(text(summaryPhrase(55, 0), sayPt)).toBe("55 objetos podem ser afetados, nenhum só por passos resolvidos.");
   });
 });
 

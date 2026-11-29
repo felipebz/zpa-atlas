@@ -104,7 +104,7 @@ private fun projectsJson(summaries: List<ProjectSummary>, defaultProject: String
 private val OMITTED_WHEN_NULL = setOf("title", "description")
 
 /** The pages a project serves with its name in a `<meta name="atlas-project">`: the page knows its project only from it. */
-private val PAGES = listOf("index.html", "entity.html", "file.html", "query.html", "impact.html", "text.html")
+private val PAGES = listOf("index.html", "entity.html", "file.html", "query.html", "impact.html", "text.html", "coverage.html")
 
 /**
  * Several [projects], each under `<base path>/p/<name>/`: its pages, and its API at `p/<name>/api/…`, the API of `/api`

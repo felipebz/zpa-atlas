@@ -28,6 +28,7 @@ import {
 import {shownNameText} from "./names";
 import {setPageTitle} from "./project";
 import {announce, markBusy, markDone, showFailure} from "./region";
+import {showReach} from "./answer-head";
 import type {UrlChange} from "./url-state";
 import {onUrlChange, writeUrl} from "./url-state";
 
@@ -165,7 +166,9 @@ function phraseHtml(phrase: Phrase, html: Record<string, string>) {
 function renderSummary(view: ImpactView) {
   const summary = document.getElementById("summary")!;
   if (view.nodes.length === 0) {
-    summary.innerHTML = `<p>${esc(t("impact.empty"))}</p>`;
+    // "Nothing uses it" is where what the index may have missed matters most.
+    summary.innerHTML = `<p>${esc(t("impact.empty"))}</p><div class="impact-reach"></div>`;
+    void showReach(summary.querySelector<HTMLElement>(".impact-reach")!, state.key);
     return;
   }
   const total = summaryPhrase(view.nodes.length, view.certain);
@@ -180,7 +183,8 @@ function renderSummary(view: ImpactView) {
     `<p>${esc(t(reach.key, reach.params))}</p>` +
     `<p class="levels muted"><span>${esc(t("impact.levels"))}</span> ` +
     view.levels.map((count, i) => `<span class="level">${esc(distanceText(t, i + 1))}: ${countLink(count, `data-depth="${i + 1}"`)}</span>`).join(" ") +
-    `</p><ul class="stops">${stops.join("")}</ul>`;
+    `</p><ul class="stops">${stops.join("")}</ul><div class="impact-reach"></div>`;
+  void showReach(summary.querySelector<HTMLElement>(".impact-reach")!, state.key);
 }
 
 document.getElementById("summary")!.addEventListener("click", e => {

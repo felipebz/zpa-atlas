@@ -47,11 +47,11 @@ header.top button.goto { flex: 0 1 300px; min-width: 0; display: flex; align-ite
 header.top button.goto:hover:not(:disabled) { border-color: var(--bar-muted); color: var(--bar-fg); }
 header.top button.goto > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 kbd { font-family: var(--mono); font-size: var(--fs-xs); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; white-space: nowrap; }
-header.top button.run, header.top button.parse-note { font-size: var(--fs-xs); padding: 2px 9px; background: transparent; white-space: nowrap; }
+header.top button.run, header.top .parse-note { font-size: var(--fs-xs); font-weight: 400; padding: 2px 9px; background: transparent; white-space: nowrap; }
 header.top button.run { margin-left: auto; color: var(--bar-muted); border: 1px solid transparent; }
 header.top button.run:hover:not(:disabled) { color: var(--bar-fg); border-color: var(--bar-muted); }
-header.top button.parse-note { color: var(--bar-warning); border: 1px solid var(--bar-warning); border-radius: 999px; }
-header.top button.parse-note:hover:not(:disabled) { color: var(--bar-fg); border-color: var(--bar-fg); }
+header.top .parse-note { color: var(--bar-warning); border: 1px solid var(--bar-warning); border-radius: 999px; }
+header.top .parse-note:hover { color: var(--bar-fg); border-color: var(--bar-fg); text-decoration: none; }
 header.top .parse-note .short { display: none; }
 /* The panels the date and the parse note open, under the bar at its right. */
 .bar-pop { position: absolute; right: var(--page); top: 100%; margin-top: 6px; width: min(420px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto;
@@ -79,7 +79,7 @@ header.top .user button:hover { color: var(--bar-fg); border-color: var(--bar-fg
   header.top select.project { max-width: 9em; }
   header.top button.goto { order: 1; flex: 1 1 120px; }
   header.top button.goto kbd { display: none; }
-  header.top button.parse-note, header.top .user { order: 2; }
+  header.top .parse-note, header.top .user { order: 2; }
   header.top .parse-note .long { display: none; }
   header.top .parse-note .short { display: inline; }
   /* The second row: the pages, then the date at its end. */
@@ -776,3 +776,46 @@ form#search > button:hover:not(:disabled), form.query .buttons button:hover:not(
 .total-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 .total-bar .total { margin: 0; }
 .total-bar .tab-width { margin-left: auto; }
+
+/*
+ * The head of an answer: a bar of how sure its parts are, each status a strong color and, in the legend, a mark and its
+ * words; then what the answer may not include, a gap marked with ⚠ and a check that found nothing with ✔.
+ */
+.certainty { margin: 4px 0 8px; }
+.certainty-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; max-width: 560px; background: var(--surface-2); }
+.certainty-bar i { display: block; min-width: 2px; background: var(--faint); }
+.certainty-bar i.st-RESOLVED { background: var(--ok); }
+.certainty-bar i.st-AMBIGUOUS, .certainty-bar i.st-UNVERIFIED, .certainty-bar i.st-DYNAMIC, .certainty-bar i.st-PARTIAL_SOURCE { background: var(--warning); }
+.certainty-bar i.st-UNRESOLVED { background: var(--error); }
+.certainty-bar i.st-EXTERNAL { background: var(--external); }
+.certainty-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 4px 0 0; font-size: var(--fs-s); }
+.st-text-RESOLVED { color: var(--ok); }
+.st-text-AMBIGUOUS, .st-text-UNVERIFIED, .st-text-DYNAMIC, .st-text-PARTIAL_SOURCE { color: var(--warning); }
+.st-text-UNRESOLVED { color: var(--error); }
+.st-text-EXTERNAL { color: var(--external); }
+.reach { margin: 8px 0 12px; padding: 8px 12px; border: 1px solid var(--warning-line); border-radius: var(--radius); background: var(--warning-soft); font-size: var(--fs-s); }
+.reach-title { margin: 0 0 4px; font-weight: 600; }
+.reach ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.reach li { overflow-wrap: anywhere; }
+.reach li.none .reach-mark { color: var(--ok); }
+.reach li.gap .reach-mark { color: var(--warning); }
+.reach-list { margin: 2px 0 4px 20px; }
+.reach-list ul { margin-top: 4px; gap: 2px; }
+.reach-list code { font-size: var(--fs-xs); }
+.reach-more { margin: 6px 0 0; }
+.impact-reach .reach { margin-bottom: 0; }
+
+/* The coverage page: one card per part, a kind of notes a line that opens on its notes. */
+.coverage-page { display: grid; gap: var(--gap); }
+.coverage-page > h1, .coverage-page > .page-intro { margin: 0; }
+.coverage-page .card > h2 { margin-bottom: 2px; }
+.coverage-page h3 { font-size: var(--fs-m); margin: 16px 0 2px; }
+.coverage-page details.kind { border-top: 1px solid var(--border); padding: 6px 0; }
+.coverage-page details.kind > summary { cursor: pointer; }
+.coverage-page .kind-label { font-weight: 600; }
+.coverage-page ul.notes, .coverage-page ul.files { margin: 6px 0 0; padding-left: 18px; font-size: var(--fs-s); display: grid; gap: 3px; }
+.coverage-page ul.notes li, .coverage-page ul.files li { overflow-wrap: anywhere; }
+.coverage-page ul.notes li.more { list-style: none; }
+.coverage-page table.compact td { padding-right: 16px; }
+p.warn.no-dictionary { margin: 0; }
+

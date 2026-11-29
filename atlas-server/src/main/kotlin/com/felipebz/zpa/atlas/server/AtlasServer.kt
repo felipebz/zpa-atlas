@@ -134,6 +134,10 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
     require(tabWidth in TAB_WIDTHS) { "A tab width is one of $TAB_WIDTHS: $tabWidth" }
     get("/run") { call.respondJson(index.run().let { RunAnswer(it.run, it.result, tabWidth) }) }
     get("/top-packages") { call.respondJson(index.topPackages()) }
+    // What the index does not cover: for the whole index, a kind of its notes, and what may be a use of one entity.
+    get("/coverage") { call.respondJson(index.coverage()) }
+    get("/coverage/notes") { call.respondJson(index.coverageNotes(call.required("kind"), call.int("offset") ?: 0, call.int("limit") ?: 50)) }
+    get("/entity-coverage") { call.respondEntityAnswer(index.entityCoverage(call.required("key"))) }
     // The code lists read no index: this answers without one, so it has no run stamp.
     get("/codes") { call.respondJson(indexCodes()) }
     get("/entities") {

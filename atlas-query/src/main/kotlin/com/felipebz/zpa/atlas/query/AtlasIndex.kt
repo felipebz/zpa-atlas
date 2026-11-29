@@ -54,6 +54,35 @@ class AtlasIndex(
         packages?.takeIf { it.run == stamp }?.result ?: topPackages(connection, TOP_PACKAGES).also { packages = Answer(stamp, it) }
     }
 
+    /** [coverage] last read, with the run it was read from: it counts the unresolved occurrences of the whole index. */
+    @Volatile
+    private var coverage: Answer<IndexCoverage>? = null
+
+    /**
+     * What the index does not cover ([IndexCoverage]): the files that did not parse cleanly, the coverage notes by kind,
+     * the occurrences by status and the unresolved ones by reason; read again only when the file holds another run.
+     */
+    fun coverage(): Answer<IndexCoverage> {
+        val summary = run().result
+        return read { connection, stamp ->
+            coverage?.takeIf { it.run == stamp }?.result
+                ?: CoverageReader(connection).index(summary.occurrencesByStatus, summary.parseProblemTotal).also { coverage = Answer(stamp, it) }
+        }
+    }
+
+    /** The coverage notes of [kind], by file (the notes of the whole index first): [limit] from [offset], with their count. */
+    fun coverageNotes(kind: String, offset: Int = 0, limit: Int = 50): Answer<CoverageNotePage> {
+        if (limit !in 1..500) throw InvalidQueryException(LIMIT_UP_TO_500)
+        checkOffset(offset)
+        return read { connection, _ -> CoverageReader(connection).notes(kind, offset, limit) }
+    }
+
+    /**
+     * What may be a use of the entity [key] that the index did not tie to it ([EntityCoverage]): the unresolved
+     * occurrences of its name, and the lines that name it where the index tied no name; null when no entity has [key].
+     */
+    fun entityCoverage(key: String): Answer<EntityCoverage?> = read(timed = true) { connection, _ -> CoverageReader(connection).entity(key) }
+
     /** The run stamp alone: the index opens and has the schema version this module reads. Cheap, for a health check. */
     fun stamp(): RunStamp = read { _, stamp -> stamp }.run
 
@@ -86,7 +115,7 @@ class AtlasIndex(
      */
     fun referencingKeys(key: String, offset: Int = 0, limit: Int = 100): Answer<ReferencingKeyPage?> {
         checkOffset(offset)
-        if (limit !in 1..500) throw InvalidQueryException("limit must be between 1 and 500")
+        if (limit !in 1..500) throw InvalidQueryException(LIMIT_UP_TO_500)
         return read { connection, _ -> EntityReader(connection).referencingKeys(key, offset, limit) }
     }
 
@@ -132,7 +161,7 @@ class AtlasIndex(
 
     private fun checkPage(filter: PlaceFilter, offset: Int, limit: Int) {
         checkOffset(offset)
-        if (limit !in 1..500) throw InvalidQueryException("limit must be between 1 and 500")
+        if (limit !in 1..500) throw InvalidQueryException(LIMIT_UP_TO_500)
         if (filter.size != null && filter.size < 1) throw InvalidQueryException("size must be at least 1")
         if (filter.source != null && filter.source !in PLACE_SOURCES) throw InvalidQueryException("source must be one of ${PLACE_SOURCES.joinToString(", ")}")
     }
@@ -158,7 +187,7 @@ class AtlasIndex(
         side: UsageSide? = null,
         sides: Boolean = false
     ): Answer<OccurrencePage?> {
-        if (limit !in 1..500) throw InvalidQueryException("limit must be between 1 and 500")
+        if (limit !in 1..500) throw InvalidQueryException(LIMIT_UP_TO_500)
         val roleFilter = usageRoles(filter.roles, filter.statuses)
         return read { connection, _ ->
             UsageReader(connection).occurrences(key, roleFilter, filter, side, sides, after, limit)
@@ -214,7 +243,7 @@ class AtlasIndex(
         limit: Int = 100
     ): Answer<ImpactGraph?> {
         checkOffset(offset)
-        if (limit !in 1..500) throw InvalidQueryException("limit must be between 1 and 500")
+        if (limit !in 1..500) throw InvalidQueryException(LIMIT_UP_TO_500)
         val roleFilter = checkImpact(options)
         return read(timed = true) { connection, _ ->
             ImpactReader(connection).impact(key, roleFilter, options, stop, offset, limit)
@@ -291,7 +320,7 @@ class AtlasIndex(
     fun valueSites(
         key: String, valueKind: String, value: String?, after: Long? = null, limit: Int = 100, name: NameGroup = NameGroup()
     ): Answer<OccurrencePage?> {
-        if (limit !in 1..500) throw InvalidQueryException("limit must be between 1 and 500")
+        if (limit !in 1..500) throw InvalidQueryException(LIMIT_UP_TO_500)
         if (valueKind !in VALUE_KINDS) throw InvalidQueryException("Unknown value kind: $valueKind")
         val anyValue = valueKind in VALUES_UNSHOWN
         if (!anyValue && value == null) throw InvalidQueryException("Missing parameter: value")
@@ -373,7 +402,7 @@ class AtlasIndex(
         colors: Boolean = false
     ): Answer<TextPage> {
         if (text.codePointCount(0, text.length) < MIN_TEXT) throw InvalidQueryException("The text must have at least $MIN_TEXT characters: the text index cannot find a shorter one")
-        if (limit !in 1..500) throw InvalidQueryException("limit must be between 1 and 500")
+        if (limit !in 1..500) throw InvalidQueryException(LIMIT_UP_TO_500)
         if (after != null && after < 0) throw InvalidQueryException("after must not be negative")
         if (containerName != null && containerName.split('.').size > OccurrenceQuerySql.MAX_SEGMENTS) {
             throw InvalidQueryException("containerName has more than ${OccurrenceQuerySql.MAX_SEGMENTS} segments")
@@ -392,7 +421,7 @@ class AtlasIndex(
      * [querySummary] gives them in a request of its own.
      */
     fun queryOccurrences(query: OccurrenceQuery, after: Long? = null, limit: Int = 100, summary: Boolean = true): Answer<OccurrencePage> {
-        if (limit !in 1..500) throw InvalidQueryException("limit must be between 1 and 500")
+        if (limit !in 1..500) throw InvalidQueryException(LIMIT_UP_TO_500)
         validate(query)
         return read(timed = true) { connection, _ -> OccurrenceQueryReader(connection).queryOccurrences(query, after, limit, summary) }
     }
@@ -423,13 +452,15 @@ class AtlasIndex(
         val DEFAULT_QUERY_TIMEOUT: Duration = Duration.ofSeconds(10)
 
         /** The index schema version this module reads; it must equal the writer's `SCHEMA_VERSION`. */
-        const val SCHEMA_VERSION = 37
+        const val SCHEMA_VERSION = 38
 
         /** How a place's value arrives ([ColumnPlace.source]), the values [PlaceFilter.source] takes. */
         val PLACE_SOURCES = listOf("SELECT_INTO", "FETCH", "RETURNING", "ASSIGNMENT", "IN_ARGUMENT", "OUT_ARGUMENT", "RETURNED", "BLOCK_QUERY")
 
         /** The fewest characters a text search takes: one trigram. */
         const val MIN_TEXT = 3
+
+        private const val LIMIT_UP_TO_500 = "limit must be between 1 and 500"
 
         /** The most nodes [impactView] answers by default. */
         const val MAX_VIEW_NODES = 50_000

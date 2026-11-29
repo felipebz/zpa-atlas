@@ -46,6 +46,50 @@ export interface FileParse {
   parseStatus: string;
 }
 
+/** What the index does not cover, for the whole index (`/api/coverage`). */
+export interface IndexCoverage {
+  /** The files whose parse failed or was recovered, cut at a cap; [parseProblemTotal] counts them all. */
+  parseProblems: FileParse[];
+  parseProblemTotal: number;
+  /** By kind, those that may hide uses first. */
+  notes: CoverageKind[];
+  occurrencesByStatus: Count[];
+  unresolvedByReason: Count[];
+}
+
+/**
+ * The coverage notes of one kind: how many, in how many files, how many things they count, and whether what they leave
+ * out may be a use of an object.
+ */
+export interface CoverageKind {
+  kind: string;
+  notes: number;
+  files: number;
+  items: number;
+  hidesUses: boolean;
+}
+
+export interface CoverageNotePage {
+  kind: string;
+  total: number;
+  rows: { path: string | null; message: string }[];
+}
+
+/**
+ * What may be a use of an entity the index did not tie to it (`/api/entity-coverage`): the unresolved occurrences of
+ * its name, and the lines that name it where the index tied no name; [mentionsComplete] false when only the first
+ * [mentionsRead] lines holding the text were read.
+ */
+export interface EntityCoverage {
+  name: string;
+  unresolved: number;
+  unresolvedShown: { path: string; line: number; written: string; reason: string | null; code?: CodeAt | null }[];
+  mentions: number;
+  mentionsShown: { path: string; line: number; text: string; code?: CodeAt | null }[];
+  mentionsRead: number;
+  mentionsComplete: boolean;
+}
+
 /** A package of the project with its uses (its own and its members'), and its member of most uses. */
 export interface PackageUses {
   entity: EntitySummary;

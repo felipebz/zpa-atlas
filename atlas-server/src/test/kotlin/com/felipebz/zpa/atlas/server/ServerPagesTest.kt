@@ -49,7 +49,7 @@ class ServerPagesTest {
 
     @Test
     fun `the web pages are served with every script and stylesheet they reference`() = api {
-        for (page in listOf("/", "/entity.html", "/file.html", "/query.html", "/impact.html")) {
+        for (page in listOf("/", "/entity.html", "/file.html", "/query.html", "/impact.html", "/coverage.html")) {
             val response = client.get(page)
             assertThat(response.status).describedAs(page).isEqualTo(HttpStatusCode.OK)
             val assets = references(response.bodyAsText())
@@ -66,7 +66,7 @@ class ServerPagesTest {
 
     @Test
     fun `the English and the Portuguese text reach the browser`() = api {
-        val pending = ArrayDeque(listOf("/", "/entity.html", "/file.html", "/query.html", "/impact.html")
+        val pending = ArrayDeque(listOf("/", "/entity.html", "/file.html", "/query.html", "/impact.html", "/coverage.html")
             .flatMap { references(client.get(it).bodyAsText()) }.filter { it.endsWith(".js") })
         val scripts = LinkedHashMap<String, String>()
         while (pending.isNotEmpty()) {

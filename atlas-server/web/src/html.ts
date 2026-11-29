@@ -128,6 +128,9 @@ export function codeHref(path: string, unit: CodeUnit | null, line: number | nul
  * The page of the file [path]: for a Forms module, the code page of [unit] (the code a row is in, the module's first);
  * without one, the whole file, or a Forms module's first unit, which the page finds.
  */
+/** The coverage page at [part] (`#parse`), keeping the language. */
+export const coverageHref = (part = "") => "coverage.html" + langSuffix().replace("&", "?") + part;
+
 export function fileHref(path: string, unit?: CodeUnit | null) {
   return unit ? codeHref(path, unit, null) : `file.html?path=${encodeURIComponent(path)}${langSuffix()}`;
 }

@@ -55,3 +55,8 @@ type and each table's keys.
 What Atlas could not see or decide in a file is not dropped: it is recorded as a *coverage note* on that file, with its
 kind and reason. `zpa-atlas stats` counts them by kind, and the `coverage_note` table lists them file by file (see
 [Querying the index with SQL](sql.md)).
+
+An answer about uses, an object's uses or its impact, also says what it may not include: code the index could not read
+or follow, and places that may name the object but that the index did not tie to it. None of them is a use for certain;
+each is a place to look before concluding that nothing else uses the object. The page's **Index coverage** gathers
+what the whole index could not see.

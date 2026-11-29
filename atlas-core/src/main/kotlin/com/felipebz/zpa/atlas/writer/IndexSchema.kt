@@ -462,5 +462,9 @@ internal fun indexDdl(): List<String> = listOf(
     "CREATE INDEX written_value_entity ON written_value(entity_id) WHERE entity_id IS NOT NULL",
     "CREATE INDEX written_value_column ON written_value(column_id) WHERE column_id IS NOT NULL",
     "CREATE INDEX call_argument_entity ON call_argument(entity_id) WHERE entity_id IS NOT NULL",
-    "CREATE INDEX call_argument_column ON call_argument(column_id) WHERE column_id IS NOT NULL"
+    "CREATE INDEX call_argument_column ON call_argument(column_id) WHERE column_id IS NOT NULL",
+    // The unresolved occurrences that are not of Oracle's own, by the last segment of their written name, upper case:
+    // what may be a use of an object the index did not tie to it. Readers repeat the expression and the condition.
+    "CREATE INDEX occurrence_unresolved_name ON occurrence(upper(substr(written, length(rtrim(written, replace(written, '.', ''))) + 1))) " +
+        "WHERE status = 'UNRESOLVED' AND coalesce(reason, '') <> 'ORACLE_BUILT_IN'"
 )

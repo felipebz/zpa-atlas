@@ -110,6 +110,7 @@ import type {ScopeName, Side, UsesFilters} from "./uses-state";
 import {usesFiltersOf, usesSearch} from "./uses-state";
 import {focusedChip, refocus, renderChips} from "./facets";
 import {announce, markBusy, markDone, showFailure} from "./region";
+import {certaintyHtml, showReach} from "./answer-head";
 import {onUrlChange, writeUrl} from "./url-state";
 import type {UsesContext} from "./uses-view";
 
@@ -591,6 +592,7 @@ function renderEntity(entity: EntityDetail) {
   set("keys", keysHtml(entity, column));
   set("referencedBy", referencedByHtml(entity, column));
   document.getElementById("usage")!.hidden = false;
+  void showReach(document.getElementById("usesReach")!, entity.key);
   document.querySelector("#usage > .sec-line")!.textContent = t(usageLineKey(entity.kind));
   // Under the total too: the list below may not be every use.
   const usesGap = document.getElementById("usesGap")!;
@@ -1230,7 +1232,10 @@ async function loadUsages(reset: boolean) {
   if (reset && direct.length === 0 && (filtered || otherSide)) {
     document.getElementById("direct")!.insertAdjacentHTML("afterbegin", `<p class="muted">${esc(t("usage.noDirect"))}</p>`);
   }
-  if (reset) showTotals(page, scope.length > 1, filtered);
+  if (reset) {
+    showTotals(page, scope.length > 1, filtered);
+    document.getElementById("usesCertainty")!.innerHTML = certaintyHtml(page.facets.byStatus);
+  }
   await linkQuery();
   state.after = page.nextAfter;
   document.getElementById("more")!.hidden = page.nextAfter === null;

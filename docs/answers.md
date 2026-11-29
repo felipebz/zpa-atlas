@@ -20,8 +20,10 @@ status, or grouped by program.
 
 An object's **Impact** starts from it and walks up the code: who uses it, who uses those, and so on, up to the *entry
 points*, the code nothing in the index calls (jobs, calls from applications, scripts). Each object it reaches comes
-with the path that leads to it, and the whole list exports to CSV. An object is affected *for certain* when every step
-of its path is resolved; otherwise it *may be* affected.
+with the path that leads to it, and the whole list exports to CSV. An object is reached *through resolved steps* when
+every step of its path is resolved; otherwise it *may be* affected. Resolved steps say nothing of the code the index
+could not read or follow: the page says what the answer may not include (see
+[Coverage notes](concepts.md#coverage-notes)).
 
 ![The impact of a function: how many objects it reaches, and the entry points grouped by package](images/impact.png)
 

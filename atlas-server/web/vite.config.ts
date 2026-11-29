@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import {defineConfig} from "vite";
 
 export default defineConfig({
   base: "./",
@@ -6,7 +6,7 @@ export default defineConfig({
     outDir: "../build/web-bundle",
     emptyOutDir: true,
     rollupOptions: {
-      input: ["index.html", "entity.html", "file.html", "query.html", "impact.html", "text.html", "projects.html"]
+      input: ["index.html", "entity.html", "file.html", "query.html", "impact.html", "text.html", "coverage.html", "projects.html"]
     }
   },
   server: {

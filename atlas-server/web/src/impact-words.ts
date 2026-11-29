@@ -14,8 +14,8 @@ export interface Phrase {
 }
 
 /**
- * The summary's first sentence: how many objects may be affected and how many of them for certain. `count` picks the
- * plural; `total` and `certain` are the numbers shown (the page puts links there).
+ * The summary's first sentence: how many objects may be affected and how many of them through resolved steps alone
+ * ("for certain"). `count` picks the plural; `total` and `certain` are the numbers shown (the page puts links there).
  */
 export function summaryPhrase(total: number, certain: number): Phrase {
   const key = certain === total ? "impact.summary.all" : certain === 0 ? "impact.summary.none" : "impact.summary.some";

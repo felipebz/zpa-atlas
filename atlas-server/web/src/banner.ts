@@ -3,10 +3,9 @@ import {api, errorMessage} from "./api";
 import {appendPieces} from "./code-line";
 import {shownLine} from "./text-search";
 import type {UseMark} from "./uses-view";
-import {parseLabel} from "./entity-html";
 import {setupGoto} from "./goto";
 import {unitLines} from "./forms-view";
-import {esc, fileHref} from "./html";
+import {coverageHref, esc} from "./html";
 import {formatDate, formatShortDate, t, withDates} from "./i18n";
 import type {ProjectList} from "./project";
 import {
@@ -47,6 +46,7 @@ export async function showBanner() {
     date.setAttribute("aria-label", date.title);
     panel(date, indexPanelHtml(answer.run, answer.result));
     if (answer.result.parseProblemTotal > 0) showParseNote(date, answer.result);
+    if (answer.run.metadataOrigin === null) showNoDictionary();
     return answer.result;
   } catch (e) {
     date.textContent = t("banner.unavailable", { error: errorMessage(e) });
@@ -62,24 +62,28 @@ function indexPanelHtml(run: RunStamp, summary: RunSummary) {
     <div>${esc(t("banner.date", { date: formatDate(run.finishedAt) }))}</div>
     <div>${esc(t("home.files", { count: sum(summary.filesByParseStatus) }))} · ${esc(t("home.occurrences", { count: sum(summary.occurrencesByStatus) }))}</div>
     <div>${esc(t("banner.schema", { schema: run.compilationSchema ?? t("banner.none") }))}</div>
-    <div>${esc(t("banner.metadata", { metadata: run.metadataOrigin === null ? t("banner.none") : withDates(run.metadataOrigin) }))}</div>`;
+    <div>${esc(t("banner.metadata", { metadata: run.metadataOrigin === null ? t("banner.none") : withDates(run.metadataOrigin) }))}</div>
+    <div><a href="${coverageHref()}">${esc(t("coverage.title"))}</a></div>`;
 }
 
-/** After the date: one short item for the files whose parse failed or was recovered, opening their list. */
+/** After the date: one short item for the files whose parse failed or was recovered, leading to their list. */
 function showParseNote(date: HTMLElement, summary: RunSummary) {
   const total = summary.parseProblemTotal;
-  const note = document.createElement("button");
-  note.type = "button";
+  const note = document.createElement("a");
   note.className = "parse-note";
-  note.title = t("banner.parse", { count: total });
+  note.href = coverageHref("#parse");
+  note.title = t("banner.parse", { count: total }) + ". " + t("banner.parseHint");
   note.setAttribute("aria-label", note.title);
-  note.innerHTML = `<span class="long">${esc(note.title)}</span><span class="short" aria-hidden="true">${esc(t("banner.parseShort", { count: total }))}</span>`;
+  note.innerHTML = `<span class="long">${esc(t("banner.parse", { count: total }))}</span><span class="short" aria-hidden="true">${esc(t("banner.parseShort", { count: total }))}</span>`;
   date.after(note);
-  const rest = total - summary.parseProblems.length;
-  panel(note, `<b>${esc(note.title)}</b><div class="muted">${esc(t("banner.parseHint"))}</div>
-    <ul class="parse-files">${summary.parseProblems.map(f =>
-      `<li><a class="mono" href="${fileHref(f.path)}">${esc(f.path)}</a> <span class="badge parse-${esc(f.parseStatus)}" title="${esc(f.parseStatus)}">${esc(parseLabel(f.parseStatus))}</span></li>`).join("")}</ul>` +
-    (rest > 0 ? `<div class="muted">${esc(t("banner.parseMore", { count: rest }))}</div>` : ""));
+}
+
+/** Under the bar, on every page of an index without the Oracle dictionary: what its answers are made of. */
+function showNoDictionary() {
+  const band = document.createElement("p");
+  band.className = "warn no-dictionary";
+  band.innerHTML = `${esc(t("banner.noDictionary"))} <a href="${coverageHref()}">${esc(t("coverage.title"))}</a>`;
+  document.querySelector("header.top")!.after(band);
 }
 
 /** A panel under the top bar that [button] opens and closes; one panel is open at a time, and Esc or a click elsewhere closes it. */

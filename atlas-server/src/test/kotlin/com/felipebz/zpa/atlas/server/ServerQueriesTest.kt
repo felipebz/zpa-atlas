@@ -33,7 +33,9 @@ class ServerQueriesTest {
             "/api/file" to mapOf("path" to "hr/pack_calls.pkb"),
             "/api/values" to mapOf("key" to "db:HR.PACK_ARGS.P(P_CODE IN NUMBER,P_NAME IN VARCHAR2,P_FLAG IN BOOLEAN).P_CODE"),
             "/api/value-sites" to mapOf("key" to "db:HR.PACK_ARGS.P(P_CODE IN NUMBER,P_NAME IN VARCHAR2,P_FLAG IN BOOLEAN).P_CODE", "kind" to "NUMBER", "value" to "1.5"),
-            "/api/written-columns" to mapOf("key" to "db:HR.COMPANY.COMPANY_NAME", "hops" to "2")
+            "/api/written-columns" to mapOf("key" to "db:HR.COMPANY.COMPANY_NAME", "hops" to "2"),
+            "/api/coverage" to emptyMap(),
+            "/api/entity-coverage" to mapOf("key" to runJob5)
         )) {
             val response = client.get(path) { parameters.forEach { (k, v) -> parameter(k, v) } }
             assertThat(response.status).describedAs(path).isEqualTo(HttpStatusCode.OK)
@@ -64,6 +66,9 @@ class ServerQueriesTest {
         assertThat(client.get("/api/file").status).isEqualTo(HttpStatusCode.BadRequest)
         assertThat(client.get("/api/entity") { parameter("key", "db:NO.SUCH") }.status).isEqualTo(HttpStatusCode.NotFound)
         assertThat(client.get("/api/occurrences") { parameter("key", "db:NO.SUCH") }.status).isEqualTo(HttpStatusCode.NotFound)
+        assertThat(client.get("/api/entity-coverage") { parameter("key", "db:NO.SUCH") }.status).isEqualTo(HttpStatusCode.NotFound)
+        assertThat(client.get("/api/coverage/notes").status).isEqualTo(HttpStatusCode.BadRequest)
+        assertThat(client.get("/api/coverage/notes") { parameter("kind", "CALL_NOT_A_NAME"); parameter("limit", "0") }.status).isEqualTo(HttpStatusCode.BadRequest)
         val error = json(client.get("/api/entity").bodyAsText())
         assertThat(error["error"]!!.jsonPrimitive.content).isEqualTo("Missing parameter: key")
     }
