@@ -735,6 +735,8 @@ export interface OccurrenceRow {
   values: WrittenValue[];
   /** In a Forms module, the code the row is in and its line there; null elsewhere. */
   code: CodeAt | null;
+  /** The lines of the SQL statement the row is in, as its span counts them; null outside a statement. */
+  statement: { from: number; to: number } | null;
 }
 
 export interface WrittenValue {

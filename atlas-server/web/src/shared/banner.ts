@@ -197,7 +197,8 @@ export async function showUser(after: HTMLElement) {
  * of their own that stays while the code scrolls inside the box. A file changed since indexing shows no mark (the
  * text read now may not be the indexed one) and says it changed.
  */
-export async function sourceLine(path: string, line: number, target: HTMLElement, context?: number, mark?: (text: string) => UseMark) {
+export async function sourceLine(path: string, line: number, target: HTMLElement, context?: number, mark?: (text: string) => UseMark,
+  range?: { from: number; to: number }) {
   try {
     const answer = await api<Answer<SourceSnippet>>("api/source", { path, line, context: context ?? 0, colors: true });
     const s = answer.result;
@@ -207,7 +208,7 @@ export async function sourceLine(path: string, line: number, target: HTMLElement
     // Inside Forms code, only the lines of the use's unit, each by its number there, as the code page numbers it.
     const kept = new Set(unitLines(s.lines, line));
     s.lines.forEach((l, i) => {
-      if (!kept.has(l)) return;
+      if (!kept.has(l) || (range && (l.line < range.from || l.line > range.to))) return;
       const row = lines.appendChild(Object.assign(document.createElement("span"), { className: l.line === line ? "sl hl" : "sl" }));
       row.appendChild(Object.assign(document.createElement("span"), { className: "n", textContent: String(l.code?.line ?? l.line) }));
       const code = row.appendChild(Object.assign(document.createElement("span"), { className: "c" }));

@@ -54,7 +54,7 @@ data class ValueGroup(
 /**
  * One occurrence of a listing. A use Forms makes without code ([origin] `FORMS_IMPLICIT`: a data block's query, insert,
  * update or delete of its table, an item's read or write of its column) has no line: its [span], [unit],
- * [statementKind] and [code] are null, [path] is the module's file and [container] the block or the item.
+ * [statementKind], [statement] and [code] are null, [path] is the module's file and [container] the block or the item.
  */
 @Serializable
 data class OccurrenceRow(
@@ -80,8 +80,14 @@ data class OccurrenceRow(
     /** For a column write: the value written, one per row of its statement. */
     val values: List<WrittenValue>,
     /** In a Forms module, the code the occurrence is in and its line there ([CodeAt]); null elsewhere. */
-    val code: CodeAt? = null
+    val code: CodeAt? = null,
+    /** The lines of the SQL statement the occurrence is in, as [span] counts them; null outside a statement. */
+    val statement: LineRange? = null
 )
+
+/** Lines [from] to [to] of a file, both included. */
+@Serializable
+data class LineRange(val from: Int, val to: Int)
 
 /**
  * What a [ValueGroup] names, as its fields give it: the keys of its [entity] and [column], its [field] and its

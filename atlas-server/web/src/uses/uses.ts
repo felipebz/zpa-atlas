@@ -201,16 +201,22 @@ function useRowHtml(row: OccurrenceRow, context: UsesContext) {
   const implicit = at === null ? `<div><span class="badge implicit" title="${esc(row.origin)}">${esc(originLabel("FORMS_IMPLICIT"))}</span></div>` : "";
   const link = at === null ? "" : lineLink(row.path, at.line, t("usage.at", { line: at.shown, column: at.column }), at.code);
   const snip = at === null ? `<span></span>`
-    : `<button type="button" class="snip" title="${esc(t("source.show"))}" aria-label="${esc(t("source.showAt", { line: at.shown }))}" aria-expanded="false">▸</button>`;
-  return `<div class="use" data-path="${esc(row.path)}"${at === null ? "" : ` data-line="${at.line}"`}><span class="at">${link}</span>
+    : `<button type="button" class="snip" title="${esc(t("source.show"))}" aria-label="${esc(t("source.showAt", { line: at.shown }))}" aria-expanded="false"></button>`;
+  const statementLines = row.statement ? ` data-from="${row.statement.from}" data-to="${row.statement.to}"` : "";
+  return `<div class="use${at === null ? "" : " opens"}" data-path="${esc(row.path)}"${at === null ? "" : ` data-line="${at.line}"`}${statementLines}>${snip}<span class="at">${link}</span>
     <div class="what"><div class="uline" hidden></div>${implicit}${head}${argumentsHtml(row.arguments)}${written}${via}${others}</div>
-    <span class="how" title="${esc(row.roles.join(", "))}">${esc(row.roles.map(roleLabel).join(", "))}${statementHtml}${status}</span>
-    ${snip}</div>`;
+    <span class="how" title="${esc(row.roles.join(", "))}">${esc(row.roles.map(roleLabel).join(", "))}${statementHtml}${status}</span></div>`;
 }
+
+/** Lines of a statement shown above and below the row's own line, at most. */
+const STATEMENT_ABOVE = 8;
+const STATEMENT_BELOW = 4;
 
 /**
  * The clicks of "who uses" rows, registered on the document by the page before its own listeners: a row's source
- * opens under it and closes with the same button, and a `+N` chip shows the rest of the arguments.
+ * opens under it and closes with a click anywhere on the row (but on its links and buttons) or on its toggle, and a
+ * `+N` chip shows the rest of the arguments. The source of a use in a SQL statement is the statement, cut at a few
+ * lines around the row's own; elsewhere two lines around it.
  */
 export function setupUseRows() {
   document.addEventListener("click", e => {
@@ -221,20 +227,31 @@ export function setupUseRows() {
       moreArgs.remove();
       return;
     }
-    const button = target.closest("button.snip");
-    if (!button) return;
+    let button = target.closest<HTMLElement>("button.snip");
+    if (!button) {
+      // The rest of the row opens it too, but its links and buttons, and a selection of its text.
+      const row = target.closest<HTMLElement>(".use.opens");
+      if (!row || target.closest("a, button, input, label") || getSelection()?.toString()) return;
+      button = row.querySelector<HTMLElement>("button.snip");
+      if (!button) return;
+    }
     const row = button.closest<HTMLElement>(".use")!;
     const next = row.nextElementSibling;
     if (next?.classList.contains("snippet")) {
       next.remove();
-      button.textContent = "▸";
       button.setAttribute("aria-expanded", "false");
       return;
     }
     row.insertAdjacentHTML("afterend", `<div class="snippet"></div>`);
     const shown = rowsShown.get(row);
-    sourceLine(row.dataset.path!, Number(row.dataset.line), row.nextElementSibling as HTMLElement, 2, shown && (text => rowMark(shown, text)));
-    button.textContent = "▾";
+    const line = Number(row.dataset.line);
+    const mark = shown && ((text: string) => rowMark(shown, text));
+    if (row.dataset.from) {
+      const range = { from: Math.max(Number(row.dataset.from), line - STATEMENT_ABOVE), to: Math.min(Number(row.dataset.to), line + STATEMENT_BELOW) };
+      void sourceLine(row.dataset.path!, line, row.nextElementSibling as HTMLElement, Math.max(line - range.from, range.to - line), mark, range);
+    } else {
+      void sourceLine(row.dataset.path!, line, row.nextElementSibling as HTMLElement, 2, mark);
+    }
     button.setAttribute("aria-expanded", "true");
   });
 }

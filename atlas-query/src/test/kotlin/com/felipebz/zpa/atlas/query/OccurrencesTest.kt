@@ -51,6 +51,17 @@ class OccurrencesTest {
     }
 
     @Test
+    fun `a use in a SQL statement gives the statement's lines around its own, a use outside one none`() {
+        val body = "db:HR.PACK_CALLS.F_PUB(P_X IN NUMBER)@BODY"
+        val rows = index.occurrences(body, UsageFilter(scope = setOf(Scope.SELF, Scope.IMPLEMENTATIONS))).result!!.rows
+        for (row in rows.filter { it.statementKind != null }) {
+            assertThat(row.statement!!.from).isLessThanOrEqualTo(row.span!!.startLine)
+            assertThat(row.statement!!.to).isGreaterThanOrEqualTo(row.span!!.endLine)
+        }
+        assertThat(rows.filter { it.statementKind == null }).allMatch { it.statement == null }
+    }
+
+    @Test
     fun `CHILDREN scope on a table includes its column writes`() {
         val rows = index.occurrences("db:HR.COMPANY", UsageFilter(roles = setOf("WRITE"), scope = setOf(Scope.CHILDREN))).result!!.rows
         assertThat(rows.map { it.matched!!.key }).contains("db:HR.COMPANY.ST_ACTIVE", "db:HR.COMPANY.COMPANY_NAME")
