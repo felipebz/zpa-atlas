@@ -6,13 +6,18 @@
 <header class="top"><a href="./" class="home" data-keep-lang>Atlas</a><button type="button" class="goto"><span data-i18n="goto.open"></span><kbd>Ctrl K</kbd></button><nav class="pages"><a href="./" class="nav" data-keep-lang data-i18n="header.objects"></a><a href="query.html" class="nav" data-keep-lang data-i18n="header.uses"></a><a href="text.html" class="nav" data-keep-lang data-i18n="header.code"></a></nav><button type="button" class="run" aria-expanded="false" data-i18n="banner.loading"></button></header>
 <main id="main" tabindex="-1" class="file-page">
   <div id="header"></div>
+  <div class="file-bar">
+    <details id="outline" class="outline" hidden><summary><span class="outline-label"></span><span class="outline-current muted"></span></summary></details>
+    <button type="button" id="gotoLine" class="quiet"><span data-i18n="file.gotoLine"></span> <kbd>g</kbd></button>
+    <span class="muted file-keys" id="fileKeys"></span>
+  </div>
   <div id="stale" class="warn inline" hidden></div>
   <div class="file-layout">
-    <details id="outline" class="outline" hidden><summary></summary></details>
     <div id="file"></div>
+    <aside id="inspector" hidden></aside>
   </div>
 </main>
-<div id="popover" class="popover" hidden></div>
+<dialog id="gotoDialog" class="goto-line"><form method="dialog"><label><span data-i18n="file.gotoLine"></span> <input type="number" name="line" min="1" required></label> <button value="go" data-i18n="file.go"></button></form></dialog>
 <script type="module" src="./src/file.ts"></script>
 </body>
 </html>

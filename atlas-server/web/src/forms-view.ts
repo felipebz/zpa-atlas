@@ -45,7 +45,7 @@ export function formsName(entity: Pick<EntitySummary, "key" | "kind" | "name" | 
  * links to its page; null for anything else (a global belongs to no module).
  */
 export function formsDefinition(entity: Pick<EntityDetail, "kind" | "display" | "formsItem">): { kindKey: string; path: string } | null {
-  if (entity.kind === "FORMS_PARAMETER") return { kindKey: "popover.formsParameter", path: entity.display };
+  if (entity.kind === "FORMS_PARAMETER") return { kindKey: "inspector.formsParameter", path: entity.display };
   if (entity.kind !== "FORMS_ITEM") return null;
   return { kindKey: entity.formsItem ? "formsItemKind." + entity.formsItem.kind : "kind.FORMS_ITEM", path: entity.display };
 }

@@ -434,6 +434,9 @@ ul.code-members .num, a.code-all .num { margin-left: auto; color: var(--faint); 
 ul.code-members li.current, a.code-all.current { border-left-color: var(--accent); background: var(--surface-2); font-weight: 600; }
 a.code-all { border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent-soft); font-weight: 600; text-decoration: none; }
 .code-keys { margin: 10px 0 0; font-size: var(--fs-xs); }
+/* While open, the inspector takes the members' place beside the code. */
+.code-layout:has(> .inspector:not([hidden])) > .code-outline { display: none; }
+.code-layout:has(> .inspector:not([hidden])) { grid-template-columns: minmax(0, 1fr) 360px; }
 @media (max-width: 900px) {
   .code-layout { grid-template-columns: minmax(0, 1fr); }
   details.code-outline { position: static; max-height: none; order: -1; }
@@ -526,8 +529,9 @@ pre.forms-clause { margin: 0 0 8px; padding: 6px 10px; background: var(--surface
 .badge.implicit { background: var(--surface-2); color: var(--fg); }
 
 /*
- * File: the title, the objects of the file beside the code, the code colored as the analyzer reads it, and the
- * popover over a name. The code box scrolls sideways inside itself; its line numbers stay in view while it does.
+ * File: the title, the structure of the file as a list that opens from the bar under it, the code colored as the
+ * analyzer reads it, and the inspector beside it. The code box scrolls sideways inside itself; its line numbers stay in
+ * view while it does.
  */
 .file-title { margin: 0 0 2px; font-size: var(--fs-2xl); line-height: 1.2; overflow-wrap: anywhere; }
 .file-title .folder { color: var(--muted); font-weight: 400; font-size: var(--fs-l); margin-right: 2px; }
@@ -535,14 +539,24 @@ pre.forms-clause { margin: 0 0 8px; padding: 6px 10px; background: var(--surface
 /* On a Forms module's page, the piece of code shown: its kind, its own name, a package's half. */
 .file-page .file-unit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 2px 0 4px; font-size: var(--fs-l); }
 .file-page .file-unit a { font-family: var(--mono); font-weight: 600; overflow-wrap: anywhere; }
-.file-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--gap); align-items: start; }
-.file-layout:has(> .outline[hidden]) { grid-template-columns: minmax(0, 1fr); }
-.outline { position: sticky; top: calc(var(--stick-top) + var(--gap)); font-size: var(--fs-s); }
-.outline > summary { display: none; }
-.outline ol { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - var(--stick-top) - 2 * var(--gap)); overflow-y: auto; }
+.file-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 var(--gap); font-size: var(--fs-s); }
+.file-bar .file-keys { margin-left: auto; }
+.file-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); align-items: start; }
+.file-layout:has(> .inspector:not([hidden])) { grid-template-columns: minmax(0, 1fr) 380px; }
+/* The structure opens over the code, under its button; choosing an entry closes it. */
+.outline { position: relative; font-size: var(--fs-s); }
+.outline > summary { display: inline-flex; align-items: baseline; gap: 6px; max-width: 60vw; padding: 3px 10px; border: 1px solid var(--control-border);
+  border-radius: var(--radius); background: var(--surface); cursor: pointer; list-style: none; white-space: nowrap; }
+.outline > summary::-webkit-details-marker { display: none; }
+.outline > summary::after { content: "▾"; color: var(--muted); }
+.outline > summary .outline-label { font-weight: 600; }
+.outline > summary .outline-current { overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
+.outline[open] > :not(summary) { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: min(440px, calc(100vw - 2 * var(--gap)));
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-popover); padding: 6px; }
+.outline ol { list-style: none; margin: 0; max-height: 70vh; overflow-y: auto; }
 .outline ol li { display: flex; align-items: center; gap: 2px; }
-/* A Forms module's objects as the outline: the filter and the buttons above the tree, which scrolls on its own. */
-.outline .fpane { display: flex; flex-direction: column; max-height: calc(100vh - var(--stick-top) - 2 * var(--gap)); }
+/* A Forms module's objects as the structure: the filter and the buttons above the tree, which scrolls on its own. */
+.outline .fpane { display: flex; flex-direction: column; max-height: 70vh; }
 .outline .fpane .tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
 .outline .fpane .tools .filter { flex: 1 1 100%; min-width: 0; padding: 4px 8px; font-size: var(--fs-s); }
 .outline .fpane ul.ftree { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
@@ -578,27 +592,47 @@ pre.forms-clause { margin: 0 0 8px; padding: 6px 10px; background: var(--surface
 .occ.link:hover { text-decoration: underline; }
 .occ.link.quiet { color: inherit; text-decoration: underline dotted var(--warning); }
 .occ.none { cursor: help; text-decoration: underline dotted var(--control-border); }
+.occ:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
 @media (max-width: 700px) {
-  .file-layout { grid-template-columns: minmax(0, 1fr); }
-  .outline { position: static; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
-  .outline > summary { display: list-item; padding: 6px 10px; cursor: pointer; font-weight: 600; }
-  .outline ol { max-height: 50vh; padding: 0 4px 6px; }
-  .outline .fpane { max-height: 50vh; padding: 0 4px 6px; }
+  .file-bar .file-keys { display: none; }
 }
-.popover { position: absolute; z-index: 10; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-popover); padding: 8px 10px; max-width: 560px; font-size: var(--fs-s); }
-.popover .occurrence + .occurrence { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
-.popover .target { margin: 4px 0 4px 8px; }
-.popover .actions { margin: 2px 0; }
-.popover ul { margin: 2px 0; padding-left: 18px; }
-.popover .label { font-weight: 600; margin-top: 4px; }
-.popover .declared { margin: 2px 0; overflow-wrap: anywhere; }
-.popover .file-uses { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 2px 0; }
-.popover .file-uses button.step { padding: 0 8px; font-size: var(--fs-s); }
+/*
+ * The inspector: beside the code on a wide screen, kept in view; below 1100 px a panel at the bottom of the screen, over
+ * the code, which the reader closes.
+ */
+.inspector { position: sticky; top: calc(var(--stick-top) + var(--gap)); max-height: calc(100vh - var(--stick-top) - 2 * var(--gap)); overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 8px 12px; font-size: var(--fs-s); }
+.inspector[hidden] { display: none; }
+.insp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.insp-title { flex: 1; margin: 0; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
+.insp-close { padding: 0 8px; font-size: var(--fs-l); line-height: 1.2; }
+.inspector .insp-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.inspector .occurrence + .occurrence { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+.inspector .target { margin: 6px 0; }
+.inspector .entity { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.inspector .insp-name { font-family: var(--mono); font-weight: 600; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 2px; }
+.inspector .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.inspector .actions .button { padding: 2px 10px; }
+.inspector ul { margin: 4px 0; padding-left: 18px; }
+.inspector .definitions a, .inspector ul a { text-decoration: underline; text-underline-offset: 2px; }
+.inspector .declared { margin: 2px 0; overflow-wrap: anywhere; }
+.inspector .file-uses { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 6px 0 2px; }
+.inspector .file-uses button.step { padding: 0 8px; font-size: var(--fs-s); }
 /* On a touch screen, previous and next are big enough to tap. */
-@media (pointer: coarse), (max-width: 700px) { .popover .file-uses button.step { min-width: 40px; min-height: 36px; font-size: var(--fs-base, 1rem); } }
-/* The uses of the popover's entity in the file, as a search marks its matches; the current one outlined. */
+@media (pointer: coarse), (max-width: 700px) { .inspector .file-uses button.step { min-width: 40px; min-height: 36px; font-size: var(--fs-base, 1rem); } }
+@media (max-width: 1100px) {
+  .file-layout:has(> .inspector:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+  .inspector { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; top: auto; max-height: 50vh; border-radius: var(--radius) var(--radius) 0 0;
+    box-shadow: var(--shadow-dialog); }
+  main:has(.inspector:not([hidden])) { padding-bottom: 50vh; }
+}
+/* The uses of the inspector's entity in the code, as a search marks its matches; the current one outlined. */
 .file-src .occ.in-use { background: var(--mark); border-radius: 2px; }
 .file-src .occ.in-use-current { outline: 2px solid var(--accent); outline-offset: 1px; }
+dialog.goto-line { border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 12px 16px; box-shadow: var(--shadow-dialog); }
+dialog.goto-line::backdrop { background: var(--backdrop); }
+dialog.goto-line form { display: flex; gap: 8px; align-items: center; }
+dialog.goto-line input { width: 8em; padding: 4px 6px; }
 
 /* Query: three filters and the buttons in front, the rest folded. Every control has the same height. */
 .query-page { --control: 32px; }

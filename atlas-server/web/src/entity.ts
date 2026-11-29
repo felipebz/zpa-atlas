@@ -119,7 +119,7 @@ import {selectTab, setupTabs} from "./tabs";
 import {openImpact} from "./impact";
 import {showUsageGroups} from "./uses-groups";
 import {codeHalves} from "./code-view";
-import {showEntityCode} from "./entity-code";
+import {showEntityCode, stepCodeName} from "./entity-code";
 import type {SignaturePart} from "./signature-view";
 import {overloadSignatures} from "./signature-view";
 import type {ReadsMatrix} from "./reads-view";
@@ -721,19 +721,25 @@ let codeOpened = false;
 let pressedG = 0;
 
 /**
- * The page's keys: `g` then `c` opens the code; in the code, `s` and `b` show the spec and the body, `o` the whole of
- * the object the code is in.
+ * The page's keys: `g` then `c`, `u` or `i` opens the code, the uses or the impact; in the code, `n` and `N` move to
+ * the next and previous name, `s` and `b` show the spec and the body, `o` the whole of the object the code is in.
  */
 document.addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest("input, textarea, select, [contenteditable]")) return;
   if (e.key === "g") { pressedG = Date.now(); return; }
-  if (e.key === "c" && Date.now() - pressedG < 1000 && offered.includes("code")) {
+  const jump: Record<string, EntityView> = { c: "code", u: "uses", i: "impact" };
+  if (jump[e.key] && Date.now() - pressedG < 1000 && offered.includes(jump[e.key])) {
     pressedG = 0;
-    showView("code", "push");
-    document.getElementById("tab-code")?.focus();
+    showView(jump[e.key], "push");
+    document.getElementById("tab-" + jump[e.key])?.focus();
     return;
   }
   if (currentView !== "code") return;
+  if (e.key === "n" || e.key === "N") {
+    e.preventDefault();
+    stepCodeName(e.key === "n" ? 1 : -1);
+    return;
+  }
   const keyed: Record<string, string> = { s: '#code button[data-half="spec"]', b: '#code button[data-half="body"]', o: "#code a.code-whole" };
   if (keyed[e.key]) document.querySelector<HTMLElement>(keyed[e.key])?.click();
 });

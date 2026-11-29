@@ -1,74 +1,39 @@
-import type {Answer, EntityDetail, EntitySummary, FileOccurrence, FileView, FormsFile, FormsNode} from "./api";
+import type {Answer, FileView, FormsFile, FormsNode} from "./api";
 import {api, errorMessage} from "./api";
 import {showBanner} from "./banner";
-import type {NameOptions} from "./entity-html";
-import {
-    fillHtml,
-    formsNameLink,
-    kindBadgeNode,
-    listNameOptions,
-    nameNodes,
-    parseLabel,
-    placeHtml,
-    roleLabel,
-    statusBadge
-} from "./entity-html";
-import {places} from "./entity-view";
+import {fillHtml, formsNameLink, kindBadgeNode, nameNodes, parseLabel} from "./entity-html";
 import type {OutlineEntry, Segment} from "./file-view";
-import {
-    currentEntry,
-    innermost,
-    occurrencesOf,
-    outlineEntries,
-    routineMemberName,
-    segmentClass,
-    segmentsByLine
-} from "./file-view";
-import {declaredLine} from "./declared-view";
+import {currentEntry, outlineEntries, segmentClass, segmentsByLine} from "./file-view";
 import type {FormsTreeView} from "./forms";
 import {renderFormsTree} from "./forms";
 import type {CodeUnit} from "./forms-view";
-import {
-    codePageAsk,
-    formsDefinition,
-    formsName,
-    nodeId,
-    sameUnit,
-    settledCode,
-    unitKindWord,
-    unitNode,
-    wantedCode
-} from "./forms-view";
-import {codeHref, entityHref, getOrPut, langSuffix} from "./html";
+import {codePageAsk, formsName, nodeId, sameUnit, settledCode, unitKindWord, unitNode, wantedCode} from "./forms-view";
+import {codeHref, entityHref, getOrPut} from "./html";
+import {createInspector} from "./inspector";
+import {setupNameFocus} from "./code-focus";
 import {formatNumber, initI18n, t} from "./i18n";
 import {fileTitleParts, setPageTitle} from "./project";
 import {widestLine} from "./tab-width";
 import {onTabWidth, tabWidth, tabWidthControl} from "./tab-width-control";
 
-// The whole of an indexed file, colored the way the analyzer reads it; every indexed name is clickable and opens a
-// popover with its entity, status, places and who uses it. Beside the code, the objects the file declares. A Forms
-// module shows one piece of its code at a time (a trigger, a program unit's specification or body, a record group's
-// query), numbered from 1, beside the module's objects, from which another opens in its place. File text only ever
-// enters the DOM as text nodes.
+// The whole of an indexed file, colored the way the analyzer reads it; every indexed name is reached by a click or
+// from the keyboard and shown in the inspector beside the code: its entity, status, places and who uses it. The
+// structure of the file opens from the bar above the code. A Forms module shows one piece of its code at a time (a
+// trigger, a program unit's specification or body, a record group's query), numbered from 1, its objects as the
+// structure, from which another opens in its place. File text only ever enters the DOM as text nodes.
 
 const params = new URLSearchParams(location.search);
 const path = params.get("path");
 const wantedLine = Number(params.get("line")) || null;
 /** The height of a line of code, in pixels; the stylesheet's `.file-src` line height. */
 const LINE_HEIGHT = 18;
-/** Below this width "In this file" is a closed list above the code. */
-const NARROW = window.matchMedia("(max-width: 700px)");
 
 let view!: FileView;
 let entries: OutlineEntry[] = [];
-const details = new Map<string, Promise<EntityDetail>>();
 /** The pieces of code each occurrence covers (an occurrence over several lines has several), by occurrence index. */
 const piecesOf = new Map<number, HTMLElement[]>();
-
-/** The entity detail of [key], fetched once. */
-function detail(key: string) {
-  return getOrPut(details, key, () => api<Answer<EntityDetail>>("api/entity", { key }).then(a => a.result));
-}
+const inspector = createInspector(document.getElementById("inspector")!);
+const names = setupNameFocus(document.getElementById("file")!, piece => inspector.open(piece, { view, pieces: piecesOf }));
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string | null, text?: string | null) {
   const node = document.createElement(tag);
@@ -87,6 +52,7 @@ function html(markup: string, tag: "span" | "div" = "span") {
 function renderLine(number: number, text: string, segments: Segment[] | undefined) {
   const row = el("div", "ln");
   row.id = "L" + number;
+  row.dataset.line = String(number);
   const anchor = el("a", "num", String(number));
   anchor.href = "#L" + number;
   // Clickable, but one per line: in the Tab order they would stand between the reader and everything after the code.
@@ -99,6 +65,8 @@ function renderLine(number: number, text: string, segments: Segment[] | undefine
     const piece = el("span", segmentClass(segment, view.occurrences), text.slice(segment.from, segment.to));
     if (segment.occurrences.length) {
       piece.dataset.o = segment.occurrences.join(",");
+      piece.tabIndex = -1;
+      piece.setAttribute("role", "button");
       for (const index of segment.occurrences) getOrPut(piecesOf, index, () => []).push(piece);
     }
     code.appendChild(piece);
@@ -139,7 +107,9 @@ function renderFile() {
     inner.appendChild(block);
   }
   source.appendChild(inner);
+  inspector.close();
   document.getElementById("file")!.replaceChildren(source);
+  names.reset();
 }
 
 function highlight(line: number) {
@@ -188,18 +158,28 @@ function showStale(stale: boolean) {
 
 // ---- "In this file" -----------------------------------------------------------------------------------------------
 
-/** The outline open beside the code, and closed above it on a narrow screen. */
-function fitOutline(outline: HTMLDetailsElement) {
-  const fit = () => { outline.open = !NARROW.matches; };
-  fit();
-  NARROW.addEventListener("change", fit);
+/** The structure's button: what it lists, and on a file the object the reader is in. */
+function labelOutline(outline: HTMLDetailsElement, label: string) {
+  outline.querySelector(".outline-label")!.textContent = label;
 }
+
+// The structure closes on a click outside it and on Escape, the focus back on its button.
+document.addEventListener("click", e => {
+  const outline = document.getElementById("outline") as HTMLDetailsElement;
+  if (outline.open && !outline.contains(e.target as Node)) outline.open = false;
+});
+document.addEventListener("keydown", e => {
+  const outline = document.getElementById("outline") as HTMLDetailsElement;
+  if (e.key !== "Escape" || !outline.open) return;
+  outline.open = false;
+  outline.querySelector("summary")!.focus();
+});
 
 function renderOutline() {
   const outline = document.getElementById("outline") as HTMLDetailsElement;
   entries = outlineEntries(view.objects);
   if (entries.length === 0) return;
-  outline.querySelector("summary")!.textContent = t("file.inThisFile", { count: entries.length });
+  labelOutline(outline, t("file.structure", { count: entries.length }));
   const list = el("ol");
   entries.forEach((entry, index) => {
     const item = el("li", "d" + entry.depth);
@@ -221,15 +201,15 @@ function renderOutline() {
   });
   outline.appendChild(list);
   outline.hidden = false;
-  fitOutline(outline);
   list.addEventListener("click", e => {
     const go = (e.target as Element).closest<HTMLAnchorElement>("a.go");
     if (!go) return;
     e.preventDefault();
     const line = entries[Number(go.dataset.index)].line;
     history.pushState(null, "", "#L" + line);
-    if (NARROW.matches) outline.open = false;
+    outline.open = false;
     highlight(line);
+    names.focusLine(line);
   });
   window.addEventListener("scroll", () => requestAnimationFrame(markCurrent), { passive: true });
   markCurrent();
@@ -253,6 +233,7 @@ function markCurrent() {
   const next = index < 0 ? null : outline.querySelector<HTMLElement>(`a.go[data-index="${index}"]`);
   if (previous === next) return;
   previous?.removeAttribute("aria-current");
+  outline.querySelector(".outline-current")!.textContent = index < 0 ? "" : entries[index].entity.name;
   if (!next) return;
   next.setAttribute("aria-current", "location");
   // The list scrolls itself to keep the mark in view; the page does not move.
@@ -304,7 +285,7 @@ function renderFormsHeader(file: FormsFile, node: FormsNode | null) {
 /** The module's objects as the outline, a piece of code linking to its code page and opening in place when chosen. */
 function renderFormsOutline(file: FormsFile): FormsTreeView {
   const outline = document.getElementById("outline") as HTMLDetailsElement;
-  outline.querySelector("summary")!.textContent = t("forms.objects");
+  labelOutline(outline, t("forms.objects"));
   const pane = el("div", "fpane");
   outline.appendChild(pane);
   const filePath = file.forms.path;
@@ -312,12 +293,11 @@ function renderFormsOutline(file: FormsFile): FormsTreeView {
     href: unit => codeHref(filePath, unit, null),
     choose: unit => {
       history.pushState(null, "", codeHref(filePath, unit, null));
-      if (NARROW.matches) outline.open = false;
+      outline.open = false;
       void openCode({ unit, line: null });
     }
   });
   outline.hidden = file.tree.groups.length === 0;
-  fitOutline(outline);
   return tree;
 }
 
@@ -326,7 +306,7 @@ function renderFormsOutline(file: FormsFile): FormsTreeView {
  * open, and the line asked for marked (else the top of the page); the address then names the piece shown.
  */
 function showCode(file: FormsFile, wanted: { unit: CodeUnit | null; line: number | null }) {
-  closePopover();
+  inspector.close();
   const code = file.code;
   const shown = code === null ? null : { key: code.key, unitKind: code.unitKind };
   forms!.shown = shown;
@@ -361,218 +341,39 @@ async function openCode(wanted: { unit: CodeUnit | null; line: number | null }) 
   }
 }
 
-// ---- popover ------------------------------------------------------------------------------------------------------
+// ---- the keyboard ------------------------------------------------------------------------------------------------
 
-/**
- * The popover's header: the kind and the name, qualified as the entity page shows it; a routine's parameter or local
- * (variable, constant, cursor, type) by its name alone, since its routine is the one being read.
- */
-function entityHeader(entity: EntitySummary, options?: NameOptions) {
-  const head = el("div", "entity");
-  head.appendChild(kindBadgeNode(entity.kind));
-  const name = el("b");
-  const member = routineMemberName(entity);
-  if (member !== null) {
-    name.textContent = member;
-    name.title = entity.display;
-  } else {
-    name.appendChild(nameNodes(entity, options));
-  }
-  head.appendChild(name);
-  if (entity.external) head.appendChild(el("span", "badge external", t("entity.external")));
-  return head;
+const gotoDialog = document.getElementById("gotoDialog") as HTMLDialogElement;
+
+/** Asks for a line, then marks it and moves to its first name. */
+function askLine() {
+  const input = gotoDialog.querySelector<HTMLInputElement>("input")!;
+  input.max = String(view?.lines.length ?? 1);
+  input.value = "";
+  gotoDialog.showModal();
 }
 
-/** Where [entity] is, as its page's header says it (`Declared in the spec, pkg/a.pks, line 1`), loaded on demand. */
-async function definitionLinks(entity: EntitySummary, target: HTMLElement, declared: HTMLElement) {
-  target.replaceChildren(el("span", "muted", t("popover.loading")));
-  try {
-    const own = await detail(entity.key);
-    const line = declaredLine(own.kind, own.declared);
-    if (line !== null) {
-      declared.textContent = line;
-      declared.hidden = false;
-    }
-    // In a popover the file is not the page's: every place names its file.
-    const all = places(own).map(p => ({ ...p, file: true }));
-    if (all.length === 0) {
-      // An item or a parameter is defined by its module, not by code: its kind and its path, leading to its page.
-      const forms = formsDefinition(own);
-      if (forms === null) {
-        target.replaceChildren(el("span", "muted", t("popover.noDefinition")));
-        return;
-      }
-      const path = el("a", "mono", forms.path);
-      path.href = entityHref(own.key);
-      target.replaceChildren(el("span", null, t(forms.kindKey) + " "), path);
-      return;
-    }
-    const list = el("ul");
-    for (const place of all) {
-      const item = el("li");
-      item.appendChild(html(placeHtml(place, own, null)));
-      list.appendChild(item);
-    }
-    target.replaceChildren(list);
-  } catch (e) {
-    target.replaceChildren(el("span", "muted", t("error.message", { error: errorMessage(e) })));
-  }
-}
-
-/**
- * An entity with its declared type, its uses in this file when [uses] gives them (stepped through from the clicked
- * one), and its two ways out: its places and who uses it.
- */
-function entityBlock(entity: EntitySummary, options?: NameOptions, usesLine?: HTMLElement) {
-  const block = el("div", "target");
-  block.appendChild(entityHeader(entity, options));
-  const declared = el("div", "declared mono");
-  declared.hidden = true;
-  block.appendChild(declared);
-  if (usesLine) block.appendChild(usesLine);
-  const definitions = el("div", "definitions");
-  // The link reads as the entity page's section it opens.
-  const uses = el("a", null, t("usage.title"));
-  uses.href = `entity.html?key=${encodeURIComponent(entity.key)}${langSuffix()}`;
-  const actions = el("div", "actions");
-  actions.appendChild(uses);
-  block.append(definitions, actions);
-  // Once its places are in, the popover is as wide as they make it: placed again, it keeps its margins.
-  definitionLinks(entity, definitions, declared).then(() => { if (anchor) placePopover(anchor); });
-  return block;
-}
-
-// ---- the uses of the popover's entity in the file ------------------------------------------------------------------
-
-/** The uses of the open popover's entity: its occurrences in reading order and the current one; null when none is marked. */
-let uses: { order: number[]; current: number; position: HTMLElement } | null = null;
-
-function setMarked(index: number, mark: boolean, current: boolean) {
-  for (const piece of piecesOf.get(index) ?? []) {
-    piece.classList.toggle("in-use", mark);
-    piece.classList.toggle("in-use-current", mark && current);
-  }
-}
-
-/** Marks every occurrence of the file's entity [entity], [clicked] as the current one; the popover's line that steps through them. */
-function markUses(entity: number, clicked: number) {
-  const order = occurrencesOf(view.occurrences, entity);
-  const current = Math.max(0, order.indexOf(clicked));
-  const line = el("div", "file-uses");
-  line.appendChild(el("span", null, t("popover.uses", { count: order.length })));
-  const position = el("span", "muted");
-  const step = (delta: number, label: string, text: string) => {
-    const button = el("button", "step", text);
-    button.type = "button";
-    button.title = label;
-    button.setAttribute("aria-label", label);
-    button.disabled = order.length < 2;
-    button.addEventListener("click", () => stepUse(delta));
-    return button;
-  };
-  line.append(step(-1, t("popover.previous"), "‹"), position, step(1, t("popover.next"), "›"));
-  uses = { order, current, position };
-  order.forEach((index, i) => setMarked(index, true, i === current));
-  showPosition();
-  return line;
-}
-
-function showPosition() {
-  if (uses) uses.position.textContent = t("popover.usePosition", { position: uses.current + 1, count: uses.order.length });
-}
-
-/** Moves the current use [delta] steps, round the file, scrolls to it and brings the popover under it. */
-function stepUse(delta: number) {
-  if (!uses) return;
-  setMarked(uses.order[uses.current], true, false);
-  uses.current = (uses.current + delta + uses.order.length) % uses.order.length;
-  setMarked(uses.order[uses.current], true, true);
-  showPosition();
-  const piece = piecesOf.get(uses.order[uses.current])?.[0];
-  if (!piece) return;
-  piece.scrollIntoView({ block: "center" });
-  placePopover(piece);
-}
-
-function clearUses() {
-  if (!uses) return;
-  for (const index of uses.order) setMarked(index, false, false);
-  uses = null;
-}
-
-/** The occurrence whose uses are marked, [marked]: the one of the name under the click. */
-function occurrenceBlock(o: FileOccurrence, index: number, marked: number | null) {
-  const block = el("div", "occurrence");
-  const status = el("div");
-  status.appendChild(html(statusBadge(o.status, o.reason)));
-  if (o.roles.length) {
-    const roles = el("span", "muted", o.roles.map(roleLabel).join(", "));
-    roles.title = o.roles.join(", ");
-    status.appendChild(roles);
-  }
-  block.appendChild(status);
-  if (o.entity !== null) {
-    block.appendChild(entityBlock(view.entities[o.entity], undefined, index === marked ? markUses(o.entity, index) : undefined));
-  } else if (o.candidates.length) {
-    block.appendChild(el("div", "muted", t("popover.candidates")));
-    // Candidates are often overloads: their parameter lists show as much as tells them apart.
-    const candidates = o.candidates.map(index => view.entities[index]);
-    const options = listNameOptions(candidates);
-    for (const candidate of candidates) block.appendChild(entityBlock(candidate, options(candidate)));
-  } else {
-    block.appendChild(el("div", "muted", t("popover.noEntity")));
-  }
-  return block;
-}
-
-function openPopover(piece: HTMLElement) {
-  const popover = document.getElementById("popover")!;
-  clearUses();
-  const indexes = piece.dataset.o!.split(",").map(Number);
-  // A piece may lie under several names (`l_pair.a` is the record's and the field's): the innermost is the one clicked.
-  const marked = innermost(view.occurrences, indexes);
-  popover.replaceChildren(...indexes.map(i => occurrenceBlock(view.occurrences[i], i, marked)));
-  popover.hidden = false;
-  placePopover(piece);
-}
-
-/** The piece of code the open popover is under. */
-let anchor: HTMLElement | null = null;
-
-/**
- * The popover under [piece], inside the page's width with a margin on both sides: on a narrow screen across it, else
- * starting under the piece and moved left as far as its width needs.
- */
-function placePopover(piece: HTMLElement) {
-  const popover = document.getElementById("popover")!;
-  anchor = piece;
-  const box = piece.getBoundingClientRect();
-  const width = document.documentElement.clientWidth;
-  if (NARROW.matches) {
-    popover.style.width = `${width - 2 * MARGIN}px`;
-    popover.style.left = `${window.scrollX + MARGIN}px`;
-  } else {
-    popover.style.width = "";
-    popover.style.left = `${Math.max(MARGIN, Math.min(box.left + window.scrollX, window.scrollX + width - popover.offsetWidth - MARGIN))}px`;
-  }
-  popover.style.top = `${box.bottom + window.scrollY + 4}px`;
-}
-
-/** The popover's least distance from the page's edges, in pixels. */
-const MARGIN = 8;
-
-function closePopover() {
-  document.getElementById("popover")!.hidden = true;
-  anchor = null;
-  clearUses();
-}
-
-document.addEventListener("click", e => {
-  const piece = (e.target as Element).closest<HTMLElement>(".occ");
-  if (piece) { openPopover(piece); return; }
-  if (!(e.target as Element).closest("#popover")) closePopover();
+gotoDialog.addEventListener("close", () => {
+  const line = Number(gotoDialog.querySelector<HTMLInputElement>("input")!.value);
+  if (gotoDialog.returnValue !== "go" || !line) return;
+  history.pushState(null, "", "#L" + line);
+  highlight(line);
+  names.focusLine(line);
 });
-document.addEventListener("keydown", e => { if (e.key === "Escape") closePopover(); });
+document.getElementById("gotoLine")!.addEventListener("click", askLine);
+
+// `n` and `N` move to the next and previous name, `g` asks for a line; never while typing.
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || gotoDialog.open || (e.target as Element).closest("input, textarea, select, [contenteditable]")) return;
+  if (e.key === "n" || e.key === "N") {
+    e.preventDefault();
+    names.step(e.key === "n" ? 1 : -1);
+  } else if (e.key === "g") {
+    e.preventDefault();
+    askLine();
+  }
+});
+
 window.addEventListener("hashchange", () => {
   const match = /^#L(\d+)$/.exec(location.hash);
   if (match) highlight(Number(match[1]));
@@ -592,6 +393,7 @@ window.addEventListener("popstate", () => {
 (async () => {
   await initI18n();
   showBanner();
+  document.getElementById("fileKeys")!.innerHTML = t("file.keys");
   const header = document.getElementById("header")!;
   if (!path) { header.textContent = t("file.missingPath"); return; }
   const { name, folder } = fileTitleParts(path);

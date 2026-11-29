@@ -11,10 +11,22 @@ import {segmentClass, segmentsByLine} from "./file-view";
 import {entityHref, esc, getOrPut, lineHref} from "./html";
 import {formatNumber, t} from "./i18n";
 import {markBusy, markDone} from "./region";
+import type {NameFocus} from "./code-focus";
+import {setupNameFocus} from "./code-focus";
+import {createInspector} from "./inspector";
 
 // An entity's own code, cut from its file with the file's colors and numbers, and the ways out to the whole of the
 // object it is in: that object's first line, kept on top; the lines above and below, opening in place; the object's
-// own code page, the entity's lines marked; its members beside the code. File text only enters the DOM as text nodes.
+// own code page, the entity's lines marked; its members beside the code. Its names open the inspector, which takes
+// the members' place while open. File text only enters the DOM as text nodes.
+
+/** The names of the code shown, from the keyboard. */
+let names: NameFocus | null = null;
+
+/** Moves to the next ([delta] 1) or previous (-1) name of the code shown. */
+export function stepCodeName(delta: 1 | -1) {
+  names?.step(delta);
+}
 
 /** Lines a fold adds at a time. */
 const FOLD_STEP = 20;
@@ -87,9 +99,15 @@ export async function showEntityCode(target: HTMLElement, entity: EntityDetail, 
   const context = codeContext(objectsOf(shown, code), view.lines.length, shown);
   target.innerHTML = toolsHtml(halves, shown, context, view) + (view.stale ? `<p class="warn inline">${esc(t("source.stale"))}</p>` : "") +
     fromHtml(shown, context) +
-    `<div class="code-layout"><div class="code-main"></div>${code.forms ? formsOutlineHtml(shown, context, code.forms) : outlineHtml(entity, shown, context)}</div>` +
+    `<div class="code-layout"><div class="code-main"></div><aside class="code-inspector" hidden></aside>` +
+    `${code.forms ? formsOutlineHtml(shown, context, code.forms) : outlineHtml(entity, shown, context)}</div>` +
     `<p class="muted code-keys">${t("code.keys")}</p>`;
-  target.querySelector(".code-main")!.append(...codeNodes(view, shown, context));
+  const main = target.querySelector<HTMLElement>(".code-main")!;
+  const pieces = new Map<number, HTMLElement[]>();
+  main.append(...codeNodes(view, shown, context, pieces));
+  const inspector = createInspector(target.querySelector<HTMLElement>(".code-inspector")!);
+  names = setupNameFocus(main, piece => inspector.open(piece, { view, pieces }));
+  names.reset();
   if (code.forms) showFormsOutline(target, shown, code.forms);
   for (const button of target.querySelectorAll<HTMLButtonElement>("button[data-half]")) {
     button.addEventListener("click", () => {
@@ -164,12 +182,13 @@ function showFormsOutline(target: HTMLElement, shown: CodeHalf, forms: FormsFile
 }
 
 /** The context line, the folds and the lines of [shown]. */
-function codeNodes(view: FileView, shown: CodeHalf, context: CodeContext): HTMLElement[] {
-  const segments = segmentsByLine(view.lines, [], view.colors);
+function codeNodes(view: FileView, shown: CodeHalf, context: CodeContext, pieces: Map<number, HTMLElement[]>): HTMLElement[] {
+  const segments = segmentsByLine(view.lines, view.occurrences, view.colors);
   const marked = markedLines(location.hash);
   const row = (number: number) => {
     const line = document.createElement("div");
     line.className = "ln";
+    line.dataset.line = String(number);
     if (marked && number >= marked.from && number <= marked.to) line.classList.add("hl");
     const anchor = document.createElement("a");
     anchor.className = "num";
@@ -183,8 +202,14 @@ function codeNodes(view: FileView, shown: CodeHalf, context: CodeContext): HTMLE
     for (const segment of segments.get(number) ?? []) {
       if (segment.from > at) code.append(text.slice(at, segment.from));
       const piece = document.createElement("span");
-      piece.className = segmentClass(segment, []);
+      piece.className = segmentClass(segment, view.occurrences);
       piece.textContent = text.slice(segment.from, segment.to);
+      if (segment.occurrences.length) {
+        piece.dataset.o = segment.occurrences.join(",");
+        piece.tabIndex = -1;
+        piece.setAttribute("role", "button");
+        for (const index of segment.occurrences) getOrPut(pieces, index, () => []).push(piece);
+      }
       code.append(piece);
       at = segment.to;
     }

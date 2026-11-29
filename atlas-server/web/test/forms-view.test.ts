@@ -141,7 +141,7 @@ describe("Forms names", () => {
     const code = { kind: "FORMS_ITEM", display: "DATA_DESK/EVENTS/CODE", formsItem: { database: true, kind: "TEXT_ITEM", columnName: "",
       read: true, insertWrite: true, updateWrite: true } };
     expect(formsDefinition(code)).toEqual({ kindKey: "formsItemKind.TEXT_ITEM", path: "DATA_DESK/EVENTS/CODE" });
-    expect(formsDefinition({ kind: "FORMS_PARAMETER", display: "DATA_DESK/P_MODE" })).toEqual({ kindKey: "popover.formsParameter", path: "DATA_DESK/P_MODE" });
+    expect(formsDefinition({ kind: "FORMS_PARAMETER", display: "DATA_DESK/P_MODE" })).toEqual({ kindKey: "inspector.formsParameter", path: "DATA_DESK/P_MODE" });
     expect(formsDefinition({ kind: "FORMS_GLOBAL", display: ":GLOBAL.ROUTE_USER" })).toBeNull();
   });
 });
