@@ -177,7 +177,9 @@ class AtlasIndex(
      * whole filtered set: roles under the status filter only, statuses under the role filter only. With [side], only
      * the rows on that side of [key] ([UsageSide]: in the units whose entity is [key], a package's or type's spec and
      * body, or elsewhere), and the facets count that side. With [sides], `bySide` counts both sides under the role and
-     * status filters, and each row's [UnitRef.entity] names the program it is in.
+     * status filters, and each row's [UnitRef.entity] names the program it is in. With [container], the page lists only
+     * the rows in that container (`occurrence.container_entity_id`), as a group of [groupUsages] by `CONTAINER` holds
+     * them; the total and the facets still count every row.
      */
     fun occurrences(
         key: String,
@@ -185,32 +187,35 @@ class AtlasIndex(
         after: Long? = null,
         limit: Int = 100,
         side: UsageSide? = null,
-        sides: Boolean = false
+        sides: Boolean = false,
+        container: UsageContainer? = null
     ): Answer<OccurrencePage?> {
         if (limit !in 1..500) throw InvalidQueryException(LIMIT_UP_TO_500)
         val roleFilter = usageRoles(filter.roles, filter.statuses)
         return read { connection, _ ->
-            UsageReader(connection).occurrences(key, roleFilter, filter, side, sides, after, limit)
+            UsageReader(connection).occurrences(key, roleFilter, filter, side, sides, after, limit, container)
         }
     }
 
     /**
      * The rows [occurrences] lists for the same arguments, grouped and counted as [groupOccurrences] groups: `ROLE`
      * counts a row under each of its roles the role filter keeps, `ENTITY` is the matched entity (on a row through a
-     * view, the view or view column). Null when there is no such entity.
+     * view, the view or view column). With [side], only the rows on that side, as [occurrences] keeps them. Null when
+     * there is no such entity.
      */
     fun groupUsages(
         key: String,
         dimensions: List<GroupDimension>,
         filter: UsageFilter = UsageFilter(),
         limit: Int = 100,
-        offset: Int = 0
+        offset: Int = 0,
+        side: UsageSide? = null
     ): Answer<GroupPage?> {
         checkGroups(dimensions, limit)
         checkOffset(offset)
         val roleFilter = usageRoles(filter.roles, filter.statuses)
         return read(timed = true) { connection, _ ->
-            UsageReader(connection).groupUsages(key, roleFilter, filter, dimensions, offset, limit)
+            UsageReader(connection).groupUsages(key, roleFilter, filter, dimensions, offset, limit, side)
         }
     }
 

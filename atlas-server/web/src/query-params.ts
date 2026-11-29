@@ -39,13 +39,18 @@ export function modeChosen(view: string, dimensions: string[]): QueryParams {
   return view === "groups" && groupBy ? { mode: "groups", groupBy } : {};
 }
 
+/** What groups are by when no dimension is chosen: the routine using it for one entity, else the entity used. */
+export function defaultGroupBy(params: QueryParams) {
+  return params.entity ? "CONTAINER" : "ENTITY";
+}
+
 /**
  * The query of the page's [search] string: every parameter but `lang` and those with an empty value (an empty value
- * is no filter), and `groupBy` `ENTITY` for groups without dimensions.
+ * is no filter), and the [defaultGroupBy] for groups without dimensions.
  */
 export function paramsOf(search: string): QueryParams {
   const params: QueryParams = {};
   for (const [name, value] of new URLSearchParams(search)) if (value !== "" && name !== "lang") params[name] = value;
-  if (params.mode === "groups" && !params.groupBy) params.groupBy = "ENTITY";
+  if (params.mode === "groups" && !params.groupBy) params.groupBy = defaultGroupBy(params);
   return params;
 }

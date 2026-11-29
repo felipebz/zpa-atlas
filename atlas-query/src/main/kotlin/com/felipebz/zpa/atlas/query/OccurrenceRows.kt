@@ -11,7 +11,7 @@ import java.sql.ResultSet
 /** One occurrence a listing keeps; [inside] for "who uses": its unit is the asked entity's own ([UsageSide.INSIDE]). */
 internal class Hit(
     val id: Long, val matched: Long?, val viaCandidate: Boolean, val viaView: Boolean, val roles: List<String>, val status: String,
-    val inside: Boolean = false
+    val inside: Boolean = false, val container: Long? = null
 )
 
 /** The hit an occurrence hit several ways reports: not added by [Scope.VIEWS] first, then direct before candidate. */

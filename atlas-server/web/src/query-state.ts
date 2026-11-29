@@ -16,7 +16,7 @@ interface PageState {
   opened: QueryParams | null;
   /** Only the latest run fills the answer. */
   generation: number;
-  /** The dimensions grouped last, offered again when the answer goes back from the list to groups. */
+  /** The dimensions grouped last (none yet: empty), offered again when the answer goes back from the list to groups. */
   lastGroupBy: string;
   /** The dimensions the mode bar offers, from the code lists. */
   dimensions: string[];
@@ -26,7 +26,7 @@ interface PageState {
   focus: string | null;
 }
 
-export const state: PageState = { current: null, opened: null, generation: 0, lastGroupBy: "ENTITY", dimensions: [], keptName: null, focus: null };
+export const state: PageState = { current: null, opened: null, generation: 0, lastGroupBy: "", dimensions: [], keptName: null, focus: null };
 /** The entity each suggest field has picked, by its parameter. */
 export const picks: Record<string, EntitySummary | null> = { entity: null, container: null };
 /** The text typed in each suggest field before it picked, put back when the pick is removed. */

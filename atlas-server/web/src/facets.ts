@@ -15,7 +15,7 @@ export function renderChips(id: string, counts: Count[], selected: Set<string>, 
  * one pressed from the keyboard gets the focus back ([refocus]).
  */
 export function focusedChip(scope: string) {
-  const button = document.activeElement?.closest<HTMLElement>(`${scope} button.chip, ${scope} button[data-side]`);
+  const button = document.activeElement?.closest<HTMLElement>(`${scope} button.chip, ${scope} button[data-side], ${scope} button[data-grouping]`);
   return button ? chipSelector(scope, button) : null;
 }
 

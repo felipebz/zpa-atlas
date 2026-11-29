@@ -1,10 +1,9 @@
 import type {Answer, CodeAt, EntitySummary} from "./api";
 import {api, ApiFailure} from "./api";
-import {showBanner} from "./banner";
 import type {NameOptions} from "./entity-html";
 import {entityLink, kindBadge, kindLabel, listNameOptions, nameHtml, originLabel, statusBadge} from "./entity-html";
-import {entityHref, esc, lineHref, scrollTable, stackCell} from "./html";
-import {formatList, formatNumber, initI18n, t} from "./i18n";
+import {esc, lineHref, scrollTable, stackCell} from "./html";
+import {formatList, formatNumber, t} from "./i18n";
 import type {Phrase} from "./impact-words";
 import {distanceText, nameShape, pathEnd, pathLine, reachPhrase, summaryPhrase, triggerNote} from "./impact-words";
 import type {ImpactAnswer, ImpactTab, ImpactTrigger, ImpactView, NodeGroup, TreeItem} from "./impact-model";
@@ -15,26 +14,26 @@ import {
     groupByOwner,
     hopOf,
     hopPlace,
+    impactViewSearch,
     MAX_DEPTH,
     nodeText,
     pathOf,
     pathText,
     readState,
     shownNodes,
-    stateSearch,
     STOPS,
     viewOf
 } from "./impact-model";
-import {shownNameText} from "./names";
-import {setPageTitle} from "./project";
+import {listParameterDetail, shownNameText} from "./names";
 import {announce, markBusy, markDone, showFailure} from "./region";
+import {selectTab, setupTabs} from "./tabs";
 import {showReach} from "./answer-head";
 import type {UrlChange} from "./url-state";
 import {onUrlChange, writeUrl} from "./url-state";
 
-// The impact page: the whole graph of an entity, loaded once; its options, tab and filters live in the URL.
+// The impact of an entity, a view of its page: the whole graph, loaded once when the view first opens; its options,
+// tab and filters live in the page's address beside the page's own.
 
-const lang = new URLSearchParams(location.search).get("lang");
 const state = readState(location.search);
 const options = document.getElementById("options") as HTMLFormElement;
 const groupsElement = document.getElementById("groups")!;
@@ -69,7 +68,7 @@ let loaded: { key: string | null; maxDepth: number; triggers: boolean } | null =
 
 /** The page's address from its state: a step of its own for options applied, the current one for a tab or a filter. */
 function writeState(change: UrlChange = "replace") {
-  writeUrl("impact.html" + stateSearch(state, lang), change);
+  writeUrl("entity.html" + impactViewSearch(location.search, state), change);
 }
 
 // ---- loading ------------------------------------------------------------------------------------------------------
@@ -113,7 +112,6 @@ async function load(change: UrlChange) {
 function showLoadFailure(e: unknown, title: HTMLElement, summary: HTMLElement) {
   const smaller = Math.max(1, Math.floor(state.maxDepth / 2));
   const failure = e instanceof ApiFailure ? e.body : {};
-  if (!page.view) setPageTitle(t(e instanceof ApiFailure && e.status === 404 ? "page.impact.titleFailed" : "page.impact.titleError"));
   const target = document.createElement("p");
   if (failure.timeout) target.textContent = t("impact.timeout", { depth: smaller });
   else if (failure.tooLarge) target.textContent = t("impact.tooLarge", { count: failure.nodes ?? 0, limit: failure.limit ?? 0, depth: smaller });
@@ -125,18 +123,10 @@ function showLoadFailure(e: unknown, title: HTMLElement, summary: HTMLElement) {
   }
 }
 
-/**
- * The header: "Impact of NAME" (the short name, linking to the entity's page) with its kind and schema muted, what the
- * page lists, and where the walk starts from, in words.
- */
+/** The head of the view: what it lists, and where the walk starts from, in words (the entity's page names the entity). */
 function renderHead(view: ImpactView) {
-  setPageTitle(t("page.impact.titleWith", { name: view.entity.name }));
   const entity = view.entity;
-  const schema = entity.display.includes(".") ? entity.display.slice(0, entity.display.indexOf(".")) : null;
-  const name = `<a href="${entityHref(entity.key)}">${nameHtml(entity, { ...nameShape(entity), noBadge: true, noBodyBadge: true })}</a>`;
-  document.getElementById("title")!.innerHTML = `<h1>${phraseHtml({ key: "impact.title", params: {} }, { name })}</h1>` +
-    `<p class="impact-of muted">${kindBadge(entity.kind)}${schema ? ` <span>${esc(t("entity.schema", { schema }))}</span>` : ""}</p>` +
-    `<p class="impact-what">${esc(t("impact.what"))}</p>`;
+  document.getElementById("title")!.innerHTML = `<p class="impact-what">${esc(t("impact.what"))}</p>`;
   // The spec and the body are two items of the list, so that it reads with one "and", before its last item.
   const parts = [kindLabel(entity.kind), ...view.included.flatMap(scope =>
     scope === "IMPLEMENTATIONS" ? [t("impact.from.SPEC"), t("impact.from.BODY")] : [t("impact.from." + scope)])];
@@ -212,9 +202,8 @@ function renderNodes() {
   for (const tab of nodes.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
     tab.textContent = tab.dataset.tab === "entries" ? t("impact.tab.entries", { count: entries })
       : t(tab.dataset.tab === "tree" ? "impact.tab.tree" : "impact.tab.all", { count: view.nodes.length });
-    tab.setAttribute("aria-selected", String(tab.dataset.tab === state.tab));
-    tab.classList.toggle("on", tab.dataset.tab === state.tab);
   }
+  selectTab(nodes.querySelector<HTMLElement>(".tabs")!, "tab", state.tab);
   const shown = shownNodes(view, state);
   renderToolbar(view, shown.length);
   page.tree = null;
@@ -266,13 +255,6 @@ function renderToolbar(view: ImpactView, shown: number) {
 
 document.getElementById("nodes")!.addEventListener("click", e => {
   const target = e.target as Element;
-  const tab = target.closest<HTMLElement>("[data-tab]");
-  if (tab) {
-    state.tab = (["all", "tree"].includes(tab.dataset.tab!) ? tab.dataset.tab : "entries") as ImpactTab;
-    writeState();
-    renderNodes();
-    return;
-  }
   if (target.closest("[data-clear=depth]")) {
     state.depth = null;
     writeState();
@@ -300,6 +282,12 @@ document.getElementById("nodes")!.addEventListener("click", e => {
   }
   const more = target.closest<HTMLButtonElement>("button.more-rows");
   if (more) buildRows(more.closest<HTMLDetailsElement>("details.ngroup")!);
+});
+
+setupTabs(document.querySelector<HTMLElement>("#nodes .tabs")!, "tab", value => {
+  state.tab = (["all", "tree"].includes(value) ? value : "entries") as ImpactTab;
+  writeState();
+  renderNodes();
 });
 
 document.getElementById("toolbar")!.addEventListener("change", e => {
@@ -408,16 +396,20 @@ function togglePath(button: HTMLButtonElement) {
   }
   const view = page.view!;
   const { hops, target } = pathOf(view, Number(row.dataset.node));
+  // Overloads of one name often follow each other on a path: each shows as much of its parameters as tells it apart.
+  const named = [...hops.map(hop => pathLine(t, view, hop).entity).filter((e): e is EntitySummary => e !== null), target];
+  const detail = listParameterDetail(named);
+  const shape = (entity: EntitySummary) => ({ ...nameShape(entity), parameters: detail(entity) });
   const lines = hops.map(hop => {
     const line = pathLine(t, view, hop);
-    const name = line.entity ? entityLink(line.entity, nameShape(line.entity)) : `<span class="mono">${esc(line.name)}</span>`;
+    const name = line.entity ? entityLink(line.entity, shape(line.entity)) : `<span class="mono">${esc(line.name)}</span>`;
     const notes = [hopAtHtml(line),
       `<span class="muted mono">${esc(line.path)}</span>`];
     if (line.fires) notes.push(esc(line.fires));
     if (line.status) notes.push(statusBadge(hop.status));
     return `<li>${name} <span class="muted">·</span> ${notes.join(" ")}</li>`;
   });
-  lines.push(`<li>${entityLink(target, nameShape(target))} <span class="muted">(${esc(pathEnd(t, view, target))})</span></li>`);
+  lines.push(`<li>${entityLink(target, shape(target))} <span class="muted">(${esc(pathEnd(t, view, target))})</span></li>`);
   row.insertAdjacentHTML("afterend", `<tr class="path"><td class="pad"></td><td class="whole" colspan="${row.children.length - 1}">` +
     `<p class="muted">${esc(t("impact.path.title"))}</p><ol class="hops">${lines.join("")}</ol></td></tr>`);
 }
@@ -569,6 +561,8 @@ options.addEventListener("submit", e => {
 
 // Back or forward to another address of the page: another graph is fetched, another tab or filter only drawn.
 onUrlChange(() => {
+  // Before the view first opens there is no graph to follow the address.
+  if (!loaded) return;
   Object.assign(state, readState(location.search));
   if (!state.key) return;
   if (loaded?.key !== state.key || loaded.maxDepth !== state.maxDepth || loaded.triggers !== state.triggers) void load("replace");
@@ -578,13 +572,8 @@ options.addEventListener("change", e => {
   if ((e.target as HTMLInputElement).name === "triggers") options.requestSubmit();
 });
 
-(async () => {
-  await initI18n();
-  showBanner();
-  if (!state.key) {
-    setPageTitle(t("page.impact.titleMissing"));
-    document.getElementById("title")!.textContent = t("entity.missingKey");
-    return;
-  }
-  await load("replace");
-})();
+/** Opens the view: the graph loads the first time, as the address says; later it stays as the reader left it. */
+export function openImpact() {
+  if (loaded || !state.key) return;
+  void load("replace");
+}

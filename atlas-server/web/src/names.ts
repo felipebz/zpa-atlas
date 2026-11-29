@@ -237,11 +237,12 @@ export function shownNameText(entity: Named, shape?: NameShape) {
 
 /**
  * The keys of the [entities] of one list whose name, shown as [shape] says, reads like another entity's (a spec and
- * its body count as one).
+ * its body count as one). Two short lists cut after the same names read alike whatever the count of the rest
+ * (`RUN(P_A, … +2)`, `RUN(P_A, … +3)`): the names that tell them apart are the ones cut.
  */
 export function readAlike(entities: Named[], shape?: NameShape) {
   const owners = new Map<string, Set<string>>();
-  const texts = entities.map(entity => shownNameText(entity, shape));
+  const texts = entities.map(entity => shownNameText(entity, shape).replace(/, …\u00a0\+\d+\)/g, ", …)"));
   entities.forEach((entity, i) => {
     const keys = owners.get(texts[i]) ?? new Set<string>();
     keys.add(parentKeyOf(entity.key));

@@ -1,7 +1,7 @@
 // What the impact page computes from a graph, without the DOM: the answer's types, the page state in its URL, the
 // path of a node, the groups of nodes, the tree of first uses and the CSV.
 
-import type { CodeAt, Count, EntitySummary } from "./api";
+import type {CodeAt, Count, EntitySummary} from "./api";
 
 /** One event of a trigger node: as `TriggerEvent` without the trigger. */
 export interface ImpactTriggerEvent {
@@ -133,6 +133,21 @@ export function readState(search: string): ImpactState {
     depth: positive(params.get("depth"), MAX_DEPTH),
     certain: params.get("certain") === "true"
   };
+}
+
+/** The parameters of the address that [stateSearch] writes for the impact's options, tab and filters. */
+const IMPACT_PARAMS = new Set(["triggers", "maxDepth", "tab", "stop", "depth", "certain"]);
+
+/**
+ * The entity page's [search] showing [state]'s impact: its other parameters kept (the uses' filters, the language),
+ * the impact's set as [stateSearch] sets them, and the impact view.
+ */
+export function impactViewSearch(search: string, state: ImpactState) {
+  const params = new URLSearchParams(search);
+  for (const name of IMPACT_PARAMS) params.delete(name);
+  for (const [name, value] of new URLSearchParams(stateSearch(state))) if (IMPACT_PARAMS.has(name)) params.set(name, value);
+  params.set("view", "impact");
+  return "?" + params;
 }
 
 /** The search string of [state], defaults left out, [lang] kept: what [readState] reads back. */

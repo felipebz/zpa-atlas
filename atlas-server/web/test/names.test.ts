@@ -383,6 +383,13 @@ describe("readAlike", () => {
     expect([...readAlike([first, firstBody, second, other])]).toEqual([first.key, firstBody.key, second.key]);
     expect([...readAlike([first, firstBody, other])]).toEqual([]);
   });
+
+  it("marks two overloads cut after the same names whatever the count of the rest: the names cut tell them apart", () => {
+    const nine = named(`db:HR.PACK_TEXT.FORMAT_MSG(${NINE})`, "FORMAT_MSG");
+    const ten = named(`db:HR.PACK_TEXT.FORMAT_MSG(${NINE},P_EXTRA IN NUMBER)`, "FORMAT_MSG");
+    expect([...readAlike([nine, ten])]).toEqual([nine.key, ten.key]);
+    expect(listParameterDetail([nine, ten])(ten)).toBe("names");
+  });
 });
 
 describe("listParameterDetail", () => {

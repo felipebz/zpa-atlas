@@ -9,7 +9,11 @@ sure it is; [Concepts](concepts.md) explains how to read that.
 An object's page lists every use of it in the code, each with its line, how it is used (called, read, written, inserted,
 used as a type…) and how sure Atlas is of it. The uses of a table include `select *`, the column lists of `INSERT`s and
 the triggers that fire on it; the uses of a routine include every overload's calls. A package's uses come grouped by the
-program that makes them, those from outside the package first.
+program that makes them, those from outside the package first. An object with more uses than one page holds lists the
+routines that use it, the most uses first, each opening on its own uses.
+
+A column, a table, a variable or a parameter also counts its uses by the kind of SQL statement they are in and by role,
+under **Reads and writes**: how many `UPDATE`s write it, how many queries read it, how much PL/SQL reads it outside SQL.
 
 ![A function's page: its declaration, its parameters and the code that calls it](images/entity.png)
 
@@ -57,7 +61,8 @@ This answers more than one question:
 
 Each place is compared with the column's size, or with one you type, to answer "what breaks if the column becomes
 40?": a target *smaller* than that size, one whose *caller decides*, one *not known*, one that *fits*, one that
-*follows the column*. A click on a row shows its declaration and the call the value comes through.
+*follows the column*. A click on a row shows its declaration and the call the value comes through. A column without a
+size to compare with, such as a `DATE`, lists its places without that comparison.
 
 Places where the value is only part of a longer text (`'Order ' || code`) are left out until you ask for them: the
 target there holds more than the column, and the row says how much room is left. The other way round, a variable's

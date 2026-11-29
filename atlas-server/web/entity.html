@@ -7,35 +7,15 @@
 <main id="main" tabindex="-1" class="entity">
   <section id="header" class="ent-head card"></section>
   <section id="documentation" class="ent-doc"></section>
-  <div class="ent-layout">
-    <nav id="sections" class="ent-sections" data-i18n-title="entity.sections"></nav>
-    <div id="content">
+  <div class="ent-tabs" id="tabs" hidden></div>
+  <div id="content">
+    <div id="view-overview" class="ent-view" role="tabpanel" data-view="overview">
       <section id="forms" class="sec"></section>
       <section id="formsData" class="sec"></section>
       <section id="formsGlobal" class="sec"></section>
       <div id="contents"></div>
       <section id="parameters" class="sec"></section>
-      <section id="overloads" class="sec"></section>
-      <section id="values" class="sec"></section>
-      <section id="places" class="sec"></section>
-      <section id="written" class="sec"></section>
       <section id="receives" class="sec"></section>
-      <section id="usage" class="sec" hidden>
-        <h2 data-i18n="usage.title"></h2>
-        <p class="sec-line" data-i18n="usage.line"></p>
-        <div id="side"></div>
-        <div id="scope"></div>
-        <div id="roleChips"></div>
-        <div id="statusChips"></div>
-        <p class="muted" id="total"></p>
-        <div id="usesCertainty"></div>
-        <div id="usesReach"></div>
-        <p class="uses-gap" id="usesGap" hidden></p>
-        <p class="warn inline" id="usesError" role="alert" hidden></p>
-        <div id="direct"></div>
-        <section id="ambiguous" hidden><h3 data-i18n="usage.ambiguous"></h3><div id="ambiguousRows"></div></section>
-        <button id="more" data-i18n="usage.more" hidden></button>
-      </section>
       <section id="relations" class="sec"></section>
       <section id="triggers" class="sec"></section>
       <section id="viewReads" class="sec"></section>
@@ -44,6 +24,57 @@
       <section id="viewColumns" class="sec"></section>
       <section id="keys" class="sec"></section>
       <section id="referencedBy" class="sec"></section>
+    </div>
+    <div id="view-uses" class="ent-view" role="tabpanel" data-view="uses" hidden>
+      <section id="usage" class="sec" hidden>
+        <h2 data-i18n="usage.title"></h2>
+        <p class="sec-line" data-i18n="usage.line"></p>
+        <div id="side"></div>
+        <div id="scope"></div>
+        <div id="roleChips"></div>
+        <div id="statusChips"></div>
+        <div id="grouping"></div>
+        <p class="muted" id="total"></p>
+        <div id="usesCertainty"></div>
+        <div id="usesReach"></div>
+        <p class="uses-gap" id="usesGap" hidden></p>
+        <p class="warn inline" id="usesError" role="alert" hidden></p>
+        <div id="usesGroups" hidden></div>
+        <div id="direct"></div>
+        <section id="ambiguous" hidden><h3 data-i18n="usage.ambiguous"></h3><div id="ambiguousRows"></div></section>
+        <button id="more" data-i18n="usage.more" hidden></button>
+      </section>
+    </div>
+    <div id="view-reads" class="ent-view" role="tabpanel" data-view="reads" hidden>
+      <section id="readsWrites" class="sec"></section>
+      <section id="values" class="sec"></section>
+    </div>
+    <div id="view-flow" class="ent-view" role="tabpanel" data-view="flow" hidden>
+      <section id="written" class="sec"></section>
+    </div>
+    <div id="view-size" class="ent-view" role="tabpanel" data-view="size" hidden>
+      <section id="places" class="sec"></section>
+    </div>
+    <div id="view-impact" class="ent-view impact-page" role="tabpanel" data-view="impact" hidden>
+      <section id="head" class="card">
+        <div id="title"></div>
+        <form id="options" class="options" autocomplete="off">
+          <label class="check"><input type="checkbox" name="triggers"> <span data-i18n="impact.triggers"></span></label>
+          <label class="field"><span data-i18n="impact.maxDepth"></span> <input type="number" name="maxDepth" min="1" max="50" required></label>
+          <button data-i18n="impact.apply"></button>
+        </form>
+        <p id="included" class="muted"></p>
+      </section>
+      <section id="summary" class="card" hidden></section>
+      <section id="nodes" class="card" hidden>
+        <div class="tabs">
+          <button type="button" role="tab" data-tab="entries" aria-controls="groups"></button>
+          <button type="button" role="tab" data-tab="all" aria-controls="groups"></button>
+          <button type="button" role="tab" data-tab="tree" aria-controls="groups"></button>
+        </div>
+        <div id="toolbar" class="toolbar"></div>
+        <div id="groups" role="tabpanel"></div>
+      </section>
     </div>
   </div>
 </main>

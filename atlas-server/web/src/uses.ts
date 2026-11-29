@@ -5,6 +5,7 @@ import {codeLineNode} from "./code-line";
 import {
     entityLink,
     kindBadge,
+    listNameOptions,
     nameHtml,
     originLabel,
     roleLabel,
@@ -86,7 +87,7 @@ export function usesBlock(context: UsesContext = {}): UsesBlock {
         if (!state) {
           const holder = document.createElement("div");
           holder.className = "grp";
-          holder.innerHTML = groupHeaderHtml(group, context);
+          if (!context.headless) holder.innerHTML = groupHeaderHtml(group, context);
           element.appendChild(holder);
           state = { element: holder, count: 0, files: [], units: [] };
           groups.set(group.key, state);
@@ -97,6 +98,7 @@ export function usesBlock(context: UsesContext = {}): UsesBlock {
         if (row.span !== null) placed.set(row.id, { row, element: shownRow });
         rowsShown.set(shownRow, row);
         state.count++;
+        if (context.headless) continue;
         if (!state.files.some(file => file.path === row.path)) {
           state.files.push({ path: row.path, code: row.code });
           state.element.querySelector(".grp-files")!.innerHTML = state.files.map(file => fileLink(file.path, file.code)).join(", ");
@@ -156,7 +158,7 @@ const fileLink = (path: string, code: CodeAt | null) =>
  * entity), no "body" badge; the tooltip keeps the full display. A Forms object by its full path in its module
  * (`DATA_DESK/COMPANY`).
  */
-function programHtml(program: EntitySummary, context: UsesContext) {
+export function programHtml(program: EntitySummary, context: UsesContext) {
   if (program.kind.startsWith("FORMS_")) {
     return `<a class="mono" href="${entityHref(program.key)}" title="${esc(program.display)}">${nameBreaksHtml(program.display).replace(/\//g, "/<wbr>")}</a>`;
   }
@@ -185,8 +187,10 @@ function useRowHtml(row: OccurrenceRow, context: UsesContext) {
   const head = name || inRoutine ? `<div class="w">${name}${inRoutine}</div>` : "";
   // The view column or view the row was reached through.
   const via = row.viaView ? `<div class="muted">${esc(t("usage.via"))} ${entityLink(row.matched)}</div>` : "";
+  // Candidates are often overloads of one name: each shows as much of its parameters as tells it from the others.
+  const candidateOptions = listNameOptions(row.candidates);
   const others = row.viaCandidate
-    ? `<div class="muted">${esc(t("usage.candidates"))} ${row.candidates.map(c => entityLink(c)).join(", ")}</div>` : "";
+    ? `<div class="muted">${esc(t("usage.candidates"))} ${row.candidates.map(c => entityLink(c, candidateOptions(c))).join(", ")}</div>` : "";
   const statement = shownStatement(row);
   const statementHtml = statement
     ? ` <span class="muted" title="${esc(statement)}">${esc(t("usage.inStatement." + statement))}</span>` : "";

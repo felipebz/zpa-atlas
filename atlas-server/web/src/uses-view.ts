@@ -16,6 +16,8 @@ export interface UsesContext {
   page?: { key: string; kind: string; display: string };
   /** A listing (the Uses page): each row names the entity it hit. */
   listing?: boolean;
+  /** The rows of one group shown under a header of its own: no header of the block's. */
+  headless?: boolean;
 }
 
 /**

@@ -42,6 +42,9 @@ data class UsageFilter(
     val via: UsagePath? = null
 )
 
+/** The container whose uses a page of "who uses" lists: the entity [key], or no container at all (code in no routine) when null. */
+data class UsageContainer(val key: String?)
+
 /**
  * How [AtlasIndex.impact] walks: [roles] and [statuses] filter the first hop as in [UsageFilter]; [include] is the
  * scopes of that hop (null: the default by kind, [defaultUsageScopes]); [maxDepth] bounds the walk; with

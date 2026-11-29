@@ -369,14 +369,15 @@ button.link { border: 0; background: none; padding: 0; font: inherit; color: var
 /* A part of the page that failed to load: what went wrong, then "Try again". */
 .failure { color: var(--error); }
 .failure button.retry { margin-left: 4px; padding: 1px 8px; font-size: var(--fs-xs); }
-.ent-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: var(--gap); align-items: start; }
-nav#sections { position: sticky; top: calc(var(--stick-top) + var(--gap)); display: grid; gap: 2px; font-size: var(--fs-s); }
-nav#sections a { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: var(--radius); color: inherit;
-  text-decoration: none; border-left: 2px solid transparent; }
-nav#sections a:hover { background: var(--surface-2); text-decoration: none; }
-nav#sections a[aria-current] { border-left-color: var(--accent); background: var(--surface); font-weight: 600; }
-nav#sections .count { color: var(--muted); font-weight: 400; }
-nav#sections:empty { display: none; }
+/* The views of an entity's page: one tab each, scrolling sideways on a narrow screen rather than wrapping. */
+.ent-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
+.ent-tabs button { flex: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px;
+  margin-bottom: -1px; color: var(--muted); white-space: nowrap; }
+.ent-tabs button:hover { color: var(--fg); }
+.ent-tabs button.on { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+.ent-tabs .count { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 400; margin-left: 2px; }
+.ent-view { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.ent-view[hidden] { display: none; }
 #content { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 #content section.sec, #contents > section.sec { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px;
   scroll-margin-top: var(--gap); }
@@ -386,7 +387,29 @@ nav#sections:empty { display: none; }
 .sec > h2 { margin: 0 0 2px; }
 .sec-line { margin: 0 0 10px; font-size: var(--fs-s); color: var(--muted); }
 #ambiguous h3 { margin: 16px 0 8px; font-size: var(--fs-m); }
-#overloads ul { padding-left: 18px; margin: 0; }
+/* The overload switcher: the signature shown, opening on every overload, the parameters that tell them apart marked. */
+details.overloads { margin-top: 4px; }
+details.overloads > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+details.overloads .overload-at { font-size: var(--fs-xs); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
+details.overloads ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; font-size: var(--fs-s); }
+details.overloads li { overflow-wrap: anywhere; padding: 2px 6px; border-left: 2px solid transparent; }
+details.overloads li.current { border-left-color: var(--accent); background: var(--surface-2); }
+details.overloads li a[aria-current] { font-weight: 600; }
+mark.differs { background: var(--warning-soft); color: inherit; border-radius: 2px; padding: 0 2px; }
+/* "Who uses" by routine: a line per routine, its count and a bar against the largest, opening on its uses. */
+.by-routine { display: none; }
+.ugroups { display: grid; }
+details.ugroup { border-top: 1px solid var(--border); }
+details.ugroup > summary { cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; gap: 8px; align-items: center; padding: 6px 0; }
+.ugroup-name { min-width: 0; overflow-wrap: anywhere; }
+.ugroup-bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
+.ugroup-bar i { display: block; height: 100%; background: var(--accent); }
+.ugroup-rows { padding: 0 0 8px; }
+.ugroups-more, .ugroup-more { justify-self: start; margin-top: 6px; }
+#grouping:not(:empty) { margin: 4px 0 8px; }
+table.reads-matrix th:first-child { width: auto; }
+/* A column with no size to compare (a date) lists where its value lands, without verdicts. */
+#places.unsized .place-verdicts, #places.unsized .place-compare { display: none; }
 .sec .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 .sec .tools .filter { flex: 0 1 260px; min-width: 0; padding: 4px 8px; font-size: var(--fs-s); }
 .seg { display: inline-flex; border: 1px solid var(--control-border); border-radius: var(--radius); overflow: hidden; }
@@ -412,10 +435,8 @@ table.params td { overflow-wrap: anywhere; }
   /* No content of the page widens its column: what does not fit wraps inside its card. */
   main.entity, .ent-doc { grid-template-columns: minmax(0, 1fr); }
   .ent-title h1 { overflow-wrap: break-word; }
-  .ent-layout { grid-template-columns: minmax(0, 1fr); }
-  nav#sections { position: static; display: flex; flex-wrap: wrap; gap: 4px 6px; }
-  nav#sections a { border-left: 0; border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: var(--fs-xs); background: var(--surface); }
-  nav#sections a[aria-current] { border-color: var(--accent); }
+  details.ugroup > summary { grid-template-columns: minmax(0, 1fr) auto; }
+  .ugroup-bar { display: none; }
   .ent-title h1 { font-size: var(--fs-xl); }
   /*
    * Every line of a parameter starts under its name: the row is indented by the number's column, the number hangs

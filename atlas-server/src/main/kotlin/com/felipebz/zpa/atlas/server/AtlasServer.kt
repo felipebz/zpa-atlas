@@ -150,24 +150,31 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
         call.respondEntityAnswer(answer)
     }
     get("/occurrences") {
-        val scope = call.list("scope")?.map { value ->
-            Scope.entries.firstOrNull { it.name == value } ?: throw InvalidQueryException("Unknown scope: $value")
-        }?.toSet() ?: setOf(Scope.SELF)
         val answer = index.occurrences(
             key = call.required("key"),
-            filter = UsageFilter(
-                roles = call.list("roles")?.toSet(),
-                statuses = call.list("status")?.toSet(),
-                scope = scope,
-                includeCandidates = call.optional("candidates")?.toBooleanStrictOrNull() ?: true
-            ),
+            filter = call.usageFilter(),
             after = call.long("after"),
             limit = call.int("limit") ?: 100,
-            side = call.optional("side")?.let { value ->
-                UsageSide.entries.firstOrNull { it.name == value } ?: throw InvalidQueryException("Unknown side: $value")
-            },
+            side = call.usageSide(),
             // The pages group a package's uses by calling program and count both sides; the MCP tools do not ask.
-            sides = true
+            sides = true,
+            // The rows of one group of /occurrences/groups by CONTAINER: "none" for those in no container.
+            container = call.optional("container")?.let { UsageContainer(it.takeUnless { value -> value == NO_CONTAINER }) }
+        )
+        call.respondEntityAnswer(answer)
+    }
+    // "Who uses" grouped: the same rows as /occurrences, counted by the dimensions of groupBy.
+    get("/occurrences/groups") {
+        val dimensions = (call.list("groupBy") ?: throw InvalidQueryException("Missing parameter: groupBy")).map { value ->
+            GroupDimension.entries.firstOrNull { it.name == value } ?: throw InvalidQueryException("Unknown groupBy dimension: $value")
+        }
+        val answer = index.groupUsages(
+            key = call.required("key"),
+            dimensions = dimensions,
+            filter = call.usageFilter(),
+            limit = call.int("limit") ?: 100,
+            offset = call.int("offset") ?: 0,
+            side = call.usageSide()
         )
         call.respondEntityAnswer(answer)
     }
@@ -318,6 +325,22 @@ private fun ApplicationCall.boolean(name: String): Boolean? =
     optional(name)?.let { it.toBooleanStrictOrNull() ?: throw InvalidQueryException("$name must be true or false") }
 
 /** The filters of `/api/query…`; every parameter is optional, lists are comma-separated. */
+/** The value of `container` that asks for the uses in no container. */
+private const val NO_CONTAINER = "none"
+
+/** The filter of "who uses" from the parameters `roles`, `status`, `scope` (default the entity alone) and `candidates`. */
+private fun ApplicationCall.usageFilter() = UsageFilter(
+    roles = list("roles")?.toSet(),
+    statuses = list("status")?.toSet(),
+    scope = list("scope")?.map { value -> Scope.entries.firstOrNull { it.name == value } ?: throw InvalidQueryException("Unknown scope: $value") }?.toSet()
+        ?: setOf(Scope.SELF),
+    includeCandidates = optional("candidates")?.toBooleanStrictOrNull() ?: true
+)
+
+private fun ApplicationCall.usageSide() = optional("side")?.let { value ->
+    UsageSide.entries.firstOrNull { it.name == value } ?: throw InvalidQueryException("Unknown side: $value")
+}
+
 private fun ApplicationCall.occurrenceQuery() = OccurrenceQuery(
     entity = optional("entity"),
     inside = boolean("inside") ?: false,

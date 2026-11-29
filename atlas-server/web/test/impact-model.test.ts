@@ -1,8 +1,23 @@
-import { describe, expect, it, vi } from "vitest";
-import type { EntitySummary } from "../src/api";
-import { lineHref } from "../src/html";
-import { buildTree, csvField, csvText, groupByDepth, groupByOwner, hopOf, hopPlace, pathOf, pathText, readState, shownNodes, stateSearch, viewOf } from "../src/impact-model";
-import type { ImpactView, ImpactViewNode, TreeItem } from "../src/impact-model";
+import {describe, expect, it, vi} from "vitest";
+import type {EntitySummary} from "../src/api";
+import {lineHref} from "../src/html";
+import type {ImpactView, ImpactViewNode, TreeItem} from "../src/impact-model";
+import {
+    buildTree,
+    csvField,
+    csvText,
+    groupByDepth,
+    groupByOwner,
+    hopOf,
+    hopPlace,
+    impactViewSearch,
+    pathOf,
+    pathText,
+    readState,
+    shownNodes,
+    stateSearch,
+    viewOf
+} from "../src/impact-model";
 
 const entity = (key: string, kind: string): EntitySummary => ({ key, kind, display: key.slice(3), external: false, name: key.split(".").pop()!.split("(")[0] });
 
@@ -264,3 +279,14 @@ describe("buildTree", () => {
   });
 });
 
+
+describe("impactViewSearch", () => {
+  it("names the impact view and its options beside the page's other parameters, which read back as the same impact", () => {
+    const state = { ...readState("?key=db%3AS.P"), maxDepth: 3, triggers: false };
+    const search = impactViewSearch("?key=db%3AS.P&roles=WRITE&maxDepth=9", state);
+    const params = new URLSearchParams(search);
+    expect(params.get("view")).toBe("impact");
+    expect(params.get("roles")).toBe("WRITE");
+    expect(readState(search)).toEqual(state);
+  });
+});

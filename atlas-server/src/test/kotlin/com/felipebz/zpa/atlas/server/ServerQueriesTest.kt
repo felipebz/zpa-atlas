@@ -74,6 +74,30 @@ class ServerQueriesTest {
     }
 
     @Test
+    fun `the uses grouped by container count the rows each container lists, a side kept as the list keeps it`() = api {
+        val pack = "db:HR.PACK_CALLS"
+        suspend fun groups(side: String?) = json(client.get("/api/occurrences/groups") {
+            parameter("key", pack); parameter("scope", "SELF,IMPLEMENTATIONS,CHILDREN"); parameter("groupBy", "CONTAINER"); parameter("limit", "500")
+            side?.let { parameter("side", it) }
+        }.bodyAsText())["result"]!!.jsonObject.getValue("groups").jsonArray.map { it.jsonObject }
+        suspend fun rows(side: String?, container: String) = json(client.get("/api/occurrences") {
+            parameter("key", pack); parameter("scope", "SELF,IMPLEMENTATIONS,CHILDREN"); parameter("limit", "500"); parameter("container", container)
+            side?.let { parameter("side", it) }
+        }.bodyAsText())["result"]!!.jsonObject
+        for (side in listOf(null, "OUTSIDE")) {
+            val total = rows(side, "none").getValue("total").jsonPrimitive.long
+            val found = groups(side)
+            assertThat(found.sumOf { it.getValue("count").jsonPrimitive.long }).describedAs("side $side").isEqualTo(total)
+            for (group in found) {
+                val entity = group.getValue("values").jsonArray.single().jsonObject["entity"]
+                val container = if (entity == null || entity == JsonNull) "none" else entity.jsonObject.getValue("key").jsonPrimitive.content
+                val listed = rows(side, container).getValue("rows").jsonArray.map { it.jsonObject["container"]?.takeIf { c -> c != JsonNull }?.jsonObject?.get("key")?.jsonPrimitive?.content ?: "none" }
+                assertThat(listed).describedAs("$container, side $side").hasSize(group.getValue("count").jsonPrimitive.int).allMatch { it == container }
+            }
+        }
+    }
+
+    @Test
     fun `a package's uses split into those of other programs and those of its own spec and body`() = api {
         val pack = "db:HR.PACK_CALLS"
         suspend fun page(side: String?) = json(client.get("/api/occurrences") {

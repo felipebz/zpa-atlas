@@ -6,6 +6,7 @@ import type {
     EntitySummary,
     FormsGlobalModule,
     FormsInfo,
+    GroupPage,
     KeyColumn,
     Member,
     OccurrencePage,
@@ -34,12 +35,12 @@ import {
     kindBadge,
     kindLabel,
     listNameOptions,
-    nameHtml,
     placeHtml,
     relationLabel,
     roleHint,
     roleLabel,
     specBodyLinks,
+    statementLabel,
     statusHint,
     statusLabel,
     valueKindLabel
@@ -67,7 +68,6 @@ import {
     esc,
     fileHref,
     getOrPut,
-    impactHref,
     lineHref,
     lineLink,
     lineTitle,
@@ -111,20 +111,23 @@ import {usesFiltersOf, usesSearch} from "./uses-state";
 import {focusedChip, refocus, renderChips} from "./facets";
 import {announce, markBusy, markDone, showFailure} from "./region";
 import {certaintyHtml, showReach} from "./answer-head";
-import {onUrlChange, writeUrl} from "./url-state";
+import type {UrlChange} from "./url-state";
+import {onUrlChange, withParams, writeUrl} from "./url-state";
+import type {EntityView} from "./entity-views";
+import {chosenView, firstView, READ_WRITTEN_KINDS, VIEWS, viewSearch} from "./entity-views";
+import {selectTab, setupTabs} from "./tabs";
+import {openImpact} from "./impact";
+import {showUsageGroups} from "./uses-groups";
+import type {SignaturePart} from "./signature-view";
+import {overloadSignatures} from "./signature-view";
+import type {ReadsMatrix} from "./reads-view";
+import {readsMatrix} from "./reads-view";
 import type {UsesContext} from "./uses-view";
 
 /** A spec and its body, either of which may be missing. */
 interface SpecBody<T> {
   spec: T | null;
   body: T | null;
-}
-
-/** A section of the content column, as the list on the left names it; a null count is not shown. */
-interface SectionEntry {
-  id: string;
-  label: string;
-  count: number | null;
 }
 
 setupUseRows();
@@ -137,9 +140,11 @@ const state: {
   scopes: ScopeName[]; direct: UsesBlock | null; ambiguous: UsesBlock | null; own: string;
   /** The side listed, for a package or a type (null for other entities, which have no switch). */
   side: Side | null; kind: string; display: string;
+  /** How the reader asked to see the uses (null: by routine when they are more than a page), and how they are shown. */
+  grouping: "routine" | "list" | null; grouped: boolean;
 } = {
   roles: new Set(), statuses: new Set(), implementations: false, children: false, views: false, after: null,
-  scopes: [], direct: null, ambiguous: null, own: "", side: null, kind: "", display: ""
+  scopes: [], direct: null, ambiguous: null, own: "", side: null, kind: "", display: "", grouping: null, grouped: false
 };
 
 /** A section's heading and the line saying what it holds. */
@@ -216,8 +221,13 @@ function headerHtml(entity: EntityDetail, direct: number) {
     ? `<span class="badge external">${esc(t("entity.external"))}</span>`
     : tag === "private" ? `<span class="badge">${esc(t("entity.tag.private"))}</span>` : `<span class="badge">${esc(t("entity.overload.body"))}</span>`);
   const returns = returnType(entity.kind, entity.declared);
-  const signature = SUBPROGRAM_KINDS.includes(entity.kind) && parts.params !== null
-    ? `<div class="ent-sig">(${esc(parts.params.map(p => p.name).join(", "))})${returns === null ? "" : ` return ${esc(returns)}`}</div>` : "";
+  const overloads = specBodyGroups(entity.overloads, o => o.entity.key);
+  const returnsHtml = returns === null ? "" : ` return ${esc(returns)}`;
+  let signature = "";
+  if (overloads.length >= 2) signature = overloadSwitchHtml(entity, overloads, returnsHtml);
+  else if (SUBPROGRAM_KINDS.includes(entity.kind) && parts.params !== null) {
+    signature = `<div class="ent-sig">(${esc(parts.params.map(p => p.name).join(", "))})${returnsHtml}</div>`;
+  }
   const declared = declaredFacts(entity.kind, entity.declared).map(f => `<span>${declaredFactHtml(f, entity)}</span>`);
   const statusOf = (p: Place) => p.partner ? null : entity.definitions.find(d => d.path === p.path && d.span.startLine === p.line)?.status ?? null;
   // The uses become the "Used by" section's total once it loads (with a package's members, or a routine's other half).
@@ -244,8 +254,7 @@ function headerHtml(entity: EntityDetail, direct: number) {
     ${signature}
     ${declared.length ? `<div class="ent-decl">${declared.join("")}</div>` : ""}
     <div class="ent-facts">${facts.map(f => `<span>${f}</span>`).join("")}</div>
-    <div class="ent-actions"><a class="button" id="openImpact" href="${impactHref(entity.key)}">${esc(t("impact.open"))}</a>` +
-    `<a class="button" id="openQuery" href="${queryHref({ entity: entity.key })}">${esc(t("entity.openUses"))}</a>` +
+    <div class="ent-actions"><a class="button" id="openQuery" href="${queryHref({ entity: entity.key })}">${esc(t("entity.openUses"))}</a>` +
     `<button class="copy quiet" title="${esc(entity.key)}">${esc(t("entity.copyKey"))}</button></div>`;
 }
 
@@ -318,15 +327,27 @@ function parametersHtml(entity: EntityDetail, params: { name: string; mode?: str
     }).join("")}</tbody></table>`;
 }
 
-/** The overloads with every parameter name, and their types where the names alone read the same. */
-function overloadsHtml(groups: SpecBody<Overload>[]) {
-  if (groups.length < 2) return "";
-  const link = (o: Overload | null, label: string) => !o ? "" : o.self ? ` <b>${esc(t(label))}</b>` : ` <a href="${entityHref(o.entity.key)}">${esc(t(label))}</a>`;
-  const options = listNameOptions(groups.map(g => (g.spec ?? g.body)!.entity), { relative: true, noBadge: true, parameters: "names" });
-  return sectionHead(t("entity.overloads"), t("entity.overloads.line")) + `<ul>${groups.map(g => {
-    const shown = (g.spec ?? g.body)!.entity;
-    return `<li>${nameHtml(shown, options(shown))}${link(g.spec, "entity.overload.spec")}${link(g.body, "entity.overload.body")}</li>`;
-  }).join("")}</ul>`;
+/**
+ * The routine's parameters as its overloads tell it from the others, with types, the parameters that differ marked;
+ * opening on every overload, the one shown marked, each a link to its spec and its body that keeps the view shown.
+ */
+function overloadSwitchHtml(entity: EntityDetail, groups: SpecBody<Overload>[], returnsHtml: string) {
+  const shown = (g: SpecBody<Overload>) => (g.spec ?? g.body)!.entity;
+  const signatures = overloadSignatures(groups.map(g => shown(g).display), entity.name);
+  const listHtml = (parts: SignaturePart[]) =>
+    "(" + parts.map(p => p.differs ? `<mark class="differs">${esc(p.text)}</mark>` : esc(p.text)).join(", ") + ")";
+  const at = groups.findIndex(g => g.spec?.self || g.body?.self);
+  const href = (key: string) => entityHref(key) + "&view=" + currentView;
+  const link = (o: Overload | null, label: string) => {
+    if (!o) return "";
+    const current = o.self ? ' aria-current="page"' : "";
+    return ` <a href="${href(o.entity.key)}"${current} aria-label="${esc(t(label) + " " + o.entity.display)}">${esc(t(label))}</a>`;
+  };
+  const items = groups.map((g, i) =>
+    `<li${i === at ? ' class="current"' : ""}><span class="mono">${listHtml(signatures[i])}</span>${link(g.spec, "entity.overload.spec")}${link(g.body, "entity.overload.body")}</li>`);
+  return `<details class="overloads"><summary><span class="overload-at">${esc(t("entity.overloadAt", { at: at + 1, count: groups.length }))}</span> ` +
+    `<span class="ent-sig">${listHtml(signatures[Math.max(at, 0)])}${returnsHtml}</span></summary>` +
+    `<ul>${items.join("")}</ul></details>`;
 }
 
 /** A row of the routines table: a routine's spec and body as one, its uses the sum of both. */
@@ -348,12 +369,11 @@ function routineTableRows() {
  * The member tables: routines (procedures and functions together) with a filter and an order, then one table per other
  * kind; a Forms object of the module [forms] by its own name.
  */
-function contentsSections(members: Member[], forms: FormsInfo | null): { html: string; entries: SectionEntry[] } {
+function contentsSections(members: Member[], forms: FormsInfo | null): string {
   const byKind = new Map<string, Member[]>();
   for (const member of members) getOrPut(byKind, member.entity.kind, () => []).push(member);
   const uses = (n: number) => `<td class="num">${esc(formatNumber(n))}</td>`;
   const head = (kindColumn: boolean) => `<thead><tr>${kindColumn ? `<th class="c-kind"></th>` : ""}<th>${esc(t("search.column.name"))}</th><th class="num">${esc(t("search.column.usages"))}</th></tr></thead>`;
-  const entries: SectionEntry[] = [];
   let html = "";
   const routineMembers = members.filter(m => SUBPROGRAM_KINDS.includes(m.entity.kind));
   if (routineMembers.length) {
@@ -367,7 +387,6 @@ function contentsSections(members: Member[], forms: FormsInfo | null): { html: s
           `${specBodyLinks(g.spec?.entity ?? null, g.body?.entity ?? null)}</td>${uses(usages)}</tr>`
       };
     });
-    entries.push({ id: "sec-routines", label: t("entity.routines"), count: routines.length });
     html += `<section id="sec-routines" class="sec">${sectionHead(t("entity.routines"), t("entity.routines.line"))}
       <div class="tools"><input type="search" class="filter" placeholder="${esc(t("entity.routines.filter"))}" aria-label="${esc(t("entity.routines.filter"))}">
       <span class="seg" role="group" aria-label="${esc(t("entity.sort"))}"><button type="button" data-order="az" aria-pressed="true">${esc(t("entity.sort.az"))}</button>` +
@@ -379,7 +398,6 @@ function contentsSections(members: Member[], forms: FormsInfo | null): { html: s
   for (const [kind, list] of kinds) {
     const title = t("entity.group." + kind) === "entity.group." + kind ? kindLabel(kind) : t("entity.group." + kind);
     const options = listNameOptions(list.map(m => m.entity), { relative: true });
-    entries.push({ id: "sec-" + kind, label: title, count: list.length });
     html += `<section id="sec-${esc(kind)}" class="sec">${sectionHead(title, t("entity.group.line"))}
       <table class="members">${head(false)}<tbody>${list.map(m => {
         // A package variable's or constant's type, or a column's datatype, follows its name, wrapping under it on a phone.
@@ -394,7 +412,7 @@ function contentsSections(members: Member[], forms: FormsInfo | null): { html: s
         return `<tr><td>${name}${gapBadge}${type === null ? "" : ` <span class="mono mtype">${esc(type)}</span>`}</td>${uses(m.usages)}</tr>`;
       }).join("")}</tbody></table></section>`;
   }
-  return { html, entries };
+  return html;
 }
 
 function triggersHtml(entity: EntityDetail, own: boolean) {
@@ -550,15 +568,13 @@ function renderEntity(entity: EntityDetail) {
   setupDocFolds(documentation);
   const params = SUBPROGRAM_KINDS.includes(entity.kind) ? displayParts(entity.display, entity.name).params ?? [] : null;
   set("parameters", params === null ? "" : parametersHtml(entity, params));
-  const overloads = specBodyGroups(entity.overloads, o => o.entity.key);
-  set("overloads", overloadsHtml(overloads));
   // A subprogram's parameters are in its parameter table, not repeated under its contents; a Forms module's, block's
   // or item's objects are in its tree.
   const tree = FORMS_TREE_KINDS.includes(entity.kind);
   const members = params !== null ? entity.children.filter(m => m.entity.kind !== "PARAMETER")
     : tree ? entity.children.filter(m => !m.entity.kind.startsWith("FORMS_")) : entity.children;
   const contents = contentsSections(members, entity.forms);
-  set("contents", contents.html);
+  set("contents", contents);
   // The objects of a Forms module, block or item; a module's file then leads to its first piece of code.
   if (tree) {
     void showFormsTree(document.getElementById("forms")!, entity.key).then(shown => {
@@ -619,6 +635,8 @@ function renderEntity(entity: EntityDetail) {
   // What the section shows first; the address may ask for other filters.
   firstFilters = currentFilters();
   applyFilters(usesFiltersOf(location.search, firstFilters, state.scopes));
+  const grouping = new URLSearchParams(location.search).get("group");
+  state.grouping = grouping === "routine" || grouping === "list" ? grouping : null;
 
   // What a parameter is passed and what a column is written: the same groups, from different rows.
   const valuesTitle = entity.kind === "PARAMETER" ? "values.title.passed" : entity.kind === "COLUMN" ? "values.title.written" : null;
@@ -630,60 +648,128 @@ function renderEntity(entity: EntityDetail) {
   if (placeCount + joinedCount > 0) setupPlaces(placeCount === 0);
   if (entity.kind === "COLUMN") loadWritten();
 
-  // The list leads to every section of the content column; the usage count becomes the scope's total once it loads,
-  // and values have no count until they load.
-  const sections: SectionEntry[] = [
-    { id: "forms", label: t("forms.objects"), count: tree ? null : -1 },
-    { id: "formsData", label: t("forms.data"), count: entity.formsBlock || entity.formsItem ? null : -1 },
-    { id: "formsGlobal", label: t("forms.global"), count: entity.formsGlobal?.length || -1 },
-    ...contents.entries,
-    { id: "parameters", label: t("entity.parameters"), count: params?.length ?? -1 },
-    { id: "overloads", label: t("entity.overloads"), count: overloads.length >= 2 ? overloads.length : -1 },
-    { id: "values", label: valuesTitle ? t(valuesTitle) : "", count: valuesTitle ? null : -1 },
-    { id: "places", label: t("places.title"), count: placeCount + joinedCount > 0 ? placeCount : -1 },
-    { id: "written", label: t("written.title"), count: entity.kind === "COLUMN" ? null : -1 },
-    { id: "receives", label: t("receives.title"), count: entity.receives.length || -1 },
-    { id: "usage", label: t("usage.title"), count: direct },
-    { id: "relations", label: t("entity.relations"), count: entity.relations.length || -1 },
-    { id: "triggers", label: t(own ? "trigger.events" : "trigger.firing"), count: entity.triggerEvents.length || -1 },
-    { id: "viewReads", label: t("entity.reads"), count: entity.reads.length || -1 },
-    { id: "views", label: t("entity.views"), count: entity.views.length || -1 },
-    { id: "baseColumns", label: t("entity.baseColumns"), count: entity.baseColumns.length || -1 },
-    { id: "viewColumns", label: t("entity.viewColumns"), count: entity.viewColumns.length || -1 },
-    { id: "keys", label: t("entity.keys"), count: entity.keys.length || -1 },
-    { id: "referencedBy", label: t("entity.referencedBy"), count: entity.referencedBy.length || (entity.referencedByIncomplete ? 0 : -1) }
-  ].filter(s => s.count === null || s.count >= 0);
-  set("sections", sections.map(s =>
-    `<a href="#${s.id}" data-section="${s.id}"><span>${esc(s.label)}</span>${s.count === null ? "" : `<span class="count">${esc(formatNumber(s.count))}</span>`}</a>`).join(""));
-  followSections();
+  // A column's places sit with where its value goes until their first page says the column has a size to compare.
+  if (placeCount + joinedCount > 0) document.getElementById("view-flow")!.append(document.getElementById("places")!);
+  const overview = [...document.getElementById("view-overview")!.children].some(section => section.innerHTML.trim() !== "");
+  offered = [
+    ...(overview || tree ? ["overview" as const] : []),
+    "uses",
+    ...(READ_WRITTEN_KINDS.has(entity.kind) || valuesTitle ? ["reads" as const] : []),
+    ...(entity.kind === "COLUMN" ? ["flow" as const] : []),
+    "impact"
+  ];
+  counts.uses = direct;
+  counts.size = placeCount;
+  firstOffered = firstView(entity.kind, offered);
+  showView(chosenView(location.search, offered, entity.kind, sectionView(location.hash)), "replace");
+  followSection();
+}
+
+/** The views the entity has, the one it opens on, the one shown, and the counts their tabs show. */
+let offered: EntityView[] = [];
+let firstOffered: EntityView = "uses";
+let currentView: EntityView = "uses";
+const counts: Partial<Record<EntityView, number>> = {};
+
+/** The view a section is in (`#places`), for a link to it; null for none. */
+function sectionView(hash: string): EntityView | null {
+  const section = hash.length > 1 ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
+  return (section?.closest<HTMLElement>(".ent-view")?.dataset.view as EntityView | undefined) ?? null;
+}
+
+/** The tabs of the views offered, the one shown selected; none when there is one view only. */
+function renderTabs() {
+  const tabs = document.getElementById("tabs")!;
+  const focused = tabs.contains(document.activeElement);
+  tabs.hidden = offered.length < 2;
+  tabs.innerHTML = offered.map(view => {
+    const count = counts[view] === undefined ? "" : ` <span class="count">${esc(formatNumber(counts[view]))}</span>`;
+    return `<button type="button" role="tab" data-view="${view}" id="tab-${view}" aria-controls="view-${view}">${esc(t("view." + view))}${count}</button>`;
+  }).join("");
+  selectTab(tabs, "view", currentView);
+  if (focused) document.getElementById("tab-" + currentView)!.focus();
 }
 
 /**
- * Marks, in the list of sections, the section at the top of the screen as one scrolls and as the sections that load
- * later change the page's height. A link to a section (`#places`) is followed once that section has loaded, and kept
- * in view while those above it load, until the reader scrolls or presses a key.
+ * Shows [view], the others hidden, its tab selected and the address naming it ([change]); the impact loads the first
+ * time it is shown, and so do the reads and writes.
  */
-function followSections() {
-  const links = new Map([...document.querySelectorAll<HTMLAnchorElement>("#sections a")].map(a => [a.dataset.section!, a]));
-  const sections = [...links.keys()].map(id => document.getElementById(id)).filter((s): s is HTMLElement => s !== null);
-  const mark = () => {
-    const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--stick-top")) || 0;
-    let current = sections[0];
-    for (const section of sections) if (section.offsetHeight > 0 && section.getBoundingClientRect().top - top <= 80) current = section;
-    for (const [id, link] of links) {
-      if (id === current?.id) link.setAttribute("aria-current", "true");
-      else link.removeAttribute("aria-current");
-    }
-  };
-  let wanted = sections.find(section => "#" + section.id === location.hash) ?? null;
+function showView(view: EntityView, change: UrlChange) {
+  currentView = view;
+  for (const panel of document.querySelectorAll<HTMLElement>(".ent-view")) {
+    panel.hidden = panel.dataset.view !== view;
+    panel.setAttribute("aria-labelledby", "tab-" + panel.dataset.view);
+  }
+  renderTabs();
+  writeUrl(location.pathname + viewSearch(location.search, view, firstOffered) + location.hash, change);
+  if (view === "impact") openImpact();
+  if (view === "reads") void showReadsWrites();
+}
+
+let readsAsked = false;
+
+/**
+ * How the code reads and writes the entity: its uses (those the index resolved to it) by the kind of SQL statement they
+ * are in and by role, each count leading to those uses on the Uses page. Read the first time the view opens.
+ */
+async function showReadsWrites() {
+  if (readsAsked) return;
+  readsAsked = true;
+  const target = document.getElementById("readsWrites")!;
+  const head = sectionHead(t("reads.title"), t("reads.line"));
+  target.innerHTML = head + `<p class="muted">${esc(t("banner.loading"))}</p>`;
+  markBusy(target);
+  const scope = ["SELF", ...(firstFilters?.scopes ?? []).map(s => s.toUpperCase())].join(",");
+  try {
+    const page = (await api<Answer<GroupPage>>("api/occurrences/groups", { key, scope, groupBy: "STATEMENT_KIND,ROLE", candidates: false, limit: 500 })).result;
+    target.innerHTML = head + readsWritesHtml(readsMatrix(page.groups));
+  } catch (e) {
+    target.innerHTML = head + `<p class="failure"></p>`;
+    showFailure(target.querySelector<HTMLElement>(".failure")!, e, () => { readsAsked = false; void showReadsWrites(); });
+  } finally {
+    markDone(target);
+  }
+}
+
+function readsWritesHtml(matrix: ReadsMatrix) {
+  if (matrix.rows.length === 0) return `<p class="muted">${esc(t("reads.none"))}</p>`;
+  const roleHead = (role: string) => `<th class="num" title="${esc(roleHint(role) ?? role)}">${esc(roleLabel(role))}</th>`;
+  const head = `<thead><tr><th>${esc(t("reads.statement"))}</th>${matrix.roles.map(roleHead).join("")}</tr></thead>`;
+  const rows = matrix.rows.map(row => {
+    const label = row.statement === null ? `<span class="muted">${esc(t("reads.noStatement"))}</span>` : esc(statementLabel(row.statement));
+    const cells = matrix.roles.map(role => {
+      const count = row.counts[role];
+      if (!count) return `<td class="num muted">—</td>`;
+      const text = esc(formatNumber(count));
+      // The Uses page filters by statement kind; the uses in no statement have no such filter, so they stay a number.
+      return row.statement === null ? `<td class="num">${text}</td>`
+        : `<td class="num"><a href="${queryHref({ entity: key, roles: role, statementKinds: row.statement })}">${text}</a></td>`;
+    }).join("");
+    return `<tr><td>${label}</td>${cells}</tr>`;
+  }).join("");
+  return `<table class="compact reads-matrix">${head}<tbody>${rows}</tbody></table>`;
+}
+
+/** Offers [view] once what it holds is known (the size, from the first page of the places). */
+function offerView(view: EntityView) {
+  if (!offered.includes(view)) offered.splice(VIEWS.filter(v => offered.includes(v) || v === view).indexOf(view), 0, view);
+  renderTabs();
+}
+
+setupTabs(document.getElementById("tabs")!, "view", value => showView(value as EntityView, "replace"));
+
+/**
+ * A link to a section (`#places`) is followed once that section has loaded, and kept in view while what is above it
+ * loads, until the reader scrolls or presses a key.
+ */
+function followSection() {
+  let wanted = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+  if (!wanted?.closest(".ent-view")) return;
   const stop = () => { wanted = null; };
   for (const type of ["wheel", "touchstart", "keydown", "mousedown"]) addEventListener(type, stop, { once: true, passive: true });
   new ResizeObserver(() => {
     if (wanted && wanted.offsetHeight > 0) wanted.scrollIntoView();
-    mark();
   }).observe(document.getElementById("content")!);
-  document.addEventListener("scroll", mark, { passive: true });
-  mark();
 }
 
 document.getElementById("contents")!.addEventListener("input", e => {
@@ -1005,6 +1091,7 @@ async function loadPlaceGroups(more: boolean) {
     placeState.page = page;
     placeState.rows = [];
     renderPlacesHead(holder, page);
+    placeSize(holder, page);
     groups.innerHTML = page.groups.length === 0 ? `<p class="muted">${esc(t("places.empty"))}</p>` : "";
   }
   const first = placeState.rows.length;
@@ -1020,6 +1107,21 @@ async function loadPlaceGroups(more: boolean) {
   placeState.next = page.nextOffset;
   moreButton.hidden = page.nextOffset === null;
   moreButton.textContent = moreText(t, page.groupsLeft, PLACE_GROUPS);
+}
+
+/**
+ * Where the places go once their first page says whether the column has a size to compare with (a DATE has none):
+ * with one, a view of their own, the verdicts and the size compared; without, they stay with where the value goes,
+ * listed without verdicts.
+ */
+function placeSize(holder: HTMLElement, page: PlaceGroupsPage) {
+  const sized = page.column.length !== null;
+  holder.classList.toggle("unsized", !sized);
+  if (!sized || holder.closest("#view-size")) return;
+  document.getElementById("view-size")!.append(holder);
+  offerView("size");
+  // A link to the places followed them into the view where they now are.
+  if (currentView === "flow" && location.hash === "#places") showView("size", "replace");
 }
 
 /** Asks for the places again after a pause in the typing. */
@@ -1126,6 +1228,16 @@ function renderScope() {
     : `<span role="group" aria-label="${esc(t("usage.scope"))}">${esc(t("usage.scope"))} ${state.scopes.map(toggle).join("")}</span>`;
 }
 
+/** The switch between the uses by routine and as one list, shown when there are more uses than a page. */
+function renderGrouping(shown: boolean) {
+  const button = (value: "routine" | "list", label: string) => {
+    const pressed = (value === "routine") === state.grouped;
+    return `<button type="button" data-grouping="${value}" aria-pressed="${pressed}">${esc(t(label))}</button>`;
+  };
+  document.getElementById("grouping")!.innerHTML = !shown ? ""
+    : `<span class="seg" role="group" aria-label="${esc(t("usage.grouping"))}">${button("routine", "usage.grouping.routine")}${button("list", "usage.grouping.list")}</span>`;
+}
+
 /** The count of [side] in a page's `bySide` facet. */
 const sideCount = (page: OccurrencePage, side: Side) => page.facets.bySide?.find(c => c.value === side)?.count ?? 0;
 
@@ -1178,7 +1290,10 @@ let firstFilters: UsesFilters | null = null;
 async function showUsages(reset: boolean) {
   const section = document.getElementById("usage")!;
   const error = document.getElementById("usesError")!;
-  if (reset && firstFilters) writeUrl(location.pathname + usesSearch(location.search, currentFilters(), firstFilters) + location.hash, "replace");
+  if (reset && firstFilters) {
+    const search = withParams(usesSearch(location.search, currentFilters(), firstFilters), { group: state.grouping });
+    writeUrl(location.pathname + search + location.hash, "replace");
+  }
   const pressed = focusedChip("#usage");
   // The first load is part of the page; a later one is said when it comes.
   const later = headerCounted;
@@ -1200,11 +1315,11 @@ async function loadUsages(reset: boolean) {
   if (state.implementations) scope.push("IMPLEMENTATIONS");
   if (state.children) scope.push("CHILDREN");
   if (state.views) scope.push("VIEWS");
+  const query = {
+    key, scope: scope.join(","), roles: [...state.roles].join(","), status: [...state.statuses].join(","), candidates: true, side: state.side
+  };
   // The rows on screen stay until the new ones come: a failed request leaves them as they were.
-  const answer = await api<Answer<OccurrencePage>>("api/occurrences", {
-    key, scope: scope.join(","), roles: [...state.roles].join(","), status: [...state.statuses].join(","),
-    candidates: true, side: state.side, after: reset ? null : state.after, limit: 100
-  });
+  const answer = await api<Answer<OccurrencePage>>("api/occurrences", { ...query, after: reset ? null : state.after, limit: 100 });
   if (reset) {
     state.direct = usesBlock(usesContext());
     state.ambiguous = usesBlock(usesContext());
@@ -1221,6 +1336,21 @@ async function loadUsages(reset: boolean) {
   if (filtered) {
     document.getElementById("statusChips")!.insertAdjacentHTML("beforeend", ` <button type="button" class="link" id="clear">${esc(t("filters.clear"))}</button>`);
   }
+  if (reset) {
+    showTotals(page, scope.length > 1, filtered);
+    document.getElementById("usesCertainty")!.innerHTML = certaintyHtml(page.facets.byStatus);
+    // Many uses read by routine, the most first, each routine's uses loading when it opens; the reader may ask either way.
+    state.grouped = state.grouping === "routine" || (state.grouping === null && page.nextAfter !== null);
+    renderGrouping(page.nextAfter !== null || state.grouped);
+    for (const id of ["direct", "ambiguous", "more"]) document.getElementById(id)!.classList.toggle("by-routine", state.grouped);
+    const groups = document.getElementById("usesGroups")!;
+    groups.hidden = !state.grouped;
+    if (state.grouped) {
+      await showUsageGroups(groups, query, usesContext());
+      await linkQuery();
+      return;
+    }
+  }
   const direct = page.rows.filter(r => !r.viaCandidate);
   const ambiguous = page.rows.filter(r => r.viaCandidate);
   if (direct.length) document.querySelector("#direct > p.muted")?.remove();
@@ -1231,10 +1361,6 @@ async function loadUsages(reset: boolean) {
   const otherSide = state.side !== null && sideCount(page, "OUTSIDE") + sideCount(page, "INSIDE") > 0;
   if (reset && direct.length === 0 && (filtered || otherSide)) {
     document.getElementById("direct")!.insertAdjacentHTML("afterbegin", `<p class="muted">${esc(t("usage.noDirect"))}</p>`);
-  }
-  if (reset) {
-    showTotals(page, scope.length > 1, filtered);
-    document.getElementById("usesCertainty")!.innerHTML = certaintyHtml(page.facets.byStatus);
   }
   await linkQuery();
   state.after = page.nextAfter;
@@ -1254,7 +1380,8 @@ function showTotals(page: OccurrencePage, scoped: boolean, filtered: boolean) {
   else if (scoped) line = t("usage.scoped", { listed, own: state.own });
   else line = t("usage.own", { own: state.own });
   document.getElementById("total")!.textContent = line;
-  document.querySelector('#sections a[data-section="usage"] .count')!.textContent = formatNumber(bothSides);
+  counts.uses = bothSides;
+  renderTabs();
   // The header's count is a fact about the object: the total of the first, unfiltered load, kept while filters change;
   // a package or a type names both numbers.
   if (!headerCounted) {
@@ -1292,6 +1419,12 @@ document.getElementById("usage")!.addEventListener("click", e => {
     void showUsages(true);
     return;
   }
+  const grouping = (e.target as Element).closest<HTMLElement>("button[data-grouping]");
+  if (grouping) {
+    state.grouping = grouping.dataset.grouping as "routine" | "list";
+    void showUsages(true);
+    return;
+  }
   const side = (e.target as Element).closest<HTMLElement>("button[data-side]");
   if (side) {
     if (side.dataset.side !== state.side) {
@@ -1314,6 +1447,8 @@ document.getElementById("more")!.addEventListener("click", () => showUsages(fals
 // Back or forward to another address of the page: the uses follow its filters (a link to a section changes none).
 onUrlChange(() => {
   if (!firstFilters) return;
+  const view = chosenView(location.search, offered, state.kind, null);
+  if (view !== currentView) showView(view, "replace");
   const wanted = usesFiltersOf(location.search, firstFilters, state.scopes);
   if (JSON.stringify(wanted) === JSON.stringify(currentFilters())) return;
   applyFilters(wanted);

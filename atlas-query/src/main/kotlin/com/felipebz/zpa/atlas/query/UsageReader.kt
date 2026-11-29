@@ -21,16 +21,22 @@ internal class UsageReader(private val connection: Connection) {
     /**
      * [AtlasIndex.occurrences] after its checks: [roleFilter] is [filter]'s roles, else every usage role; [side],
      * when set, keeps the rows on that side of [key] (the facets other than `bySide` count those rows only); with
-     * [sides], the facets count both sides and each row's unit names its entity.
+     * [sides], the facets count both sides and each row's unit names its entity. With [container], only the rows in
+     * that container are listed; the total and the facets count every row.
      */
     fun occurrences(
-        key: String, roleFilter: Set<String>, filter: UsageFilter, side: UsageSide?, sides: Boolean, after: Long?, limit: Int
+        key: String, roleFilter: Set<String>, filter: UsageFilter, side: UsageSide?, sides: Boolean, after: Long?, limit: Int,
+        container: UsageContainer? = null
     ): OccurrencePage? {
         val (all, allFiltered) = usageHits(key, roleFilter, filter) ?: return null
         val statuses = filter.statuses
         fun sideMatch(hit: Hit) = side == null || hit.inside == (side == UsageSide.INSIDE)
         val hits = all.filter { sideMatch(it) }
         val filtered = allFiltered.filter { sideMatch(it) }
+        val listed = if (container == null) filtered else {
+            val id = container.key?.let { key -> connection.query("SELECT id FROM entity WHERE key = ?", listOf(key)) { it.getLong(1) }.singleOrNull() ?: -1L }
+            filtered.filter { it.container == id }
+        }
         fun roleMatch(hit: Hit) = hit.roles.any { it in roleFilter }
         fun statusMatch(hit: Hit) = statuses.isNullOrEmpty() || hit.status in statuses
         val facets = Facets(
@@ -38,7 +44,7 @@ internal class UsageReader(private val connection: Connection) {
             tally(hits.filter { roleMatch(it) }.map { it.status }),
             bySide = if (sides) tally(allFiltered.map { if (it.inside) UsageSide.INSIDE.name else UsageSide.OUTSIDE.name }) else null
         )
-        val remaining = filtered.filter { after == null || it.id > after }
+        val remaining = listed.filter { after == null || it.id > after }
         val page = remaining.take(limit)
         val nextAfter = if (remaining.size > limit) page.last().id else null
         return OccurrencePage(rows(connection, page, unitEntities = sides), nextAfter, filtered.size.toLong(), facets,
@@ -58,10 +64,13 @@ internal class UsageReader(private val connection: Connection) {
         listOf(key, key, implementations, children)
     ) { UsesGap(it.getString(1), it.getString(2).split(',')) }.ifEmpty { null }
 
-    /** [AtlasIndex.groupUsages] after its checks: the rows [occurrences] lists, grouped. */
-    fun groupUsages(key: String, roleFilter: Set<String>, filter: UsageFilter, dimensions: List<GroupDimension>, offset: Int, limit: Int): GroupPage? {
+    /** [AtlasIndex.groupUsages] after its checks: the rows [occurrences] lists, on [side] when set, grouped. */
+    fun groupUsages(
+        key: String, roleFilter: Set<String>, filter: UsageFilter, dimensions: List<GroupDimension>, offset: Int, limit: Int, side: UsageSide? = null
+    ): GroupPage? {
         val (_, filtered) = usageHits(key, roleFilter, filter) ?: return null
-        return OccurrenceQueryReader(connection).groupHits(filtered, roleFilter, dimensions, offset, limit)
+        val kept = filtered.filter { side == null || it.inside == (side == UsageSide.INSIDE) }
+        return OccurrenceQueryReader(connection).groupHits(kept, roleFilter, dimensions, offset, limit)
     }
 
     /**
@@ -95,12 +104,12 @@ internal class UsageReader(private val connection: Connection) {
                    UNION ALL
                    SELECT c.occurrence_id, c.entity_id, 1 FROM occurrence_candidate c WHERE ? AND c.entity_id IN (SELECT id FROM viewed))
                SELECT h.oid, h.matched, h.via_candidate, h.matched NOT IN (SELECT id FROM scope), o.roles, o.status,
-                      u.entity_id IS NOT NULL AND u.entity_id IN (SELECT id FROM self)
+                      u.entity_id IS NOT NULL AND u.entity_id IN (SELECT id FROM self), o.container_entity_id
                FROM hits h JOIN occurrence o ON o.id = h.oid LEFT JOIN unit u ON u.id = o.unit_id
                ORDER BY h.oid""",
             listOf(key, Scope.IMPLEMENTATIONS in scope, Scope.IMPLEMENTATIONS in scope, Scope.IMPLEMENTATIONS in scope, Scope.CHILDREN in scope,
                 Scope.VIEWS in scope, Scope.VIEWS in scope, includeCandidates)
-        ) { Hit(it.getLong(1), it.getLong(2), it.getInt(3) == 1, it.getInt(4) == 1, roles(it.getString(5)), it.getString(6), it.getInt(7) == 1) }
+        ) { Hit(it.getLong(1), it.getLong(2), it.getInt(3) == 1, it.getInt(4) == 1, roles(it.getString(5)), it.getString(6), it.getInt(7) == 1, longOrNull(it, 8)) }
             .groupBy { it.id }.values.map { it.minWith(hitPreference) }
             .filter { via == null || it.viaView == (via == UsagePath.THROUGH_VIEWS) }
         val filtered = hits.filter { hit -> hit.roles.any { it in roleFilter } && (statuses.isNullOrEmpty() || hit.status in statuses) }
