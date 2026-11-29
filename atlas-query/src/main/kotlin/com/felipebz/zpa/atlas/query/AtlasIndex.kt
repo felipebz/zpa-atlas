@@ -155,8 +155,15 @@ class AtlasIndex(
         if (hops !in 1..3) throw InvalidQueryException("hops must be between 1 and 3")
         checkOffset(offset)
         if (limit !in 1..1000) throw InvalidQueryException("limit must be between 1 and 1000")
-        return read { connection, _ -> WrittenColumnsReader(connection).read(key, size, hops, offset, limit, growing) }
+        return read { connection, stamp ->
+            val reach = { argumentReach?.takeIf { it.run == stamp }?.result ?: WrittenColumnsReader.argumentReach(connection).also { argumentReach = Answer(stamp, it) } }
+            WrittenColumnsReader(connection, reach).read(key, size, hops, offset, limit, growing)
+        }
     }
+
+    /** [WrittenColumnsReader.argumentReach] last read, with the run it was read from: it scans every argument of the index. */
+    @Volatile
+    private var argumentReach: Answer<Map<Long, Int>>? = null
 
     /** As [columnPlaceGroups], as rows: by verdict, then by file and line, [limit] from [offset]. */
     fun columnPlaces(key: String, filter: PlaceFilter = PlaceFilter(), offset: Int = 0, limit: Int = 100): Answer<ColumnPlacePage?> {

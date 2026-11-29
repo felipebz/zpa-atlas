@@ -35,11 +35,13 @@ enum class LinkDoubt { TARGET_WRITTEN_ELSEWHERE, TARGET_HOLDS_OTHER_COLUMNS, FOR
  * source, a Forms built-in); [CALLERS_NOT_FOLLOWED] read into an `OUT` or `IN OUT` parameter of
  * Forms code that a call reaches without binding its arguments ([FormsCallers]); [ROUTINE_NOT_INDEXED] passed to a parameter of a routine whose body is not in the index (outside the
  * sources, or a specification without its body); [FIELD_NOT_KNOWN] an element's field read inside an expression
- * (`nvl(l(i).f, 0)`) of a collection the column is read into field by field, whose field the index cannot tell. Each
+ * (`nvl(l(i).f, 0)`) of a collection the column is read into field by field, whose field the index cannot tell;
+ * [READ_IN_EXPRESSION] an argument that reads a target the column is read into, or a parameter reached, inside an
+ * expression or a function (`keep(upper(w))`, `keep(n + 1)`), not passed as is: not followed. Each
  * argument counts once; a call of Oracle's own (a built-in function,
  * a routine of an Oracle-supplied package) is not counted.
  */
-enum class NotFollowed { TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND, CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED, ROUTINE_NOT_INDEXED, FIELD_NOT_KNOWN }
+enum class NotFollowed { TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND, CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED, ROUTINE_NOT_INDEXED, FIELD_NOT_KNOWN, READ_IN_EXPRESSION }
 
 /**
  * A column [column] written with the value of [from] (the column asked about at [hop] 1, a column written from it at
