@@ -27,6 +27,6 @@
  */
 code.cl { display: block; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; text-indent: -2ch; tab-size: var(--tab-width); }
 code.cl > .flow { padding-left: 2ch; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-code.cl mark { background: var(--mark); color: inherit; border-radius: 2px; }
+code.cl mark { background: var(--mark); color: inherit; border-radius: 2px; box-shadow: inset 0 -2px var(--warning); }
 .use .uline { font-size: var(--fs-xs); line-height: 18px; margin-bottom: 2px; }
 button.more-rows { margin-top: 8px; }

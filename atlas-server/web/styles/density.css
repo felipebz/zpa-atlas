@@ -1,0 +1,11 @@
+/*
+ * Compact lists, the reader's choice: the rows of the long lists (uses, places, results, tables) closer together, for
+ * lists of thousands of rows. Last, so that it wins over each list's own spacing.
+ */
+:root[data-density="compact"] { --gap: 12px; }
+:root[data-density="compact"] :is(td, th) { padding-top: 1px; padding-bottom: 1px; }
+:root[data-density="compact"] .use, :root[data-density="compact"] .place-row { padding-top: 1px; padding-bottom: 1px; }
+:root[data-density="compact"] :is(.grp-h, .place-grp-h, .tgrp-h) { padding-top: 3px; padding-bottom: 3px; }
+:root[data-density="compact"] details.ugroup > summary { padding: 2px 0; }
+:root[data-density="compact"] ol.hits li { padding-top: 3px; padding-bottom: 3px; }
+:root[data-density="compact"] #content section.sec { padding: 8px 12px; }

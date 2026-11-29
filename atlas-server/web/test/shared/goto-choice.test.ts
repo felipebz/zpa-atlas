@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {enterAction, firstOrObjects} from "../../src/shared/goto-choice";
+import {commandMatches, enterAction, firstOrObjects, paletteMode} from "../../src/shared/goto-choice";
 
 const recent = { text: "", hrefs: ["entity?key=db%3AHR.PACK_ORDERS.SHIP", "entity?key=db%3AHR.PACK_ORDERS.BILL"], active: 0 };
 
@@ -26,5 +26,21 @@ describe("firstOrObjects", () => {
   it("opens the first suggestion, or the Objects page when there is none", () => {
     expect(firstOrObjects(["entity?key=a", "entity?key=b"], "./?q=x")).toBe("entity?key=a");
     expect(firstOrObjects([], "./?q=x")).toBe("./?q=x");
+  });
+});
+
+describe("paletteMode", () => {
+  it("reads the prefix of each mode and the text after it", () => {
+    expect(paletteMode("pack_orders.ship")).toEqual({ mode: "objects", rest: "pack_orders.ship" });
+    expect(paletteMode("/ raise_application_error")).toEqual({ mode: "code", rest: "raise_application_error" });
+    expect(paletteMode("File: hr/pack")).toEqual({ mode: "files", rest: "hr/pack" });
+    expect(paletteMode("arquivo:pack_orders")).toEqual({ mode: "files", rest: "pack_orders" });
+    expect(paletteMode(">copy key")).toEqual({ mode: "commands", rest: "copy key" });
+  });
+
+  it("matches a command by every word typed, in any order", () => {
+    expect(commandMatches("Copy key", "key cop")).toBe(true);
+    expect(commandMatches("Copy key", "impact")).toBe(false);
+    expect(commandMatches("Copy key", "")).toBe(true);
   });
 });

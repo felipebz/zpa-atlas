@@ -40,6 +40,6 @@ pre.src .sl .n { position: sticky; left: 0; display: inline-block; width: 5ch; p
   color: var(--faint); background: var(--surface-2); user-select: none; }
 pre.src .sl .c { display: inline-block; padding-right: 8px; }
 pre.src .sl.hl, pre.src .sl.hl .n { background: var(--hl); }
-pre.src mark { background: var(--mark); color: inherit; border-radius: 2px; }
+pre.src mark { background: var(--mark); color: inherit; border-radius: 2px; box-shadow: inset 0 -2px var(--warning); }
 .muted { color: var(--muted); }
 .warn.inline { border: 1px solid var(--warning-line); border-radius: var(--radius); margin: 8px 0; }

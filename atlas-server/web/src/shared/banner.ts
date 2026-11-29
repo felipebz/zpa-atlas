@@ -4,6 +4,7 @@ import {appendPieces} from "../code/code-line";
 import {shownLine} from "../code/text-search";
 import type {UseMark} from "../uses/uses-view";
 import {setupGoto} from "./goto";
+import {nextTheme, setTheme, theme} from "./prefs";
 import {unitLines} from "../forms/forms-view";
 import {coverageHref, esc} from "./html";
 import {formatDate, formatShortDate, t, withDates} from "./i18n";
@@ -23,7 +24,7 @@ import {signInState} from "./session";
 import {setProjectTabWidth} from "./tab-width-control";
 
 /**
- * Fills the top bar: the current page, "Go to object…", the index date with its panel, the parse note with its panel
+ * Fills the top bar: the current page, "Go to…", the theme switch, the index date with its panel, the parse note with its panel
  * when files failed or were recovered, and on a project's page its picker and tab title (call it after `initI18n` filled
  * the title); returns the run summary, or null when the index is unavailable.
  */
@@ -32,6 +33,7 @@ export async function showBanner() {
   markCurrentPage();
   trackBarHeight();
   setupGoto();
+  setupThemeSwitch(date);
   const project = currentProject();
   if (project) {
     document.title = projectTitle(currentProjectTitle(), document.title);
@@ -104,6 +106,28 @@ function panel(button: HTMLElement, html: string) {
   button.addEventListener("click", () => show(pop.hidden !== false));
   document.addEventListener("click", e => { if (!pop.hidden && !pop.contains(e.target as Node) && !button.contains(e.target as Node)) show(false); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !pop.hidden) { show(false); button.focus(); } });
+}
+
+/** The top bar's theme switch, before the index date: the system's theme, then light, then dark. */
+function setupThemeSwitch(before: HTMLElement) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "theme-switch";
+  const label = () => {
+    const shown = theme();
+    // A circle: empty for light, full for dark, half for the system's; drawn, since not every font has the signs.
+    const fill = shown === "dark" ? `<circle cx="8" cy="8" r="6" fill="currentColor"/>`
+      : shown === "light" ? "" : `<path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/>`;
+    button.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/>${fill}</svg>`;
+    button.title = t("theme.button", { theme: t("prefs.theme." + shown) });
+    button.setAttribute("aria-label", button.title);
+  };
+  button.addEventListener("click", () => {
+    setTheme(nextTheme(theme()));
+    label();
+  });
+  label();
+  before.before(button);
 }
 
 /** Marks the top bar's link to the page shown, by its name (`entity` or `entity.html`; the home page is `index`). */

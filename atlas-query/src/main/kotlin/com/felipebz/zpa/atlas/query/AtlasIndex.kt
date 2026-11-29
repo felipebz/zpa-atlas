@@ -45,6 +45,9 @@ class AtlasIndex(
     @Volatile
     private var packages: Answer<List<PackageUses>>? = null
 
+    /** The indexed files whose path holds [text], ignoring case, those whose name starts with it first; at most [limit]. */
+    fun files(text: String, limit: Int): Answer<List<FileParse>> = read { connection, _ -> findFiles(connection, text, limit) }
+
     /**
      * The project's own packages most used from outside (uses of the package and its members from other units and from
      * scripts in no unit, not from the package's own spec or body), at most [TOP_PACKAGES], each with its member of most

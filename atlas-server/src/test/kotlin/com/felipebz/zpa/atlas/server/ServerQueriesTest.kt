@@ -74,6 +74,20 @@ class ServerQueriesTest {
     }
 
     @Test
+    fun `the files are found by part of their path, ignoring case, those whose name starts with it first`() = api {
+        suspend fun paths(text: String, limit: Int) = json(client.get("/api/files?text=$text&limit=$limit").bodyAsText())["result"]!!.jsonArray
+            .map { it.jsonObject["path"]!!.jsonPrimitive.content }
+        assertThat(paths("PACK_PROCESS", 10)).containsExactly("hr/pack_process.pkb", "hr/pack_process.pks")
+        // The name starting with the text comes before a longer path that only holds it.
+        val found = paths("process", 50)
+        assertThat(found).allMatch { "process" in it.lowercase() }
+        assertThat(found.indexOf("hr/pack_process.pkb")).isGreaterThan(-1)
+        assertThat(found.takeWhile { it.substringAfterLast('/').startsWith("process") }).isEqualTo(found.filter { it.substringAfterLast('/').startsWith("process") })
+        assertThat(paths("pack", 3)).hasSize(3)
+        assertThat(client.get("/api/files").status).isEqualTo(HttpStatusCode.BadRequest)
+    }
+
+    @Test
     fun `the uses grouped by container count the rows each container lists, a side kept as the list keeps it`() = api {
         val pack = "db:HR.PACK_CALLS"
         suspend fun groups(side: String?) = json(client.get("/api/occurrences/groups") {

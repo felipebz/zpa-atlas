@@ -20,6 +20,7 @@ import {
 import {codeHref, entityHref, getOrPut} from "../shared/html";
 import {createInspector} from "./inspector";
 import {setupNameFocus} from "./code-focus";
+import {setPageCommands} from "../shared/goto";
 import {formatNumber, initI18n, t} from "../shared/i18n";
 import {fileTitleParts, setPageTitle} from "../shared/project";
 import {widestLine} from "../shared/tab-width";
@@ -370,6 +371,19 @@ gotoDialog.addEventListener("close", () => {
   names.focusLine(line);
 });
 document.getElementById("gotoLine")!.addEventListener("click", askLine);
+
+// "Go to…" with `>`: the line, the structure, the names.
+setPageCommands(() => {
+  const outline = document.getElementById("outline") as HTMLDetailsElement;
+  return [
+    { label: t("file.gotoLine"), keys: "g", run: askLine },
+    ...(outline.hidden ? [] : [{ label: t("goto.cmd.structure"), run: () => {
+      outline.open = true;
+      outline.querySelector("summary")!.focus();
+    } }]),
+    { label: t("goto.cmd.nextName"), keys: "n", run: () => names.step(1) }
+  ];
+});
 
 // `n` and `N` move to the next and previous name, `g` asks for a line; never while typing.
 document.addEventListener("keydown", e => {

@@ -18,6 +18,8 @@ dialog.goto-dialog .goto-text { flex: 1; min-width: 0; }
 dialog.goto-dialog .goto-name { font-weight: 600; margin-right: 8px; }
 dialog.goto-dialog .goto-in { min-width: 0; color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 dialog.goto-dialog .goto-all { color: var(--accent); }
+/* A command's keys on the page, at the end of its line. */
+dialog.goto-dialog li kbd { margin-left: auto; align-self: center; color: var(--muted); }
 dialog.goto-dialog .foot { display: flex; gap: 14px; justify-content: space-between; flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--border);
   font-size: var(--fs-xs); color: var(--muted); }
 
@@ -32,10 +34,9 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 ul.plain li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 ul.plain li .kind { align-self: center; }
 ul.plain .grow { flex: 1; min-width: 0; }
-.ways { display: grid; gap: 12px; align-content: start; }
-.ways > h2 { margin: 0; }
-.ways > div { display: grid; gap: 2px; }
-.ways .ex { font-size: var(--fs-xs); color: var(--muted); }
+.home-page .search-hint { font-size: var(--fs-s); }
+.home-coverage li.gap { color: var(--warning); }
+.home-coverage p { margin: 8px 0 0; }
 /* The Uses and Code pages: their name and what they do, above their form. */
 .query-page > h1 { margin: 0 0 4px; }
 .query-page > .page-intro { margin: 0 0 var(--gap); }

@@ -7,7 +7,7 @@
   --tab-width: 8;
   --bg: #f4f6f9; --surface: #ffffff; --surface-2: #eef1f5; --border: #e1e5eb; --border-strong: #cbd2dc;
   /* The edge of a field, a button or a chip: 3:1 against the surface it sits on, so the control can be found. */
-  --control-border: #868fa0;
+  --control-border: #7f8899;
   --fg: #172033; --muted: #5b6577; --faint: #626b7c;
   --bar: #1c2740; --bar-fg: #e9eef8; --bar-muted: #9fb0cf; --bar-field: #2a3757; --bar-warning: #f5c46b;
   --accent: #2456c4; --accent-soft: #e5edfc; --on-accent: #ffffff;
@@ -19,6 +19,7 @@
   --warning: #9a5c00; --warning-soft: #fdf0d9; --warning-line: #f0d39a;
   --error: #b3261e; --error-soft: #fbe4e2;
   --external: #2456c4; --external-soft: #e5edfc;
+  /* A marked line, and a marked piece of text; the mark has a line under it too, which sets it apart from a marked line. */
   --hl: #fff3b8; --mark: #ffe08a;
   --shadow-popover: 0 8px 24px rgb(0 0 0 / .18); --shadow-dialog: 0 18px 48px rgb(0 0 0 / .3); --backdrop: rgb(8 12 20 / .45);
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
@@ -28,6 +29,44 @@
   /* The top bar's height, kept by the page script as the bar wraps; sticky headers sit under it ([--stick-top]). */
   --bar-h: 44px;
   --stick-top: var(--bar-h);
+  color-scheme: light;
+}
+/* The dark theme: the reader's choice, or the system's when the reader chose none. */
+:root[data-theme="dark"] {
+  --bg: #0f1420; --surface: #171d2b; --surface-2: #20283a; --border: #2c3548; --border-strong: #3d485d;
+  --control-border: #7a869b;
+  --fg: #e4e9f2; --muted: #a6b0c2; --faint: #98a2b5;
+  --bar: #0a0e18; --bar-fg: #e9eef8; --bar-muted: #a3b3d1; --bar-field: #1b2438; --bar-warning: #f5c46b;
+  --accent: #82a9ff; --accent-soft: #1e2c4f; --on-accent: #0b1020;
+  --kind-unit: #b39dff; --kind-type: #e5ac63; --kind-relation: #55c9b5; --kind-member: #f39a85; --kind-other: #a6b0c2;
+  --on-kind: #0f1420;
+  --ok: #5fd39a; --ok-soft: #14301f;
+  --code-kw: #d6a4ff; --code-str: #86d9a0; --code-com: #95a0b2; --code-doc: #82c0e3;
+  --warning: #f2b85f; --warning-soft: #33270f; --warning-line: #6a5120;
+  --error: #ff8f86; --error-soft: #3b1b1a;
+  --external: #82a9ff; --external-soft: #1e2c4f;
+  --hl: #3b3516; --mark: #3d350b;
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / .5); --shadow-dialog: 0 18px 48px rgb(0 0 0 / .6); --backdrop: rgb(0 0 0 / .6);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1420; --surface: #171d2b; --surface-2: #20283a; --border: #2c3548; --border-strong: #3d485d;
+    --control-border: #7a869b;
+    --fg: #e4e9f2; --muted: #a6b0c2; --faint: #98a2b5;
+    --bar: #0a0e18; --bar-fg: #e9eef8; --bar-muted: #a3b3d1; --bar-field: #1b2438; --bar-warning: #f5c46b;
+    --accent: #82a9ff; --accent-soft: #1e2c4f; --on-accent: #0b1020;
+    --kind-unit: #b39dff; --kind-type: #e5ac63; --kind-relation: #55c9b5; --kind-member: #f39a85; --kind-other: #a6b0c2;
+    --on-kind: #0f1420;
+    --ok: #5fd39a; --ok-soft: #14301f;
+    --code-kw: #d6a4ff; --code-str: #86d9a0; --code-com: #95a0b2; --code-doc: #82c0e3;
+    --warning: #f2b85f; --warning-soft: #33270f; --warning-line: #6a5120;
+    --error: #ff8f86; --error-soft: #3b1b1a;
+    --external: #82a9ff; --external-soft: #1e2c4f;
+    --hl: #3b3516; --mark: #3d350b;
+    --shadow-popover: 0 8px 24px rgb(0 0 0 / .5); --shadow-dialog: 0 18px 48px rgb(0 0 0 / .6); --backdrop: rgb(0 0 0 / .6);
+    color-scheme: dark;
+  }
 }
 * { box-sizing: border-box; }
 html { scroll-padding-top: var(--stick-top); }

@@ -94,6 +94,16 @@ internal fun topPackages(connection: Connection, limit: Int): List<PackageUses> 
     }
 }
 
+/**
+ * The indexed files whose path holds [text], ignoring case: those whose name (after the last `/`) starts with it
+ * first, then the shortest paths; at most [limit].
+ */
+internal fun findFiles(connection: Connection, text: String, limit: Int): List<FileParse> = connection.query(
+    """SELECT path, parse_status FROM source_file WHERE instr(lower(path), lower(?)) > 0
+       ORDER BY lower(replace(path, rtrim(path, replace(path, '/', '')), '')) NOT LIKE lower(?) || '%' ESCAPE '\', length(path), path LIMIT ?""",
+    listOf(text, text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"), limit)
+) { FileParse(it.getString(1), it.getString(2)) }
+
 private fun counts(connection: Connection, sql: String) = connection.query(sql) { Count(it.getString(1), it.getLong(2)) }
 
 /** Rows of [select] (whose first column is the id) for [ids], read in chunks, by id. */

@@ -25,3 +25,25 @@ export function enterAction(text: string, listed: Listed): EnterAction {
 export function firstOrObjects(entityHrefs: string[], objectsHref: string) {
   return entityHrefs[0] ?? objectsHref;
 }
+
+/** What the field asks for: objects by name, a text in the code (`/`), files by path (`file:`), the page's commands (`>`). */
+export type PaletteMode = "objects" | "code" | "files" | "commands";
+
+/** The prefixes of the files, in either language. */
+const FILE_PREFIXES = ["file:", "arquivo:"];
+
+/** The mode [text] asks for, and the text after its prefix, trimmed. */
+export function paletteMode(text: string): { mode: PaletteMode; rest: string } {
+  const typed = text.trimStart();
+  if (typed.startsWith(">")) return { mode: "commands", rest: typed.slice(1).trim() };
+  if (typed.startsWith("/")) return { mode: "code", rest: typed.slice(1).trim() };
+  const prefix = FILE_PREFIXES.find(p => typed.toLowerCase().startsWith(p));
+  if (prefix) return { mode: "files", rest: typed.slice(prefix.length).trim() };
+  return { mode: "objects", rest: typed.trim() };
+}
+
+/** Whether a command's [label] matches the words typed after `>`: every word in it, in any order, ignoring case. */
+export function commandMatches(label: string, words: string) {
+  const text = label.toLowerCase();
+  return words.toLowerCase().split(/\s+/).filter(Boolean).every(word => text.includes(word));
+}

@@ -20,6 +20,8 @@ import {selectTab, setupTabs} from "../shared/tabs";
 import {openImpact} from "../impact/impact";
 import {codeHalves} from "./code-view";
 import {showEntityCode, stepCodeName} from "./entity-code";
+import type {Command} from "../shared/goto";
+import {setPageCommands} from "../shared/goto";
 import {key, linkList, SUBPROGRAM_KINDS} from "./entity-shared";
 import {documentationHtml, headerHtml, setupDocFolds} from "./entity-header";
 import {
@@ -212,6 +214,29 @@ function offerView(view: EntityView) {
 }
 
 setupTabs(document.getElementById("tabs")!, "view", value => showView(value as EntityView, "replace"));
+
+/** The keys that show a view from anywhere on the page. */
+const VIEW_KEYS: Partial<Record<EntityView, string>> = { code: "g c", uses: "g u", impact: "g i" };
+
+// "Go to…" with `>`: the views of the page, the code's own keys while it shows, and the header's actions.
+setPageCommands(() => {
+  const click = (selector: string) => () => document.querySelector<HTMLElement>(selector)?.click();
+  const code: Command[] = currentView !== "code" ? [] : [
+    { label: t("goto.cmd.nextName"), keys: "n", run: () => stepCodeName(1) },
+    ...(document.querySelector('#code button[data-half="spec"]') ? [{ label: t("goto.cmd.spec"), keys: "s", run: click('#code button[data-half="spec"]') },
+      { label: t("goto.cmd.body"), keys: "b", run: click('#code button[data-half="body"]') }] : []),
+    ...(document.querySelector("#code a.code-whole") ? [{ label: t("goto.cmd.whole"), keys: "o", run: click("#code a.code-whole") }] : [])
+  ];
+  return [
+    ...offered.map(view => ({ label: t("goto.cmd.view", { view: t("view." + view) }), keys: VIEW_KEYS[view], run: () => {
+      showView(view, "push");
+      document.getElementById("tab-" + view)?.focus();
+    } })),
+    ...code,
+    { label: t("entity.copyKey"), run: click("#header button.copy") },
+    { label: t("entity.openUses"), run: click("#openQuery") }
+  ];
+});
 
 /**
  * A link to a section (`#places`) is followed once that section has loaded, and kept in view while what is above it

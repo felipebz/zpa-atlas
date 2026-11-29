@@ -136,6 +136,7 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
     require(tabWidth in TAB_WIDTHS) { "A tab width is one of $TAB_WIDTHS: $tabWidth" }
     get("/run") { call.respondJson(index.run().let { RunAnswer(it.run, it.result, tabWidth) }) }
     get("/top-packages") { call.respondJson(index.topPackages()) }
+    get("/files") { call.respondJson(index.files(call.required("text"), (call.int("limit") ?: FILES_SHOWN).coerceIn(1, MAX_FILES))) }
     // What the index does not cover: for the whole index, a kind of its notes, and what may be a use of one entity.
     get("/coverage") { call.respondJson(index.coverage()) }
     get("/coverage/notes") { call.respondJson(index.coverageNotes(call.required("kind"), call.int("offset") ?: 0, call.int("limit") ?: 50)) }
@@ -341,6 +342,10 @@ private fun ApplicationCall.boolean(name: String): Boolean? =
 /** The filters of `/api/query…`; every parameter is optional, lists are comma-separated. */
 /** The value of `container` that asks for the uses in no container. */
 private const val NO_CONTAINER = "none"
+
+/** The files `/files` lists by default, and the most it lists. */
+private const val FILES_SHOWN = 20
+private const val MAX_FILES = 200
 
 /** The filter of "who uses" from the parameters `roles`, `status`, `scope` (default the entity alone) and `candidates`. */
 private fun ApplicationCall.usageFilter() = UsageFilter(

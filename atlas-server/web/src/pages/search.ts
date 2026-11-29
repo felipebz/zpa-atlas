@@ -1,10 +1,11 @@
-import type {Answer, PackageUses, SearchHit, SearchPage} from "../shared/api";
+import type {Answer, IndexCoverage, PackageUses, SearchHit, SearchPage} from "../shared/api";
 import {api, errorMessage} from "../shared/api";
 import {showBanner} from "../shared/banner";
 import {loadCodes, searchKinds} from "../shared/codes";
 import type {NameOptions} from "../shared/entity-html";
 import {entityLink, kindBadge, kindLabel, listNameOptions, specBodyLinks} from "../shared/entity-html";
-import {esc, langSuffix, qualifierHtml, queryHref} from "../shared/html";
+import {coverageHref, esc, langSuffix, qualifierHtml} from "../shared/html";
+import {loadIndexCoverage} from "../shared/answer-head";
 import {initI18n, t} from "../shared/i18n";
 import type {HitGroup} from "../shared/names";
 import {groupHits, shownName} from "../shared/names";
@@ -42,50 +43,47 @@ function hitRows(hits: SearchHit[]) {
 }
 
 /**
- * The home panels: the objects this viewer opened last (left out when there are none), the project's most used
- * packages, and one line per page with an example taken from the index, so that following it gives results.
+ * The home panels: the objects this viewer opened last (left out when there are none), what the index may not cover
+ * (a link to the coverage page), and the project's most used packages.
  */
 async function home(panels: HTMLElement) {
   const recent = openedLast(browserStorage(), currentProject());
-  let packages: PackageUses[] = [];
-  let failure: string | null = null;
-  try {
-    packages = (await api<Answer<PackageUses[]>>("api/top-packages")).result;
-  } catch (e) {
-    failure = errorMessage(e);
-  }
+  const [packages, coverage] = await Promise.allSettled([
+    api<Answer<PackageUses[]>>("api/top-packages").then(a => a.result),
+    loadIndexCoverage().then(a => a.result)
+  ]);
   const recentHtml = recent.length === 0 ? "" : (() => {
     const entities = recent.map(o => ({ ...o, external: false }));
     const options = listNameOptions(entities);
     return `<section class="card home-panel"><h2>${esc(t("home.recent"))}</h2><ul class="plain">${entities.map(e =>
       `<li>${kindBadge(e.kind, true)}<span class="grow">${entityLink(e, options(e))}</span></li>`).join("")}</ul></section>`;
   })();
-  const packagesHtml = `<section class="card home-panel"><h2>${esc(t("home.packages"))}</h2>` + (failure !== null
-    ? `<p class="muted">${esc(t("error.message", { error: failure }))}</p>`
-    : packages.length === 0 ? `<p class="muted">${esc(t("search.empty"))}</p>`
-    : `<ul class="plain">${packages.map(p =>
-      `<li><span class="grow">${entityLink(p.entity)}</span><span class="muted num">${esc(t("search.usages", { count: p.uses }))}</span></li>`).join("")}</ul>`) +
-    `</section>`;
-  panels.innerHTML = recentHtml + packagesHtml + pagesHtml(packages.find(p => p.topMember !== null) ?? null);
+  let packagesHtml: string;
+  if (packages.status === "rejected") packagesHtml = `<p class="muted">${esc(t("error.message", { error: errorMessage(packages.reason) }))}</p>`;
+  else if (packages.value.length === 0) packagesHtml = `<p class="muted">${esc(t("search.empty"))}</p>`;
+  else packagesHtml = `<ul class="plain">${packages.value.map(p =>
+    `<li><span class="grow">${entityLink(p.entity)}</span><span class="muted num">${esc(t("search.usages", { count: p.uses }))}</span></li>`).join("")}</ul>`;
+  panels.innerHTML = recentHtml + coverageHtml(coverage) +
+    `<section class="card home-panel"><h2>${esc(t("home.packages"))}</h2>${packagesHtml}</section>`;
   panels.hidden = false;
 }
 
-/** One line per page, with an example from [top], the most used package that has a used member: none without one. */
-function pagesHtml(top: PackageUses | null) {
-  const member = top?.topMember ?? null;
-  const example = (href: string, text: string) =>
-    `<span class="ex">${esc(t("home.example"))} <a class="mono" href="${esc(href)}">${esc(text)}</a></span>`;
-  const dotted = member ? `${top!.entity.name}.${member.name}`.toLowerCase() : null;
-  const objects = dotted ? example(`./?q=${encodeURIComponent(dotted)}${langSuffix()}`, dotted) : "";
-  const uses = member ? example(queryHref({ entity: member.key }), member.display.replace(/\(.*$/s, "")) : "";
-  const code = member ? example(`text?text=${encodeURIComponent(member.name.toLowerCase())}${langSuffix()}`, member.name.toLowerCase()) : "";
-  const page = (name: string, href: string, what: string, ex: string) =>
-    `<div><a href="${esc(href)}"><b>${esc(t(name))}</b></a><span class="muted">${esc(t(what))}</span>${ex}</div>`;
-  return `<section class="card home-panel ways"><h2>${esc(t("home.pages"))}</h2>` +
-    page("header.objects", "./" + langSuffix().replace(/^&/, "?"), "home.objects", objects) +
-    page("header.uses", queryHref({}), "query.intro", uses) +
-    page("header.code", "text" + langSuffix().replace(/^&/, "?"), "text.intro", code) +
-    `</section>`;
+/** What the index may not cover: the kinds of notes that may hide uses, the files that did not parse, and the page. */
+function coverageHtml(coverage: PromiseSettledResult<IndexCoverage>) {
+  if (coverage.status === "rejected") {
+    return `<section class="card home-panel"><h2>${esc(t("home.coverage"))}</h2><p class="muted">${esc(t("error.message", { error: errorMessage(coverage.reason) }))}</p></section>`;
+  }
+  const hiding = coverage.value.notes.filter(n => n.hidesUses && n.items > 0).length;
+  const lines = [hiding > 0 ? `<li class="gap">⚠ ${esc(t("home.coverageGaps", { count: hiding }))}</li>` : `<li>✔ ${esc(t("home.coverageNone"))}</li>`];
+  if (coverage.value.parseProblemTotal > 0) lines.push(`<li class="gap">⚠ ${esc(t("banner.parse", { count: coverage.value.parseProblemTotal }))}</li>`);
+  return `<section class="card home-panel home-coverage"><h2>${esc(t("home.coverage"))}</h2><ul class="plain">${lines.join("")}</ul>` +
+    `<p><a href="${coverageHref()}">${esc(t("home.coverageOpen"))}</a></p></section>`;
+}
+
+/** No name starts with [q]: the search is by the start of a name, so the way on is the text search. */
+function noneHtml(q: string) {
+  return `<p class="muted">${esc(t("search.noneStarts", { q }))}</p>` +
+    `<p><a href="text?text=${encodeURIComponent(q)}${langSuffix()}">${esc(t("search.inCode", { q }))}</a></p>`;
 }
 
 /** What a search that found [count] hits says to assistive technology. */
@@ -123,7 +121,7 @@ async function search(change: UrlChange) {
     const answer = await api<Answer<SearchPage>>("api/entities", { q, kind: kindSelect.value, external, limit: LIMIT });
     if (ran !== searched) return;
     const hits = answer.result.rows;
-    results.innerHTML = hits.length === 0 ? `<p class="muted">${esc(t("search.empty"))}</p>` :
+    results.innerHTML = hits.length === 0 ? noneHtml(q) :
       `<ol class="hits">${hitRows(hits)}</ol>` +
       (hits.length === LIMIT ? `<p class="muted">${esc(t("search.limited", { count: LIMIT }))}</p>` : "");
     announce(foundText(hits.length));
@@ -163,6 +161,7 @@ onUrlChange(() => {
   const kinds = await codes.then(searchKinds, e => { failure = errorMessage(e); return []; });
   for (const kind of kinds) kindSelect.insertAdjacentHTML("beforeend", `<option value="${esc(kind)}">${esc(kindLabel(kind))}</option>`);
   showBanner();
+  document.getElementById("searchHint")!.innerHTML = t("home.searchHint");
   if (new URLSearchParams(location.search).get("q")) readAddress();
   await search("replace");
   if (failure !== null) {

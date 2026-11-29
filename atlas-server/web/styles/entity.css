@@ -103,7 +103,7 @@ code.decl { font-family: var(--mono); overflow-wrap: anywhere; white-space: norm
 table.members .mtype { color: var(--muted); font-size: var(--fs-xs); }
 table.params .note { font-family: var(--sans); color: var(--muted); }
 /* A key's columns: the page's own column marked. */
-table.keys mark { background: var(--mark); color: inherit; border-radius: 2px; }
+table.keys mark { background: var(--mark); color: inherit; border-radius: 2px; box-shadow: inset 0 -2px var(--warning); }
 /* A parameter's documentation: a row of its own under the parameter, across the table, so it wraps on a phone. */
 table.params tr.with-doc > td { border-bottom: 0; }
 table.params tr.pdoc > td { padding-top: 0; font-size: var(--fs-xs); color: var(--muted); overflow-wrap: anywhere; }
