@@ -471,6 +471,8 @@ export interface WrittenColumn {
   verdictReason: string | null;
   room: number | null;
   again: boolean;
+  /** For PARAMETER: the parameters the value is passed through before [parameter], in order; absent when passed to it directly. */
+  passedThrough?: EntitySummary[] | null;
 }
 
 /** The columns written with a column's value, the sure ones first, and what could not be followed. */

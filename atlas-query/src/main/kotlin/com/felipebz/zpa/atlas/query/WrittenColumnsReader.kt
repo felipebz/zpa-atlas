@@ -83,7 +83,7 @@ internal class WrittenColumnsReader(private val connection: Connection) {
     private class Link(
         val from: Long, val column: Long, val via: WrittenVia, val through: Long?, val written: String?, val parameter: Long?, val viaView: Boolean,
         val writes: Int, val file: Long, val line: Int?, val sure: Boolean, val doubts: List<LinkDoubt>, val functions: List<String>,
-        val concatenated: Boolean, val kept: Kept?
+        val concatenated: Boolean, val kept: Kept?, val passedThrough: List<Long> = emptyList()
     )
 
     /** A place of the column: its target and field, and what the value goes through on the way. */
@@ -97,7 +97,8 @@ internal class WrittenColumnsReader(private val connection: Connection) {
     /** A column write a link may take: of [column] with the value at [file] and [line] (none for a Forms block's), what writes it, and how sure. */
     private class Candidate(
         val write: Pair<Long, Int>, val column: Long, val file: Long, val line: Int?, val via: WrittenVia, val through: Long?, val written: String?,
-        val parameter: Long?, val viaView: Boolean, val doubts: Set<LinkDoubt>, val functions: List<String>, val concatenated: Boolean, val kept: Kept?
+        val parameter: Long?, val viaView: Boolean, val doubts: Set<LinkDoubt>, val functions: List<String>, val concatenated: Boolean, val kept: Kept?,
+        val passedThrough: List<Long> = emptyList()
     )
 
     /** A row of `written_value`: the write it is a value of, the column written, what the value names, and the line the value is on. */
@@ -125,8 +126,9 @@ internal class WrittenColumnsReader(private val connection: Connection) {
             val candidates = own() + throughTargets() + recordFields() + throughParameters(targets, byTarget, viewed, doubts, notFollowed, ::viaView) +
                 formsBlocks(targets.filter { target -> byTarget[target]?.first()?.targetKind == "FORMS_ITEM" }, byTarget, doubts, ::viaView) +
                 expressions(viewed, targets, byTarget, doubts, notFollowed, ::viaView)
-            // One candidate per write: a sure one before a doubtful one.
-            val best = candidates.filter { it.column !in viewed }.groupBy { it.write }.values.map { same -> same.minBy { it.doubts.size } }
+            // One candidate per write: a sure one before a doubtful one, then the one through the fewest parameters.
+            val best = candidates.filter { it.column !in viewed }.groupBy { it.write }.values
+                .map { same -> same.minWith(compareBy({ it.doubts.size }, { it.passedThrough.size })) }
             return best.groupBy { listOf(it.column, it.via, it.through, it.parameter, it.viaView) }.values.map(::link)
         }
 
@@ -167,7 +169,8 @@ internal class WrittenColumnsReader(private val connection: Connection) {
             val shown = sure.firstOrNull() ?: group.first()
             return Link(from, first.column, first.via, first.through, first.written, first.parameter, first.viaView, group.size, first.file, first.line,
                 sure.isNotEmpty(), if (sure.isNotEmpty()) emptyList() else group.flatMap { it.doubts }.distinct().sorted(),
-                group.firstNotNullOfOrNull { it.functions.takeIf { f -> f.isNotEmpty() } }.orEmpty(), group.any { it.concatenated }, shown.kept)
+                group.firstNotNullOfOrNull { it.functions.takeIf { f -> f.isNotEmpty() } }.orEmpty(), group.any { it.concatenated }, shown.kept,
+                first.passedThrough)
         }
     }
 
@@ -195,9 +198,11 @@ internal class WrittenColumnsReader(private val connection: Connection) {
      * The writes of the parameters the column, or a target it is read into, is passed to: through the parameter, and its
      * spec or body twin, written to a column. A record's field passed that stands for the column by its type links as
      * [recordFields] says: a cursor loop record's, sure; a named record's, by type alone, and only when no place reads
-     * a column into that field. A call not tied to a parameter, and a routine without a body in the index,
-     * are counted in [notFollowed]; a call of Oracle's own (a built-in function, a routine of an Oracle-supplied package)
-     * is not: it writes no column of the code.
+     * a column into that field. A parameter reached is followed on into the parameters it is passed to as is (the
+     * parameter itself, as the first step takes a target: not inside a function or an expression), level by level,
+     * each parameter once, with the doubts of the pass that first reached it. A call not tied to a parameter, and a
+     * routine without a body in the index, are counted in [notFollowed] at every level; a call of Oracle's own (a
+     * built-in function, a routine of an Oracle-supplied package) is not: it writes no column of the code.
      */
     private fun throughParameters(
         targets: List<Long>, byTarget: Map<Long, List<Place>>, viewed: Set<Long>, doubts: Map<Pair<Long, String?>, Set<LinkDoubt>>,
@@ -205,7 +210,7 @@ internal class WrittenColumnsReader(private val connection: Connection) {
     ): List<Candidate> {
         class Passed(
             val argument: Pair<Long, Int>, val parameter: Long?, val called: Boolean, val place: Place?, val column: Long,
-            val record: Long? = null, val field: String? = null
+            val record: Long? = null, val field: String? = null, val chain: List<Long> = emptyList()
         )
         val passed = ArrayList<Passed>()
         // A call the index did not resolve may still name a placeholder entity (`db:~.PKG.RUN`): not a routine it knows.
@@ -223,29 +228,58 @@ internal class WrittenColumnsReader(private val connection: Connection) {
         }
         val filled = filledFields(byType.mapNotNull { it.record })
         passed += byType.filter { it.record == null || it.record to it.field !in filled }
-        // Counted once per argument, whatever the places of the target passed.
-        val unbound = passed.filter { it.parameter == null }.distinctBy { it.argument }
-        notFollowed.mergeCount(NotFollowed.ARGUMENT_NOT_BOUND, unbound.count { it.called })
-        notFollowed.mergeCount(NotFollowed.CALL_NOT_RESOLVED, unbound.count { !it.called })
-        val bound = passed.filter { it.parameter != null }
-        val parameters = bound.mapNotNull { it.parameter }.distinct()
-        if (parameters.isEmpty()) return emptyList()
-        val outside = withoutBody(parameters)
-        notFollowed.mergeCount(NotFollowed.ROUTINE_NOT_INDEXED, bound.filter { it.parameter in outside }.distinctBy { it.argument }.size)
+        // The parameters reached, each with one pass per origin (place, column, record and field) of the level that first
+        // reached it, whatever argument or chain brings it, and the spec or body twin of each.
+        val reached = LinkedHashMap<Long, List<Passed>>()
         val twins = HashMap<Long, Long>()
-        for (parameter in parameters - outside) {
-            twins[parameter] = parameter
-            connection.query("SELECT p.id FROM entity e $PARAMETER_PARTNERS WHERE e.id = ?", listOf(parameter)) { it.getLong(1) }.forEach { twins[it] = parameter }
-        }
-        val written = values(BY_ENTITY, twins.keys).filter { it.field == null }.groupBy { twins.getValue(it.entity!!) }
-        return bound.flatMap { pass ->
-            written[pass.parameter].orEmpty().map { value ->
-                val place = pass.place
-                val linked = place?.let { doubtsOf(it, doubts) } ?: setOfNotNull(LinkDoubt.TYPE_ONLY.takeIf { pass.record != null })
-                Candidate(value.occurrence to value.row, value.column, value.file, value.line, WrittenVia.PARAMETER, place?.target ?: pass.record, value.value,
-                    pass.parameter, viaView(pass.column), linked, place?.functions.orEmpty(), place?.concatenated == true, place?.kept)
+        var level: List<Passed> = passed
+        while (level.isNotEmpty()) {
+            // Counted once per argument, whatever the places of the target passed.
+            val unbound = level.filter { it.parameter == null }.distinctBy { it.argument }
+            notFollowed.mergeCount(NotFollowed.ARGUMENT_NOT_BOUND, unbound.count { it.called })
+            notFollowed.mergeCount(NotFollowed.CALL_NOT_RESOLVED, unbound.count { !it.called })
+            val bound = level.filter { it.parameter != null && it.parameter !in reached }
+            val outside = withoutBody(bound.map { it.parameter!! }.distinct())
+            notFollowed.mergeCount(NotFollowed.ROUTINE_NOT_INDEXED, bound.filter { it.parameter in outside }.distinctBy { it.argument }.size)
+            val added = bound.filter { it.parameter !in outside }.groupBy { it.parameter!! }
+                .mapValues { (_, passes) -> passes.distinctBy { listOf(it.place, it.column, it.record, it.field) } }
+            reached += added
+            val partners = partnersOf(added.keys)
+            partners.forEach { (parameter, ids) -> ids.forEach { twins[it] = parameter } }
+            // The next level: the arguments that pass one of the new parameters (or its twin) on as is.
+            val ids = partners.values.flatten()
+            level = ids.chunked(CHUNK).flatMap { chunk ->
+                connection.query("SELECT $argument, a.entity_id $call WHERE a.entity_id IN (${marks(chunk)}) AND a.field IS NULL", chunk) { rs ->
+                    val from = twins.getValue(rs.getLong(5))
+                    reached.getValue(from).map { origin ->
+                        Passed(rs.getLong(1) to rs.getInt(2), longOrNull(rs, 3), rs.getInt(4) == 1, origin.place, origin.column, origin.record, origin.field,
+                            origin.chain + from)
+                    }
+                }.flatten()
             }
         }
+        if (reached.isEmpty()) return emptyList()
+        val written = values(BY_ENTITY, twins.keys).filter { it.field == null }.groupBy { twins.getValue(it.entity!!) }
+        return reached.flatMap { (parameter, passes) ->
+            passes.flatMap { pass ->
+                written[parameter].orEmpty().map { value ->
+                    val place = pass.place
+                    val linked = place?.let { doubtsOf(it, doubts) } ?: setOfNotNull(LinkDoubt.TYPE_ONLY.takeIf { pass.record != null })
+                    Candidate(value.occurrence to value.row, value.column, value.file, value.line, WrittenVia.PARAMETER, place?.target ?: pass.record, value.value,
+                        parameter, viaView(pass.column), linked, place?.functions.orEmpty(), place?.concatenated == true, place?.kept, pass.chain)
+                }
+            }
+        }
+    }
+
+    /** Each of [parameters] with the ids that stand for it: itself, and the parameter of the same name of its routine's spec or body. */
+    private fun partnersOf(parameters: Collection<Long>): Map<Long, List<Long>> {
+        val result = parameters.associateWithTo(LinkedHashMap()) { mutableListOf(it) }
+        for (chunk in parameters.toList().chunked(CHUNK)) {
+            connection.query("SELECT e.id, p.id FROM entity e $PARAMETER_PARTNERS WHERE e.id IN (${marks(chunk)})", chunk) { it.getLong(1) to it.getLong(2) }
+                .forEach { (parameter, twin) -> result.getValue(parameter) += twin }
+        }
+        return result
     }
 
     /**
@@ -401,7 +435,8 @@ internal class WrittenColumnsReader(private val connection: Connection) {
         return WrittenColumn(
             entity(link.column), ColumnSize(size?.datatype, size?.length, size?.unit, size?.scale), entity(link.from), hop, link.via.name,
             link.through?.let(::entity), link.written, link.parameter?.let(::entity), path(link.file), link.line, link.writes, link.viaView, link.sure,
-            link.doubts.map { it.name }, link.functions, link.concatenated, decided.verdict.name, decided.reason?.name, decided.room, again
+            link.doubts.map { it.name }, link.functions, link.concatenated, decided.verdict.name, decided.reason?.name, decided.room, again,
+            link.passedThrough.map(::entity).ifEmpty { null }
         )
     }
 

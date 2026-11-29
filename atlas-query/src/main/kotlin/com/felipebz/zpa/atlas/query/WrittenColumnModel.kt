@@ -75,7 +75,13 @@ data class WrittenColumn(
     val verdict: String?,
     val verdictReason: String? = null,
     val room: Int? = null,
-    val again: Boolean = false
+    val again: Boolean = false,
+    /**
+     * For [WrittenVia.PARAMETER], the parameters the value is passed through before [parameter], in order: the one the
+     * column (or its target) is passed to first, then each one it is passed on to. Null when it is passed to [parameter]
+     * itself.
+     */
+    val passedThrough: List<EntitySummary>? = null
 )
 
 /**

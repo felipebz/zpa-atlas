@@ -26,6 +26,7 @@ class FormsCallsTest {
         create table bin (code varchar2(10));
         create table shelf (code varchar2(10));
         create table lot (code varchar2(20));
+        create table dock (code varchar2(10));
     """.trimIndent() + "\n"
 
     private fun unit(name: String, text: String) = """      <ProgramUnit Name="$name" ProgramUnitText="${xml(text)}"/>"""
@@ -46,6 +47,7 @@ class FormsCallsTest {
                       v_other varchar2(5);
                     BEGIN
                       keep_code(:crate.code);
+                      relay_code(:crate.code);
                       depot_util.keep(p_note => 'x', p_code => :crate.code);
                       depot_util.pick(:crate.code);
                       pack_x.run(:crate.code);
@@ -58,6 +60,18 @@ class FormsCallsTest {
             PROCEDURE keep_code(p_code varchar2) IS
             BEGIN
               insert into bin (code) values (p_code);
+            END;
+        """)}
+        ${unit("RELAY_CODE", """
+            PROCEDURE relay_code(p_relay varchar2) IS
+            BEGIN
+              hand_code(p_relay);
+            END;
+        """)}
+        ${unit("HAND_CODE", """
+            PROCEDURE hand_code(p_hand varchar2) IS
+            BEGIN
+              insert into dock (code) values (p_hand);
             END;
         """)}
         ${unit("FETCH_CODE", """
@@ -136,8 +150,11 @@ class FormsCallsTest {
     fun `a column passed to a program unit is followed into the columns its parameter is written to`() {
         val page = index.writtenColumns("db:SHOP.CRATE.CODE").result!!
         assertThat(page.rows.map { "${it.column.key} ${it.via} ${it.parameter?.key?.substringAfterLast('.')}" })
-            .contains("db:SHOP.BIN.CODE PARAMETER P_CODE", "db:SHOP.SHELF.CODE PARAMETER P_CODE")
+            .contains("db:SHOP.BIN.CODE PARAMETER P_CODE", "db:SHOP.SHELF.CODE PARAMETER P_CODE", "db:SHOP.DOCK.CODE PARAMETER P_HAND")
             .noneMatch { it.startsWith("db:SHOP.LOT.CODE") }
+        // Through two program units: the first parameter the value is passed to, then the one it is written from.
+        assertThat(page.rows.single { it.column.key == "db:SHOP.DOCK.CODE" }.passedThrough?.map { it.key })
+            .containsExactly("forms:DEPOT_DESK/RELAY_CODE.P_RELAY")
         // The undecided overload stays counted as an argument not bound; a routine in no source, whose call the index did
         // not resolve though it keys it, as a call not resolved.
         assertThat(page.notFollowed).contains(Count("ARGUMENT_NOT_BOUND", 1), Count("CALL_NOT_RESOLVED", 1))

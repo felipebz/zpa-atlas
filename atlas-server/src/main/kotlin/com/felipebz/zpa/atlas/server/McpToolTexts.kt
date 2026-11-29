@@ -111,19 +111,19 @@ internal object McpToolTexts {
         "The other columns written with a column's value, which must grow when it grows: needs a COLUMN key. Each row is " +
             "a column, its type (datatype, length, unit, scale, as find_column_places gives a column's) and how the value " +
             "gets there, via: SAME_STATEMENT (insert...select, update set b = a, merge), TRIGGER_ROW (:new.a), TARGET " +
-            "(a variable, record field, Forms item or global it is read into, through; a block's own insert or update " +
-            "has no line), PARAMETER (through the target passed, parameter written), RECORD (a record written whole, " +
-            "its field at the column's position); written: the value as the code writes it; path and line of the first " +
+            "(a variable, record field, Forms item or global it is read into, through; a block's own DML " +
+            "has no line), PARAMETER (through the target passed, parameter written; passedThrough: the parameters passed on before it, in order), RECORD (a record written whole, " +
+            "its field at the column's position); written: the value as written; path and line of the first " +
             "write's value. sure, or doubts: TARGET_WRITTEN_ELSEWHERE (written at other places too), " +
             "TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED (functions, outer first, or a concatenation), " +
             "EXPRESSION (part of an expression), TYPE_ONLY (a record's field, by its type alone: no column is read into " +
             "it). verdict: a value of size S (size, else the column's today) " +
             "against the column's type, as find_column_places does: FITS, SMALLER, UNKNOWN with verdictReason, FOLLOWS (in growing); " +
-            "room for a concatenated value. viaView: via a view column. parents: the columns its foreign keys reference, " +
-            "with type (they must grow too). The column itself is " +
-            "left out. notFollowed counts the writes the index cannot follow on: TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND (" +
+            "room for a concatenated value. viaView: via a view column. parents: columns its foreign keys reference, " +
+            "with type (must grow too). The column itself is " +
+            "left out. notFollowed counts writes not followed on: TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND (" +
             "resolved: undecided overload, arguments not taken), CALL_NOT_RESOLVED (no routine known), CALLERS_NOT_FOLLOWED (OUT parameter an unbound Forms call reaches), " +
-            "ROUTINE_NOT_INDEXED (no body in the index), FIELD_NOT_KNOWN (an element's field inside an expression); calls " +
+            "ROUTINE_NOT_INDEXED (no body indexed), FIELD_NOT_KNOWN (element field in an expression); calls " +
             "of Oracle's own are not counted. " +
             "notFollowed covers rows up to this page's end: the last page has it all. " +
             "A short list is not all. hops 2 or 3 follow each column on (from, hop); again (true only) marks a column " +
