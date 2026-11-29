@@ -3,9 +3,9 @@ import {withParams} from "./url-state";
 // The views of an entity's page, one question each, without the page: which ones an entity has, which one opens
 // first, and the address that names the one shown.
 
-export type EntityView = "overview" | "uses" | "reads" | "flow" | "size" | "impact";
+export type EntityView = "overview" | "uses" | "code" | "reads" | "flow" | "size" | "impact";
 
-export const VIEWS: EntityView[] = ["overview", "uses", "reads", "flow", "size", "impact"];
+export const VIEWS: EntityView[] = ["overview", "uses", "code", "reads", "flow", "size", "impact"];
 
 /** The kinds whose page is first of all their contents (members, columns, a module's objects): they open on them. */
 const CONTAINER_KINDS = new Set(["PACKAGE", "TYPE", "TABLE", "VIEW", "MATERIALIZED_VIEW", "OBJECT_TABLE", "UNKNOWN_RELATION", "FORMS_MODULE", "FORMS_BLOCK"]);
@@ -16,9 +16,10 @@ export const READ_WRITTEN_KINDS = new Set([
   "RECORD_FIELD", "FORMS_ITEM", "FORMS_GLOBAL", "FORMS_PARAMETER"
 ]);
 
-/** The view an entity of [kind] opens on, among those it has ([offered]). */
-export function firstView(kind: string, offered: EntityView[]): EntityView {
+/** The view an entity of [kind] with [uses] uses opens on, among those it has ([offered]): its code when nothing uses it. */
+export function firstView(kind: string, offered: EntityView[], uses: number): EntityView {
   if (CONTAINER_KINDS.has(kind) && offered.includes("overview")) return "overview";
+  if (uses === 0 && offered.includes("code")) return "code";
   return offered.includes("uses") ? "uses" : offered[0];
 }
 
@@ -26,11 +27,11 @@ export function firstView(kind: string, offered: EntityView[]): EntityView {
  * The view the page shows: the one [search] names (`view=impact`) when the entity has it, else the one a link to a
  * section is in ([sectionView]), else the first.
  */
-export function chosenView(search: string, offered: EntityView[], kind: string, sectionView: EntityView | null): EntityView {
+export function chosenView(search: string, offered: EntityView[], first: EntityView, sectionView: EntityView | null): EntityView {
   const named = new URLSearchParams(search).get("view") as EntityView | null;
   if (named && offered.includes(named)) return named;
   if (sectionView && offered.includes(sectionView)) return sectionView;
-  return firstView(kind, offered);
+  return first;
 }
 
 /** [search] naming [view], left out when it is the [first]. */

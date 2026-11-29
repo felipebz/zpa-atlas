@@ -118,6 +118,8 @@ import {chosenView, firstView, READ_WRITTEN_KINDS, VIEWS, viewSearch} from "./en
 import {selectTab, setupTabs} from "./tabs";
 import {openImpact} from "./impact";
 import {showUsageGroups} from "./uses-groups";
+import {codeHalves} from "./code-view";
+import {showEntityCode} from "./entity-code";
 import type {SignaturePart} from "./signature-view";
 import {overloadSignatures} from "./signature-view";
 import type {ReadsMatrix} from "./reads-view";
@@ -654,14 +656,16 @@ function renderEntity(entity: EntityDetail) {
   offered = [
     ...(overview || tree ? ["overview" as const] : []),
     "uses",
+    ...(codeHalves(entity).length > 0 ? ["code" as const] : []),
     ...(READ_WRITTEN_KINDS.has(entity.kind) || valuesTitle ? ["reads" as const] : []),
     ...(entity.kind === "COLUMN" ? ["flow" as const] : []),
     "impact"
   ];
   counts.uses = direct;
   counts.size = placeCount;
-  firstOffered = firstView(entity.kind, offered);
-  showView(chosenView(location.search, offered, entity.kind, sectionView(location.hash)), "replace");
+  firstOffered = firstView(entity.kind, offered, direct);
+  shownEntity = entity;
+  showView(chosenView(location.search, offered, firstOffered, sectionView(location.hash)), "replace");
   followSection();
 }
 
@@ -704,7 +708,35 @@ function showView(view: EntityView, change: UrlChange) {
   writeUrl(location.pathname + viewSearch(location.search, view, firstOffered) + location.hash, change);
   if (view === "impact") openImpact();
   if (view === "reads") void showReadsWrites();
+  if (view === "code" && !codeOpened && shownEntity) {
+    codeOpened = true;
+    void showEntityCode(document.getElementById("code")!, shownEntity, new URLSearchParams(location.search).get("half"),
+      half => writeUrl(location.pathname + withParams(location.search, { half }) + location.hash, "replace"));
+  }
 }
+
+/** The entity shown, for its code, and whether its code has been read. */
+let shownEntity: EntityDetail | null = null;
+let codeOpened = false;
+let pressedG = 0;
+
+/**
+ * The page's keys: `g` then `c` opens the code; in the code, `s` and `b` show the spec and the body, `o` the whole of
+ * the object the code is in.
+ */
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest("input, textarea, select, [contenteditable]")) return;
+  if (e.key === "g") { pressedG = Date.now(); return; }
+  if (e.key === "c" && Date.now() - pressedG < 1000 && offered.includes("code")) {
+    pressedG = 0;
+    showView("code", "push");
+    document.getElementById("tab-code")?.focus();
+    return;
+  }
+  if (currentView !== "code") return;
+  const keyed: Record<string, string> = { s: '#code button[data-half="spec"]', b: '#code button[data-half="body"]', o: "#code a.code-whole" };
+  if (keyed[e.key]) document.querySelector<HTMLElement>(keyed[e.key])?.click();
+});
 
 let readsAsked = false;
 
@@ -1447,7 +1479,7 @@ document.getElementById("more")!.addEventListener("click", () => showUsages(fals
 // Back or forward to another address of the page: the uses follow its filters (a link to a section changes none).
 onUrlChange(() => {
   if (!firstFilters) return;
-  const view = chosenView(location.search, offered, state.kind, null);
+  const view = chosenView(location.search, offered, firstOffered, null);
   if (view !== currentView) showView(view, "replace");
   const wanted = usesFiltersOf(location.search, firstFilters, state.scopes);
   if (JSON.stringify(wanted) === JSON.stringify(currentFilters())) return;
