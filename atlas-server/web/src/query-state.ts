@@ -1,5 +1,5 @@
-import type { EntitySummary } from "./api";
-import type { QueryParams } from "./query-params";
+import type {EntitySummary} from "./api";
+import type {QueryParams} from "./query-params";
 
 // What the query page holds: its form, its answer, and what changes as it runs.
 
@@ -22,9 +22,11 @@ interface PageState {
   dimensions: string[];
   /** A `name` that came in a URL beside an `entity`: shown under the picked entity, kept until removed. */
   keptName: string | null;
+  /** The facet chip that ran the query from the keyboard, to give the focus back once the facets are drawn anew. */
+  focus: string | null;
 }
 
-export const state: PageState = { current: null, opened: null, generation: 0, lastGroupBy: "ENTITY", dimensions: [], keptName: null };
+export const state: PageState = { current: null, opened: null, generation: 0, lastGroupBy: "ENTITY", dimensions: [], keptName: null, focus: null };
 /** The entity each suggest field has picked, by its parameter. */
 export const picks: Record<string, EntitySummary | null> = { entity: null, container: null };
 /** The text typed in each suggest field before it picked, put back when the pick is removed. */

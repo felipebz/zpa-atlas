@@ -7,12 +7,17 @@ import {modeBar} from "./query-mode";
 import type {QueryParams} from "./query-params";
 import {filtersOf} from "./query-params";
 import {answer, state} from "./query-state";
-import {renderChips, usesBlock} from "./uses";
+import {roleHint, statusHint} from "./entity-html";
+import {refocus, renderChips} from "./facets";
+import {announce} from "./region";
+import {usesBlock} from "./uses";
 
 /** The facets of a list answer and the filter each one sets. */
 const FACETS: [Exclude<keyof Facets, "bySide">, string][] = [["byRole", "roles"], ["byStatus", "statuses"], ["byReason", "reasons"], ["byOrigin", "origins"], ["byEntityKind", "entityKinds"],
   ["byUnitKind", "unitKinds"]];
 const PAGE = 100;
+/** What a facet's values mean, for the facets whose words do not say it all. */
+const HINTS: Record<string, (value: string) => string | null> = { roles: roleHint, statuses: statusHint };
 const FACET_SHOWN = 8;
 
 // ---- list mode ------------------------------------------------------------------------------------------------------------
@@ -48,7 +53,8 @@ export async function runList(params: QueryParams, ran: number) {
   summary.then(s => {
     if (ran !== state.generation) return;
     const { total, facets } = s.result;
-    document.getElementById("total")!.textContent = t("query.total", { count: total });
+    const totalText = t("query.total", { count: total });
+    document.getElementById("total")!.textContent = totalText;
     document.getElementById("facets")!.innerHTML = FACETS.map(([, filter]) => `<div class="facet" id="facet-${filter}"></div>`).join("");
     for (const [facet, filter] of FACETS) {
       const selected = new Set((params[filter] ?? "").split(",").filter(Boolean));
@@ -56,6 +62,10 @@ export async function runList(params: QueryParams, ran: number) {
       const target = document.getElementById("facet-" + filter)!;
       if (!target.innerHTML) target.remove();
     }
+    // A facet pressed from the keyboard ran this query: it gets the focus back.
+    refocus(state.focus);
+    state.focus = null;
+    announce(totalText);
   }, e => {
     if (ran === state.generation) document.getElementById("total")!.textContent = t("error.message", { error: errorMessage(e) });
   });
@@ -68,7 +78,7 @@ export async function runList(params: QueryParams, ran: number) {
 function renderFacet(filter: string, counts: Count[], selected: Set<string>, all: boolean) {
   const sorted = [...counts].sort((a, b) => b.count - a.count || (a.value < b.value ? -1 : 1));
   const shown = all ? sorted : sorted.filter((c, i) => i < FACET_SHOWN || selected.has(c.value));
-  renderChips("facet-" + filter, shown, selected, "value", labelOf(filter), t("query." + filter));
+  renderChips("facet-" + filter, shown, selected, { name: t("query." + filter), attribute: "value", label: labelOf(filter), hint: HINTS[filter] });
   const hidden = sorted.length - shown.length;
   if (hidden > 0) {
     const target = document.getElementById("facet-" + filter)!;

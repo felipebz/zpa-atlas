@@ -10,6 +10,9 @@ import type {HitGroup} from "./names";
 import {groupHits, shownName} from "./names";
 import {currentProject} from "./project";
 import {browserStorage, openedLast} from "./recent";
+import {announce, markBusy, markDone, showFailure} from "./region";
+import type {UrlChange} from "./url-state";
+import {onUrlChange, writeUrl} from "./url-state";
 
 const LIMIT = 200;
 
@@ -85,13 +88,25 @@ function pagesHtml(top: PackageUses | null) {
     `</section>`;
 }
 
-async function search() {
+/** What a search that found [count] hits says to assistive technology. */
+function foundText(count: number) {
+  if (count === 0) return t("search.empty");
+  return count === LIMIT ? t("search.limited", { count: LIMIT }) : t("search.found", { count });
+}
+
+/** Only the latest search fills the results. */
+let searched = 0;
+
+/** Searches what the form says; the address becomes the search ([change] as [writeUrl] says), or the home page without text. */
+async function search(change: UrlChange) {
   const q = (document.getElementById("q") as HTMLInputElement).value.trim();
   const results = document.getElementById("results")!;
   const panels = document.getElementById("home")!;
+  const submit = document.querySelector<HTMLButtonElement>("#search > button")!;
   const lang = new URLSearchParams(location.search).get("lang");
+  const ran = ++searched;
   if (!q) {
-    history.replaceState(null, "", lang ? "?lang=" + encodeURIComponent(lang) : location.pathname);
+    writeUrl(lang ? "?lang=" + encodeURIComponent(lang) : location.pathname, change);
     results.innerHTML = "";
     await home(panels);
     return;
@@ -100,19 +115,44 @@ async function search() {
   const external = (document.getElementById("external") as HTMLInputElement).checked;
   const params = new URLSearchParams({ q, kind: kindSelect.value, external: String(external) });
   if (lang) params.set("lang", lang);
-  history.replaceState(null, "", "?" + params);
+  writeUrl("?" + params, change);
+  results.innerHTML = `<p class="muted">${esc(t("banner.loading"))}</p>`;
+  markBusy(results);
+  submit.disabled = true;
   try {
     const answer = await api<Answer<SearchPage>>("api/entities", { q, kind: kindSelect.value, external, limit: LIMIT });
+    if (ran !== searched) return;
     const hits = answer.result.rows;
     results.innerHTML = hits.length === 0 ? `<p class="muted">${esc(t("search.empty"))}</p>` :
       `<ol class="hits">${hitRows(hits)}</ol>` +
       (hits.length === LIMIT ? `<p class="muted">${esc(t("search.limited", { count: LIMIT }))}</p>` : "");
+    announce(foundText(hits.length));
   } catch (e) {
-    results.innerHTML = `<p class="muted">${esc(t("error.message", { error: errorMessage(e) }))}</p>`;
+    if (ran !== searched) return;
+    results.innerHTML = `<p class="failure"></p>`;
+    showFailure(results.querySelector<HTMLElement>(".failure")!, e, () => { void search("replace"); });
+  } finally {
+    if (ran === searched) {
+      markDone(results);
+      submit.disabled = false;
+    }
   }
 }
 
-document.getElementById("search")!.addEventListener("submit", e => { e.preventDefault(); search(); });
+document.getElementById("search")!.addEventListener("submit", e => { e.preventDefault(); void search("push"); });
+
+/** The form as the address says: its text, kind and whether external objects count. */
+function readAddress() {
+  const initial = new URLSearchParams(location.search);
+  (document.getElementById("q") as HTMLInputElement).value = initial.get("q") ?? "";
+  kindSelect.value = initial.get("kind") || "";
+  (document.getElementById("external") as HTMLInputElement).checked = initial.get("external") !== "false";
+}
+
+onUrlChange(() => {
+  readAddress();
+  void search("replace");
+});
 
 (async () => {
   const codes = loadCodes();
@@ -123,13 +163,8 @@ document.getElementById("search")!.addEventListener("submit", e => { e.preventDe
   const kinds = await codes.then(searchKinds, e => { failure = errorMessage(e); return []; });
   for (const kind of kinds) kindSelect.insertAdjacentHTML("beforeend", `<option value="${esc(kind)}">${esc(kindLabel(kind))}</option>`);
   showBanner();
-  const initial = new URLSearchParams(location.search);
-  if (initial.get("q")) {
-    (document.getElementById("q") as HTMLInputElement).value = initial.get("q")!;
-    kindSelect.value = initial.get("kind") || "";
-    (document.getElementById("external") as HTMLInputElement).checked = initial.get("external") !== "false";
-  }
-  await search();
+  if (new URLSearchParams(location.search).get("q")) readAddress();
+  await search("replace");
   if (failure !== null) {
     document.getElementById("results")!.insertAdjacentHTML("afterbegin", `<p class="muted">${esc(t("error.message", { error: failure }))}</p>`);
   }

@@ -364,6 +364,11 @@ a.button { display: inline-flex; align-items: center; border: 1px solid var(--co
   font-size: var(--fs-s); color: var(--fg); background: var(--surface); }
 a.button:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
 button.quiet { border-color: transparent; background: transparent; color: var(--muted); }
+/* An action that reads as a link: "Clear filters". */
+button.link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+/* A part of the page that failed to load: what went wrong, then "Try again". */
+.failure { color: var(--error); }
+.failure button.retry { margin-left: 4px; padding: 1px 8px; font-size: var(--fs-xs); }
 .ent-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: var(--gap); align-items: start; }
 nav#sections { position: sticky; top: calc(var(--stick-top) + var(--gap)); display: grid; gap: 2px; font-size: var(--fs-s); }
 nav#sections a { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: var(--radius); color: inherit;

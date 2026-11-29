@@ -37,8 +37,10 @@ import {
     nameHtml,
     placeHtml,
     relationLabel,
+    roleHint,
     roleLabel,
     specBodyLinks,
+    statusHint,
     statusLabel,
     valueKindLabel
 } from "./entity-html";
@@ -103,7 +105,12 @@ import {displayParts, parentKeyOf} from "./names";
 import {currentProject, setPageTitle} from "./project";
 import {browserStorage, recordOpened} from "./recent";
 import type {UsesBlock} from "./uses";
-import {renderChips, setupUseRows, usesBlock} from "./uses";
+import {setupUseRows, usesBlock} from "./uses";
+import type {ScopeName, Side, UsesFilters} from "./uses-state";
+import {usesFiltersOf, usesSearch} from "./uses-state";
+import {focusedChip, refocus, renderChips} from "./facets";
+import {announce, markBusy, markDone, showFailure} from "./region";
+import {onUrlChange, writeUrl} from "./url-state";
 import type {UsesContext} from "./uses-view";
 
 /** A spec and its body, either of which may be missing. */
@@ -118,10 +125,6 @@ interface SectionEntry {
   label: string;
   count: number | null;
 }
-
-type ScopeName = "implementations" | "children" | "views";
-/** Where the uses of a package or type are listed from: other programs, or its own spec and body. */
-type Side = "OUTSIDE" | "INSIDE";
 
 setupUseRows();
 
@@ -611,6 +614,9 @@ function renderEntity(entity: EntityDetail) {
     entity.children.length > 0 && "children",
     VIEWED_KINDS.includes(entity.kind) && "views"
   ].filter((scope): scope is ScopeName => Boolean(scope));
+  // What the section shows first; the address may ask for other filters.
+  firstFilters = currentFilters();
+  applyFilters(usesFiltersOf(location.search, firstFilters, state.scopes));
 
   // What a parameter is passed and what a column is written: the same groups, from different rows.
   const valuesTitle = entity.kind === "PARAMETER" ? "values.title.passed" : entity.kind === "COLUMN" ? "values.title.written" : null;
@@ -1145,27 +1151,46 @@ const usesContext = (): UsesContext => ({
   grouping: state.side === "OUTSIDE" ? "program" : "routine", page: { key, kind: state.kind, display: state.display }
 });
 
-/** Loads the uses: from the start ([reset]) with the filters chosen, or the next page; a failure is said in the section. */
+/** The filters of the uses as chosen now. */
+function currentFilters(): UsesFilters {
+  return {
+    roles: [...state.roles], statuses: [...state.statuses],
+    scopes: state.scopes.filter(scope => state[scope]), side: state.side
+  };
+}
+
+function applyFilters(filters: UsesFilters) {
+  state.roles = new Set(filters.roles);
+  state.statuses = new Set(filters.statuses);
+  for (const scope of state.scopes) state[scope] = filters.scopes.includes(scope);
+  state.side = filters.side;
+}
+
+/** What the uses show first, before the address or the reader filters them; null until the entity is shown. */
+let firstFilters: UsesFilters | null = null;
+
+/**
+ * Loads the uses: from the start ([reset]) with the filters chosen, which the address then holds, or the next page.
+ * A failure is said in the section with a way to try again; the total is said to assistive technology.
+ */
 async function showUsages(reset: boolean) {
+  const section = document.getElementById("usage")!;
   const error = document.getElementById("usesError")!;
-  // The filter buttons are drawn again: the one pressed from the keyboard gets the focus back.
-  const pressed = focusedFilter();
+  if (reset && firstFilters) writeUrl(location.pathname + usesSearch(location.search, currentFilters(), firstFilters) + location.hash, "replace");
+  const pressed = focusedChip("#usage");
+  // The first load is part of the page; a later one is said when it comes.
+  const later = headerCounted;
+  markBusy(section);
   try {
     await loadUsages(reset);
     error.hidden = true;
+    if (reset && later) announce(document.getElementById("total")!.textContent ?? "");
   } catch (e) {
-    error.textContent = t("error.message", { error: errorMessage(e) });
-    error.hidden = false;
+    showFailure(error, e, () => { void showUsages(reset); });
+  } finally {
+    markDone(section);
   }
-  if (pressed) document.querySelector<HTMLElement>(pressed)?.focus();
-}
-
-/** The selector of the uses' filter button that has the focus, if one has. */
-function focusedFilter() {
-  const button = document.activeElement?.closest<HTMLElement>("#usage button:is([data-role], [data-status], [data-scope], [data-side])");
-  if (!button) return null;
-  const [name, value] = Object.entries(button.dataset)[0];
-  return `#usage button[data-${name}="${CSS.escape(value ?? "")}"]`;
+  refocus(pressed);
 }
 
 async function loadUsages(reset: boolean) {
@@ -1189,10 +1214,10 @@ async function loadUsages(reset: boolean) {
   renderScope();
   renderSide(page);
   const filtered = state.roles.size > 0 || state.statuses.size > 0;
-  renderChips("roleChips", page.facets.byRole, state.roles, "role", roleLabel, t("usage.roles"));
-  renderChips("statusChips", page.facets.byStatus, state.statuses, "status", statusLabel, t("usage.statuses"));
+  renderChips("roleChips", page.facets.byRole, state.roles, { name: t("usage.roles"), attribute: "role", label: roleLabel, hint: roleHint });
+  renderChips("statusChips", page.facets.byStatus, state.statuses, { name: t("usage.statuses"), attribute: "status", label: statusLabel, hint: statusHint });
   if (filtered) {
-    document.getElementById("statusChips")!.insertAdjacentHTML("beforeend", ` <a href="#" id="clear">${esc(t("filters.clear"))}</a>`);
+    document.getElementById("statusChips")!.insertAdjacentHTML("beforeend", ` <button type="button" class="link" id="clear">${esc(t("filters.clear"))}</button>`);
   }
   const direct = page.rows.filter(r => !r.viaCandidate);
   const ambiguous = page.rows.filter(r => r.viaCandidate);
@@ -1280,6 +1305,15 @@ document.getElementById("usage")!.addEventListener("click", e => {
   void showUsages(true);
 });
 document.getElementById("more")!.addEventListener("click", () => showUsages(false));
+
+// Back or forward to another address of the page: the uses follow its filters (a link to a section changes none).
+onUrlChange(() => {
+  if (!firstFilters) return;
+  const wanted = usesFiltersOf(location.search, firstFilters, state.scopes);
+  if (JSON.stringify(wanted) === JSON.stringify(currentFilters())) return;
+  applyFilters(wanted);
+  void showUsages(true);
+});
 
 (async () => {
   await initI18n();

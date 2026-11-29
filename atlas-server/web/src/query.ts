@@ -12,6 +12,10 @@ import {filtersOf, hasFilter, modeChosen, modeOf, paramsOf} from "./query-params
 import {answer, form, state} from "./query-state";
 import {showExamples} from "./query-try";
 import {setupUseRows} from "./uses";
+import {focusedChip} from "./facets";
+import {markBusy, markDone, showFailure} from "./region";
+import type {UrlChange} from "./url-state";
+import {onUrlChange, writeUrl} from "./url-state";
 
 setupUseRows();
 
@@ -21,26 +25,35 @@ const offerExamples = () => showExamples(tryList, () => state.current === null);
 
 // ---- running ------------------------------------------------------------------------------------------------------------
 
-/** Runs the query of [params]; the page URL becomes the query. The form stays as it is, the record of the query. */
-function run(params: QueryParams) {
+/**
+ * Runs the query of [params]; the page URL becomes the query, as a step of its own in the history or in place of the
+ * current one ([change]). The form stays as it is, the record of the query.
+ */
+function run(params: QueryParams, change: UrlChange) {
   state.current = params;
   tryList.hidden = true;
-  history.replaceState(null, "", queryHref(params));
+  writeUrl(queryHref(params), change);
   const ran = ++state.generation;
   answer.innerHTML = `<div class="card">${modeBar(params)}<p class="muted">${esc(t("banner.loading"))}</p></div>`;
+  markBusy(answer);
   const done = params.mode === "groups" ? runGroups(params, ran) : runList(params, ran);
   done.catch(e => {
-    if (ran === state.generation) answer.innerHTML = `<div class="card">${modeBar(params)}<p class="muted">${esc(t("error.message", { error: errorMessage(e) }))}</p></div>`;
+    if (ran !== state.generation) return;
+    answer.innerHTML = `<div class="card">${modeBar(params)}<p class="failure"></p></div>`;
+    showFailure(answer.querySelector<HTMLElement>(".failure")!, e, () => run(params, "replace"));
+  }).finally(() => {
+    if (ran === state.generation) markDone(answer);
   });
 }
 
-/** Empties the answer and the URL's query; nothing runs. The bar stays, with the mode of [params]. */
-function clearAnswer(params?: QueryParams) {
+/** Empties the answer and the URL's query ([change] as in [run]); nothing runs. The bar stays, with the mode of [params]. */
+function clearAnswer(params: QueryParams, change: UrlChange) {
   state.current = null;
-  state.opened = modeOf(params ?? {});
+  state.opened = modeOf(params);
   state.generation++;
+  markDone(answer);
   answer.innerHTML = modeAhead(state.opened);
-  history.replaceState(null, "", queryHref(params ?? {}));
+  writeUrl(queryHref(params), change);
   offerExamples();
 }
 
@@ -50,8 +63,8 @@ function clearAnswer(params?: QueryParams) {
  */
 function rerun(params: QueryParams) {
   writeForm(params);
-  if (hasFilter(params)) run(params);
-  else clearAnswer(params);
+  if (hasFilter(params)) run(params, "replace");
+  else clearAnswer(params, "replace");
 }
 
 answer.addEventListener("change", e => {
@@ -60,13 +73,13 @@ answer.addEventListener("change", e => {
   const mode = modeChosen(bar.querySelector<HTMLInputElement>("input[name=view]:checked")!.value,
     [...bar.querySelectorAll<HTMLSelectElement>("select[name=groupBy]")].map(s => s.value));
   if (state.current) {
-    run({ ...filtersOf(state.current), ...mode });
+    run({ ...filtersOf(state.current), ...mode }, "push");
     return;
   }
   // No answer: the choice is the mode of the next Run, and the URL follows it; nothing runs.
   state.opened = mode;
   answer.innerHTML = modeAhead(mode);
-  history.replaceState(null, "", queryHref({ ...filtersOf(paramsOf(location.search)), ...mode }));
+  writeUrl(queryHref({ ...filtersOf(paramsOf(location.search)), ...mode }), "replace");
 });
 
 // A facet chip adds its value to the filter, or takes it out.
@@ -81,6 +94,7 @@ answer.addEventListener("click", e => {
   else chosen.add(chip.dataset.value);
   if (chosen.size) params[filter] = [...chosen].join(",");
   else delete params[filter];
+  state.focus = focusedChip("#answer");
   rerun(params);
 });
 
@@ -91,13 +105,21 @@ form.addEventListener("submit", e => {
   // Run is the user's choice: an empty form runs the whole set.
   const params = readFilters();
   // The mode of the answer shown, else of the URL the page opened with when nothing ran yet.
-  run({ ...params, ...modeOf(state.current ?? state.opened) });
+  run({ ...params, ...modeOf(state.current ?? state.opened) }, "push");
 });
 
 document.getElementById("reset")!.addEventListener("click", e => {
   e.preventDefault();
   writeForm({});
-  clearAnswer({});
+  clearAnswer({}, "push");
+});
+
+// Back or forward to another query: the form and the answer follow the address, which stays as it is.
+onUrlChange(() => {
+  const params = paramsOf(location.search);
+  writeForm(params);
+  if (hasFilter(params)) run(params, "replace");
+  else clearAnswer(params, "replace");
 });
 
 (async () => {
@@ -121,7 +143,7 @@ document.getElementById("reset")!.addEventListener("click", e => {
   }
   // A URL with filters runs; one without (or with only the mode) never runs the whole index by itself, and shows the
   // mode the next Run uses.
-  if (hasFilter(initial)) run(initial);
+  if (hasFilter(initial)) run(initial, "replace");
   else {
     answer.innerHTML = modeAhead(initial);
     offerExamples();

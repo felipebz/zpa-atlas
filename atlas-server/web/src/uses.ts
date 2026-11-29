@@ -1,4 +1,4 @@
-import type {Answer, CallArgument, CodeAt, Count, EntitySummary, OccurrenceLine, OccurrenceRow} from "./api";
+import type {Answer, CallArgument, CodeAt, EntitySummary, OccurrenceLine, OccurrenceRow} from "./api";
 import {api} from "./api";
 import {sourceLine} from "./banner";
 import {codeLineNode} from "./code-line";
@@ -233,26 +233,4 @@ export function setupUseRows() {
     button.textContent = "▾";
     button.setAttribute("aria-expanded", "true");
   });
-}
-
-/**
- * Facet chips into the element [id], after the name of the facet ([group]): one toggle button per counted value in
- * words ([label]), `data-<attribute>` holding the value and the tooltip the code, the [selected] ones pressed.
- */
-export function renderChips(id: string, counts: Count[], selected: Set<string>, attribute: string, label: (value: string) => string, group: string) {
-  const target = document.getElementById(id)!;
-  // A single value filters nothing; it shows only when it is selected.
-  if (counts.length <= 1 && selected.size === 0) {
-    target.innerHTML = "";
-    return;
-  }
-  // A selected value stays visible (count 0) even when the other filter leaves it out of the facet.
-  const listed = new Set(counts.map(c => c.value));
-  counts = counts.concat([...selected].filter(v => !listed.has(v)).map(v => ({ value: v, count: 0 })));
-  const chips = counts.map(c => {
-    const on = selected.has(c.value);
-    return `<button type="button" class="chip ${on ? "on" : ""}" aria-pressed="${on}" data-${attribute}="${esc(c.value)}" title="${esc(c.value)}">` +
-      `${esc(label(c.value))} (${esc(formatNumber(c.count))})</button>`;
-  }).join("");
-  target.innerHTML = `<span class="facet-name muted">${esc(group)}:</span> <span role="group" aria-label="${esc(group)}">${chips}</span>`;
 }

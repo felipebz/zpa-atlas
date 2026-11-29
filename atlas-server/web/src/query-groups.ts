@@ -19,6 +19,7 @@ import type {QueryParams} from "./query-params";
 import {filtersOf} from "./query-params";
 import {answer, state} from "./query-state";
 import {entityOf} from "./query-suggest";
+import {announce} from "./region";
 
 const GROUPS = 200;
 /** The value kinds a value filter matches by their text. */
@@ -35,6 +36,7 @@ export async function runGroups(params: QueryParams, ran: number) {
   if (ran !== state.generation) return;
   if (page.groups.length === 0) {
     answer.innerHTML = `<div class="card">${modeBar(params)}<p class="muted">${esc(t("query.total", { count: 0 }))}</p></div>`;
+    announce(t("query.total", { count: 0 }));
     return;
   }
   const head = `<thead><tr><th class="num">${esc(t("query.count"))}</th>${dimensions.map(d => `<th>${esc(t("query.dimension." + d))}</th>`).join("")}</tr></thead>`;
@@ -44,6 +46,7 @@ export async function runGroups(params: QueryParams, ran: number) {
     ? t("query.groups.limited", { shown: page.groups.length, count: page.totalGroups })
     : t("query.groups.total", { count: page.totalGroups });
   answer.innerHTML = `<div class="card">${modeBar(params)}<p class="muted">${esc(shown)}</p>${scrollTable(head + `<tbody>${rows}</tbody>`, "groups")}</div>`;
+  announce(shown);
 }
 
 /**

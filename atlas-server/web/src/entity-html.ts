@@ -1,8 +1,8 @@
 import type {EntitySummary} from "./api";
 import type {Place} from "./entity-view";
+import {isBodyOwn} from "./entity-view";
 import type {FormsName} from "./forms-view";
 import {codeUnitName} from "./forms-view";
-import {isBodyOwn} from "./entity-view";
 import {entityHref, esc, fillMarks, lineHref, lineTitle, nameBreaksHtml, partBreaksHtml, qualifierHtml} from "./html";
 import {t} from "./i18n";
 import {kindMark} from "./kinds";
@@ -99,6 +99,16 @@ export const unitKindLabel = (kind: string) => storedLabel("unitKind", kind);
 export const statementLabel = (kind: string) => storedLabel("statement", kind);
 export const valueKindLabel = (kind: string) => storedLabel("valueKind", kind);
 export const parseLabel = (status: string) => storedLabel("parse", status);
+
+/** What a stored code means, where the catalog says more than its label (`<prefix>Hint.<NAME>`); null elsewhere. */
+function storedHint(prefix: string, name: string) {
+  const key = `${prefix}Hint.${name}`;
+  const hint = t(key);
+  return hint === key ? null : hint;
+}
+
+export const roleHint = (role: string) => storedHint("role", role);
+export const statusHint = (status: string) => storedHint("status", status);
 
 /**
  * A status in words, colored by its meaning, with its reason in words unless it repeats the status; the codes are

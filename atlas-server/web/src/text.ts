@@ -13,6 +13,9 @@ import type {TextParams} from "./text-search";
 import {longEnough, matchesIn, MIN_TEXT, placeRows, shownLine, textHref, textParamsOf} from "./text-search";
 import {showExamples} from "./text-try";
 import {tabWidthControl} from "./tab-width-control";
+import {announce, markBusy, markDone, showFailure} from "./region";
+import type {UrlChange} from "./url-state";
+import {onUrlChange, writeUrl} from "./url-state";
 
 const PAGE = 100;
 const answer = document.getElementById("answer")!;
@@ -109,21 +112,37 @@ function totalText(page: TextPage) {
 /** Fetches a page of [params] after [after] and shows it, below the rows already there when [after] is set. */
 async function load(params: TextParams, after: number | null, ran: number) {
   let page: TextPage;
+  markBusy(answer);
   try {
     page = (await api<Answer<TextPage>>("api/text", { ...params, after, limit: PAGE, colors: true })).result;
   } catch (e) {
     if (ran === generation) {
       // A fetch that never reached the server fails with a TypeError, whose text the browser chooses.
       const text = e instanceof TypeError ? t("text.unreachable") : t("error.message", { error: errorMessage(e) });
-      if (after === null) message(text);
-      else answer.querySelector(".more-rows")?.replaceWith(Object.assign(document.createElement("p"), { className: "muted", textContent: text }));
+      const failure = document.createElement("p");
+      failure.className = "failure";
+      if (after === null) {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.append(failure);
+        answer.replaceChildren(card);
+      } else {
+        answer.querySelector(".more-rows")?.replaceWith(failure);
+      }
+      showFailure(failure, e, () => {
+        failure.textContent = t("banner.loading");
+        void load(params, after, ran);
+      }, text);
+      markDone(answer);
     }
     return;
   }
   if (ran !== generation) return;
+  markDone(answer);
   if (after === null) {
     answer.innerHTML = `<div class="card"><div class="total-bar"><p class="total"></p></div><div class="text-groups"></div></div>`;
     answer.querySelector(".total")!.textContent = totalText(page);
+    announce(totalText(page));
     if (page.total > 0) answer.querySelector(".total-bar")!.appendChild(tabControl ??= tabWidthControl());
     groups = new Map();
     containers = new Map();
@@ -142,6 +161,7 @@ async function load(params: TextParams, after: number | null, ran: number) {
     group.append(rowOf(hit, params.text!));
   });
   answer.querySelector(".more-rows")?.remove();
+  answer.querySelector(".failure")?.remove();
   if (page.nextAfter !== null) {
     const more = document.createElement("button");
     more.type = "button";
@@ -155,11 +175,12 @@ async function load(params: TextParams, after: number | null, ran: number) {
   }
 }
 
-/** Searches [params]: the URL becomes the search; a text too short is refused here, without a request. */
-function run(params: TextParams, push: boolean) {
-  const href = textHref(params, new URLSearchParams(location.search).get("lang"));
-  if (push && location.pathname.endsWith("text.html") && location.search !== href.slice("text.html".length)) history.pushState(null, "", href);
-  else history.replaceState(null, "", href);
+/**
+ * Searches [params]: the URL becomes the search ([change] as [writeUrl] says); a text too short is refused here,
+ * without a request.
+ */
+function run(params: TextParams, change: UrlChange) {
+  writeUrl(textHref(params, new URLSearchParams(location.search).get("lang")), change);
   const ran = ++generation;
   const tryList = document.getElementById("try")!;
   if (!params.text) {
@@ -179,13 +200,13 @@ function run(params: TextParams, push: boolean) {
 
 form.addEventListener("submit", e => {
   e.preventDefault();
-  run(readForm(), true);
+  run(readForm(), "push");
 });
 
-window.addEventListener("popstate", () => {
+onUrlChange(() => {
   const params = textParamsOf(location.search);
   writeForm(params);
-  run(params, false);
+  run(params, "replace");
 });
 
 (async () => {
@@ -194,5 +215,5 @@ window.addEventListener("popstate", () => {
   showBanner();
   const initial = textParamsOf(location.search);
   writeForm(initial);
-  run(initial, false);
+  run(initial, "replace");
 })();

@@ -1,5 +1,5 @@
 import type {Answer, CodeAt, EntitySummary} from "./api";
-import {api, ApiFailure, errorMessage} from "./api";
+import {api, ApiFailure} from "./api";
 import {showBanner} from "./banner";
 import type {NameOptions} from "./entity-html";
 import {entityLink, kindBadge, kindLabel, listNameOptions, nameHtml, originLabel, statusBadge} from "./entity-html";
@@ -27,6 +27,9 @@ import {
 } from "./impact-model";
 import {shownNameText} from "./names";
 import {setPageTitle} from "./project";
+import {announce, markBusy, markDone, showFailure} from "./region";
+import type {UrlChange} from "./url-state";
+import {onUrlChange, writeUrl} from "./url-state";
 
 // The impact page: the whole graph of an entity, loaded once; its options, tab and filters live in the URL.
 
@@ -60,47 +63,65 @@ interface PageState {
 
 const page: PageState = { view: null, generation: 0, groups: [], built: [], tree: null };
 
-function writeUrl() {
-  history.replaceState(null, "", "impact.html" + stateSearch(state, lang));
+/** The graph loaded last: what to fetch again when the address asks for another. */
+let loaded: { key: string | null; maxDepth: number; triggers: boolean } | null = null;
+
+/** The page's address from its state: a step of its own for options applied, the current one for a tab or a filter. */
+function writeState(change: UrlChange = "replace") {
+  writeUrl("impact.html" + stateSearch(state, lang), change);
 }
 
 // ---- loading ------------------------------------------------------------------------------------------------------
 
-async function load() {
+async function load(change: UrlChange) {
   const ran = ++page.generation;
-  writeUrl();
+  writeState(change);
+  loaded = { key: state.key, maxDepth: state.maxDepth, triggers: state.triggers };
+  const later = page.view !== null;
   (options.elements.namedItem("triggers") as HTMLInputElement).checked = state.triggers;
   (options.elements.namedItem("maxDepth") as HTMLInputElement).value = String(state.maxDepth);
   const title = document.getElementById("title")!;
   if (!page.view) title.innerHTML = `<p class="muted">${esc(t("banner.loading"))}</p>`;
-  document.getElementById("summary")!.innerHTML = `<p class="muted">${esc(t("banner.loading"))}</p>`;
-  document.getElementById("summary")!.hidden = false;
+  const summaryElement = document.getElementById("summary")!;
+  summaryElement.innerHTML = `<p class="muted">${esc(t("banner.loading"))}</p>`;
+  summaryElement.hidden = false;
+  markBusy(summaryElement);
   document.getElementById("nodes")!.hidden = true;
   let answer: Answer<ImpactAnswer>;
   try {
     answer = await api<Answer<ImpactAnswer>>("api/impact/graph", { key: state.key, maxDepth: state.maxDepth, triggers: state.triggers });
   } catch (e) {
     if (ran !== page.generation) return;
-    const smaller = Math.max(1, Math.floor(state.maxDepth / 2));
-    const failure = e instanceof ApiFailure ? e.body : {};
-    if (!page.view) setPageTitle(t(e instanceof ApiFailure && e.status === 404 ? "page.impact.titleFailed" : "page.impact.titleError"));
-    const message = failure.timeout ? t("impact.timeout", { depth: smaller })
-      : failure.tooLarge ? t("impact.tooLarge", { count: failure.nodes ?? 0, limit: failure.limit ?? 0, depth: smaller })
-      : t("error.message", { error: errorMessage(e) });
-    // Once: in the header before any graph is shown, in the summary over the graph shown last.
-    const summary = document.getElementById("summary")!;
-    if (page.view) summary.innerHTML = `<p>${esc(message)}</p>`;
-    else {
-      title.innerHTML = `<p>${esc(message)}</p>`;
-      summary.hidden = true;
-    }
+    markDone(summaryElement);
+    showLoadFailure(e, title, summaryElement);
     return;
   }
   if (ran !== page.generation) return;
+  markDone(summaryElement);
   page.view = viewOf(answer.result);
   renderHead(page.view);
   renderSummary(page.view);
   renderNodes();
+  if (later) announce(summaryElement.querySelector(".lead")?.textContent ?? summaryElement.textContent ?? "");
+}
+
+/**
+ * Why the graph did not load: once, in the header before any graph is shown, in the summary over the graph shown last.
+ * Too much code to walk asks for a smaller depth; any other failure can be tried again.
+ */
+function showLoadFailure(e: unknown, title: HTMLElement, summary: HTMLElement) {
+  const smaller = Math.max(1, Math.floor(state.maxDepth / 2));
+  const failure = e instanceof ApiFailure ? e.body : {};
+  if (!page.view) setPageTitle(t(e instanceof ApiFailure && e.status === 404 ? "page.impact.titleFailed" : "page.impact.titleError"));
+  const target = document.createElement("p");
+  if (failure.timeout) target.textContent = t("impact.timeout", { depth: smaller });
+  else if (failure.tooLarge) target.textContent = t("impact.tooLarge", { count: failure.nodes ?? 0, limit: failure.limit ?? 0, depth: smaller });
+  else showFailure(target, e, () => { void load("replace"); });
+  if (page.view) summary.replaceChildren(target);
+  else {
+    title.replaceChildren(target);
+    summary.hidden = true;
+  }
 }
 
 /**
@@ -171,7 +192,7 @@ document.getElementById("summary")!.addEventListener("click", e => {
   state.stop = stop && stop !== "ENTRY_POINT" ? stop : null;
   state.depth = depth ? Number(depth) : null;
   state.certain = link.dataset.certain !== undefined;
-  writeUrl();
+  writeState();
   renderNodes();
   document.getElementById("nodes")!.scrollIntoView({ block: "start" });
 });
@@ -228,7 +249,9 @@ function renderToolbar(view: ImpactView, shown: number) {
       .map(stop => `<option value="${stop}"${state.stop === stop ? " selected" : ""}>${esc(t("impact.stopWord." + stop))}</option>`).join("");
     filters = `<label class="field">${esc(t("impact.filter.stop"))} <select name="stop"><option value="">${esc(t("impact.filter.any"))}</option>${stopOptions}</select></label>` +
       `<label class="check"><input type="checkbox" name="certain"${state.certain ? " checked" : ""}> ${esc(t("impact.filter.certain"))}</label>` +
-      (state.depth !== null ? `<span class="chip on" data-clear="depth">${esc(distanceText(t, state.depth))} ×</span>` : "");
+      (state.depth !== null
+        ? `<button type="button" class="chip on" data-clear="depth" aria-label="${esc(t("filters.remove", { filter: distanceText(t, state.depth) }))}">` +
+          `${esc(distanceText(t, state.depth))} ×</button>` : "");
   }
   if (state.tab === "tree") {
     filters = `<p class="tree-about muted">${esc(t("impact.tree.about"))}</p>` +
@@ -242,13 +265,13 @@ document.getElementById("nodes")!.addEventListener("click", e => {
   const tab = target.closest<HTMLElement>("[data-tab]");
   if (tab) {
     state.tab = (["all", "tree"].includes(tab.dataset.tab!) ? tab.dataset.tab : "entries") as ImpactTab;
-    writeUrl();
+    writeState();
     renderNodes();
     return;
   }
   if (target.closest("[data-clear=depth]")) {
     state.depth = null;
-    writeUrl();
+    writeState();
     renderNodes();
     return;
   }
@@ -279,7 +302,7 @@ document.getElementById("toolbar")!.addEventListener("change", e => {
   const input = e.target as HTMLInputElement;
   if (input.name === "stop") state.stop = input.value || null;
   if (input.name === "certain") state.certain = input.checked;
-  writeUrl();
+  writeState();
   renderNodes();
 });
 
@@ -537,7 +560,15 @@ options.addEventListener("submit", e => {
   const depth = (options.elements.namedItem("maxDepth") as HTMLInputElement).valueAsNumber;
   state.maxDepth = Number.isInteger(depth) ? Math.min(MAX_DEPTH, Math.max(1, depth)) : state.maxDepth;
   state.triggers = (options.elements.namedItem("triggers") as HTMLInputElement).checked;
-  load();
+  void load("push");
+});
+
+// Back or forward to another address of the page: another graph is fetched, another tab or filter only drawn.
+onUrlChange(() => {
+  Object.assign(state, readState(location.search));
+  if (!state.key) return;
+  if (loaded?.key !== state.key || loaded.maxDepth !== state.maxDepth || loaded.triggers !== state.triggers) void load("replace");
+  else if (page.view) renderNodes();
 });
 options.addEventListener("change", e => {
   if ((e.target as HTMLInputElement).name === "triggers") options.requestSubmit();
@@ -551,5 +582,5 @@ options.addEventListener("change", e => {
     document.getElementById("title")!.textContent = t("entity.missingKey");
     return;
   }
-  await load();
+  await load("replace");
 })();
