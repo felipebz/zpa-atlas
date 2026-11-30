@@ -7,6 +7,7 @@ package com.felipebz.zpa.atlas.server
 
 import com.felipebz.zpa.atlas.query.AtlasIndex
 import com.felipebz.zpa.atlas.query.CodeColorer
+import com.felipebz.zpa.atlas.query.Count
 import com.felipebz.zpa.atlas.query.ModuleTexts
 import io.ktor.client.*
 import io.ktor.http.*
@@ -58,7 +59,9 @@ class ServedProject(
         if (!indexed) return ProjectSummary(name, path, ProjectState.NOT_INDEXED, null, null, null, title, description)
         return try {
             val answer = index.run()
-            ProjectSummary(name, path, ProjectState.READY, answer.run.finishedAt, answer.result.filesByParseStatus.sumOf { it.count }, null, title, description)
+            val result = answer.result
+            ProjectSummary(name, path, ProjectState.READY, answer.run.finishedAt, result.filesByParseStatus.sumOf { it.count }, null, title, description,
+                result.occurrencesByStatus, result.parseProblemTotal, answer.run.metadataOrigin != null, answer.run.compilationSchema)
         } catch (e: Exception) {
             ProjectSummary(name, path, ProjectState.UNAVAILABLE, null, null, e.message ?: e.javaClass.simpleName, title, description)
         }
@@ -73,7 +76,9 @@ enum class ProjectState { READY, NOT_INDEXED, UNAVAILABLE }
 
 /**
  * A project in `/api/projects`: [path] is its pages' folder below the base path; [finishedAt] (when its index was
- * written) and [files] only when it is [ProjectState.READY], [error] only when it is [ProjectState.UNAVAILABLE].
+ * written) and [files] only when it is [ProjectState.READY], [error] only when it is [ProjectState.UNAVAILABLE]. A ready
+ * one also tells, from its run summary: its uses by status ([occurrencesByStatus]), how many files failed or were
+ * recovered ([parseProblems]), whether names were checked against the Oracle [dictionary], and its [compilationSchema].
  */
 @Serializable
 data class ProjectSummary(
@@ -84,12 +89,16 @@ data class ProjectSummary(
     val files: Long?,
     val error: String?,
     val title: String? = null,
-    val description: String? = null
+    val description: String? = null,
+    val occurrencesByStatus: List<Count>? = null,
+    val parseProblems: Long? = null,
+    val dictionary: Boolean? = null,
+    val compilationSchema: String? = null
 )
 
 /**
  * The JSON of `/api/projects`: the fields of [ProjectSummary], but `title` and `description` only when the project has
- * them, and `"default": true` only on the [defaultProject].
+ * them, those of a ready project only on one, and `"default": true` only on the [defaultProject].
  */
 private fun projectsJson(summaries: List<ProjectSummary>, defaultProject: String?): String = buildJsonObject {
     putJsonArray("projects") {
@@ -101,7 +110,7 @@ private fun projectsJson(summaries: List<ProjectSummary>, defaultProject: String
     }
 }.toString()
 
-private val OMITTED_WHEN_NULL = setOf("title", "description")
+private val OMITTED_WHEN_NULL = setOf("title", "description", "occurrencesByStatus", "parseProblems", "dictionary", "compilationSchema")
 
 private const val PROJECTS_PAGE = "projects"
 

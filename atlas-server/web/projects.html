@@ -3,10 +3,15 @@
 <head><meta charset="utf-8"><meta name="application-name" content="zpa-atlas"><meta name="viewport" content="width=device-width, initial-scale=1"><title data-i18n="page.projects.title"></title><link rel="stylesheet" href="app.css"><script>try{var a=document.documentElement,s=localStorage,v=s.getItem("atlas.theme"),d=s.getItem("atlas.density");if(v)a.dataset.theme=v;if(d)a.dataset.density=d}catch(e){}</script></head>
 <body>
 <a class="skip" href="#main" data-i18n="skip.content"></a>
-<header class="top"><a href="./">Atlas</a><span class="push"></span></header>
-<main id="main" tabindex="-1">
-  <h1 data-i18n="projects.heading"></h1>
+<header class="top"><a href="./" class="home" data-keep-lang>Atlas</a><span class="push"></span></header>
+<main id="main" tabindex="-1" class="projects-page">
+  <div class="projects-head">
+    <div><h1 data-i18n="projects.heading"></h1><p class="muted page-intro" data-i18n="projects.intro"></p></div>
+    <p id="projects-count" class="muted"></p>
+  </div>
+  <input type="search" id="projects-filter" autocomplete="off" hidden data-i18n-placeholder="projects.filter" data-i18n-title="projects.filter">
   <section id="projects"><p class="muted" data-i18n="banner.loading"></p></section>
+  <p id="projects-none" class="muted" hidden></p>
 </main>
 <script type="module" src="./src/pages/projects.ts"></script>
 </body>

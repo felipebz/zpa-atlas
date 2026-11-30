@@ -33,7 +33,8 @@ header.top .bar-pop a { color: var(--accent); font-size: var(--fs-xs); font-weig
 header.top .push { margin-left: auto; }
 /* On a project's page: the project after the home link, a picker once the server's projects load. */
 header.top .project { font-weight: 600; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
-header.top select.project { background: var(--bar-field); color: var(--bar-fg); border: 1px solid transparent; border-radius: var(--radius);
+/* The bar is dark in either theme: the picker's own parts (its arrow, its list) are drawn dark too. */
+header.top select.project { color-scheme: dark; background: var(--bar-field); color: var(--bar-fg); border: 1px solid transparent; border-radius: var(--radius);
   max-width: min(16em, 100%); padding: 2px 6px; font-size: var(--fs-s); text-overflow: ellipsis; }
 header.top select.project:hover { border-color: var(--bar-muted); }
 header.top .user { display: flex; gap: 8px; align-items: center; font-size: var(--fs-xs); color: var(--bar-muted); }
@@ -50,6 +51,8 @@ header.top .user button:hover { color: var(--bar-fg); border-color: var(--bar-fg
   header.top button.goto kbd { display: none; }
   header.top .parse-note, header.top .user, header.top .theme-switch { order: 2; }
   header.top .theme-switch { margin-left: 0; }
+  /* A page at the base path has only the home link before it: the switch stays at the right. */
+  header.top > .home + .theme-switch { margin-left: auto; }
   header.top .parse-note .long { display: none; }
   header.top .parse-note .short { display: inline; }
   /* The second row: the pages, then the date at its end. */
@@ -75,8 +78,8 @@ main:focus { outline: none; }
 header.top :focus-visible { outline-color: var(--bar-fg); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 code, .mono { font-family: var(--mono); font-size: var(--fs-s); }
-input[type=text], input[type=number], select { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius); }
-input[type=text] { padding: 6px 8px; font-size: var(--fs-m); }
+input[type=text], input[type=search], input[type=number], select { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius); }
+input[type=text], input[type=search] { padding: 6px 8px; font-size: var(--fs-m); }
 select { padding: 5px 8px; font-size: var(--fs-s); }
 /* One button style; the action that runs a form is filled; row buttons are smaller. */
 button { font-family: inherit; font-size: var(--fs-s); color: var(--fg); background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius); padding: 5px 11px; cursor: pointer; }

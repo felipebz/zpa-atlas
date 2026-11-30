@@ -36,6 +36,17 @@ export function replaceInstants(text: string, format: (iso: string) => string) {
   return text.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})/g, format);
 }
 
+/**
+ * How long before [now] the instant [then] (both in milliseconds) was, in the largest whole unit up to years: what
+ * `Intl.RelativeTimeFormat` writes as `2 days ago`. Under a minute is `0 minute`, which it writes as `this minute`.
+ */
+export function elapsed(then: number, now: number): { value: number; unit: Intl.RelativeTimeFormatUnit } {
+  const minutes = Math.max(0, Math.floor((now - then) / 60_000));
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [["year", 525_600], ["month", 43_200], ["week", 10_080], ["day", 1_440], ["hour", 60]];
+  for (const [unit, size] of units) if (minutes >= size) return { value: -Math.floor(minutes / size), unit };
+  return { value: -minutes, unit: "minute" };
+}
+
 /** A translator over [catalog] in [locale], for code that runs without the page (tests). */
 export function sayIn(catalog: Catalog, locale: string): Say {
   const plurals = new Intl.PluralRules(locale);

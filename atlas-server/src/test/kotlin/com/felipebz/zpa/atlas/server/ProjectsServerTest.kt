@@ -102,8 +102,16 @@ class ProjectsServerTest {
         assertThat(hr["state"]!!.jsonPrimitive.content).isEqualTo("READY")
         assertThat(hr["files"]!!.jsonPrimitive.content.toInt()).isEqualTo(Fixture.query(hrIndex, "SELECT count(*) FROM source_file").single().toInt())
         assertThat(hr["finishedAt"]!!.jsonPrimitive.content).isNotBlank()
+        // What its run summary tells of a ready project's index.
+        assertThat(hr["occurrencesByStatus"]!!.jsonArray.sumOf { it.jsonObject["count"]!!.jsonPrimitive.content.toLong() })
+            .isEqualTo(Fixture.query(hrIndex, "SELECT count(*) FROM occurrence").single().toLong())
+        assertThat(hr["parseProblems"]!!.jsonPrimitive.content).isEqualTo(Fixture.query(hrIndex, "SELECT count(*) FROM source_file WHERE parse_status <> 'OK'").single())
+        assertThat(hr["dictionary"]!!.jsonPrimitive.content)
+            .isEqualTo((Fixture.query(hrIndex, "SELECT metadata_origin IS NOT NULL FROM run").single() == "1").toString())
+        assertThat(hr["compilationSchema"]!!.jsonPrimitive.content).isEqualTo(Fixture.query(hrIndex, "SELECT compilation_schema FROM run").single())
         assertThat(list[2]["state"]!!.jsonPrimitive.content).isEqualTo("NOT_INDEXED")
         assertThat(list[2]["finishedAt"]!!.toString()).isEqualTo("null")
+        assertThat(list[2]).doesNotContainKey("occurrencesByStatus")
 
         val root = client.get("/").bodyAsText()
         assertThat(root).contains("<html").doesNotContain("atlas-project")
@@ -125,8 +133,9 @@ class ProjectsServerTest {
         application { atlasProjectsModule(listOf(core, ServedProject("billing", billingIndex, billingSources)), McpSettings(), null, BasePath.ROOT, "core") }
         val client = createClient { }
         val list = client.get("/api/projects").json().jsonObject["projects"]!!.jsonArray.map { it.jsonObject }
-        assertThat(list[0].keys).containsExactly("name", "path", "state", "finishedAt", "files", "error")
-        assertThat(list[1].keys).containsExactly("name", "path", "state", "finishedAt", "files", "error", "title", "description", "default")
+        assertThat(list[0].keys).containsExactly("name", "path", "state", "finishedAt", "files", "error", "occurrencesByStatus", "parseProblems", "dictionary", "compilationSchema")
+        assertThat(list[1].keys).containsExactly("name", "path", "state", "finishedAt", "files", "error", "title", "description",
+            "occurrencesByStatus", "parseProblems", "dictionary", "compilationSchema", "default")
         assertThat(list[1]["default"].toString()).isEqualTo("true")
         assertThat(client.get("/p/core/").bodyAsText())
             .contains("<meta name=\"atlas-project\" content=\"core\"><meta name=\"atlas-project-title\" content=\"Core &quot;platform&quot;\">")

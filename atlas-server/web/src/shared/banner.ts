@@ -88,6 +88,15 @@ function showNoDictionary() {
   document.querySelector("header.top")!.after(band);
 }
 
+/** Fills the top bar of a page at the base path, which belongs to no project: the theme switch and who is signed in. */
+export function showBaseBar() {
+  const push = document.querySelector<HTMLElement>("header.top .push")!;
+  setupThemeSwitch(push);
+  const theme = push.previousElementSibling as HTMLElement;
+  push.remove();
+  showUser(theme);
+}
+
 /** A panel under the top bar that [button] opens and closes; one panel is open at a time, and Esc or a click elsewhere closes it. */
 function panel(button: HTMLElement, html: string) {
   const pop = document.createElement("div");

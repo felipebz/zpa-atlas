@@ -1,7 +1,7 @@
 // ---- i18n ---------------------------------------------------------------------------------------------------------
 
 import type {Catalog, Params} from "./i18n-format";
-import {formatMessage, replaceInstants} from "./i18n-format";
+import {elapsed, formatMessage, replaceInstants} from "./i18n-format";
 
 export type { Catalog, Message } from "./i18n-format";
 
@@ -28,6 +28,7 @@ const numbers = new Intl.NumberFormat(LOCALE);
 const lists = new Intl.ListFormat(LOCALE, { type: "conjunction" });
 const dates = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "medium" });
 const shortDates = new Intl.DateTimeFormat(LOCALE, { dateStyle: "short", timeStyle: "short" });
+const relativeTimes = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
 
 export function formatNumber(value: number) {
   return numbers.format(value);
@@ -47,6 +48,14 @@ export function withDates(text: string) {
 export function formatShortDate(iso: string) {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? String(iso) : shortDates.format(date);
+}
+
+/** How long ago [iso] was, in words: `2 days ago`. */
+export function formatAgo(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return String(iso);
+  const { value, unit } = elapsed(date.getTime(), Date.now());
+  return relativeTimes.format(value, unit);
 }
 
 export type { Params };
