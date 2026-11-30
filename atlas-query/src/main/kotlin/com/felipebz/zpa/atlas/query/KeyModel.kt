@@ -74,7 +74,8 @@ data class ReferencingColumn(val name: String, val column: EntitySummary?, val r
 /**
  * A page of the foreign keys referencing the keys of a relation or a column ([EntityDetail.referencedBy]), by level,
  * then table and name: [total] of them over every level, [rows] from [offset], [nextOffset] the offset of the next page
- * (null on the last), and [incomplete] as [EntityDetail.referencedByIncomplete].
+ * (null on the last), and [incomplete] as [EntityDetail.referencedByIncomplete]. [tables] tells once each table of the
+ * rows that is an entity, whatever the number of its foreign keys on the page.
  */
 @Serializable
 data class ReferencingKeyPage(
@@ -82,5 +83,13 @@ data class ReferencingKeyPage(
     val offset: Int,
     val rows: List<ReferencingKey>,
     val nextOffset: Int?,
-    val incomplete: List<String>?
+    val incomplete: List<String>?,
+    val tables: List<ReferencingTable> = emptyList()
 )
+
+/**
+ * A table of referencing foreign keys ([ReferencingKey.relation]): the [triggerEvents] the index knows on it and its
+ * uses by role ([byRole]), as [EntityDetail.triggerEvents] and [UsageSummary.byRole] give them.
+ */
+@Serializable
+data class ReferencingTable(val relation: EntitySummary, val triggerEvents: List<TriggerEvent>, val byRole: List<Count>)

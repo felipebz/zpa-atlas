@@ -100,6 +100,11 @@ internal class AtlasMcpTools(
         )
         val (bodies, specs) = detail.partners.partition { it.direction == "IN" }
         var full = toolAnswer(Answer(read.run, detail.copy(partners = emptyList())))
+        // The foreign keys to its keys in brief: each column by its name, without the type find_referencing_keys gives.
+        full = full.withResult(REFERENCED_BY, JsonArray(full.result()[REFERENCED_BY]?.jsonArray.orEmpty().map { key ->
+            val fields = key.jsonObject
+            JsonObject(fields + ("columns" to JsonArray(fields["columns"]?.jsonArray.orEmpty().map { it.jsonObject.getValue("name") })))
+        }))
         if (bodies.isNotEmpty()) full = full.withResult(BODIES, JsonArray(bodies.map(::place)))
         specs.firstOrNull()?.let { full = full.withResult("spec", place(it)) }
         // Over the size cap, every list is cut to the largest limit that fits, down to one item each; the marker says the
@@ -132,8 +137,13 @@ internal class AtlasMcpTools(
             args.int("depth", 1..AtlasIndex.REFERENCING_DEPTH_MAX) ?: 1
         )
         if (answer.result == null) throw unknownEntity(key)
-        // The offset counts rows, so a cut page goes on right after its last row kept.
-        return fitResultList(args, toolAnswer(answer), ROWS, nextOffset(offset))
+        // The offset counts rows, so a cut page goes on right after its last row kept, and tells the tables of those rows only.
+        return fitResultList(args, toolAnswer(answer), ROWS) { a, rows ->
+            val kept = rows.mapNotNullTo(HashSet()) { it.jsonObject["relation"]?.jsonObject?.get("key")?.jsonPrimitive?.content }
+            nextOffset(offset)(a, rows).withResult(TABLES, JsonArray(a.result()[TABLES]?.jsonArray.orEmpty().filter {
+                it.jsonObject.getValue("relation").jsonObject.getValue("key").jsonPrimitive.content in kept
+            }))
+        }
     }
 
     private fun findColumnPlaces(args: Arguments): JsonElement {
@@ -410,6 +420,10 @@ internal class AtlasMcpTools(
     private fun entitySource(args: Arguments, key: String): JsonElement {
         val definitions = index.codeDefinitions(key).result ?: throw unknownEntity(key)
         if (definitions.isEmpty()) {
+            if (key.startsWith("forms:")) {
+                throw ToolException("$key has no code lines: a Forms item, block or parameter is defined by the properties of its module " +
+                    "(get_entity gives its declared type and properties, and the module's path).")
+            }
             throw ToolException("$key has nothing in the indexed files: no definition and no CREATE statement. get_entity tells what it is.")
         }
         val shown = definitions.last()
@@ -442,11 +456,21 @@ internal class AtlasMcpTools(
         val snippet = answer.result
             ?: throw ToolException("Source not available for $path: the server has no sources folder, or the file is not there.")
         val more = snippet.lines.size > last - first + 1
-        val read = toolAnswer(if (more) answer.copy(result = snippet.copy(lines = snippet.lines.dropLast(1))) else answer)
+        val shown = if (more) snippet.lines.dropLast(1) else snippet.lines
+        val read = toolAnswer(if (more) answer.copy(result = snippet.copy(lines = shown)) else answer)
         val told = if (more) read.withResult(NEXT_LINE, JsonPrimitive(last + 1)) else read
-        // Long lines are cut first; then lines, the range going on after the last line kept.
-        return fitResultList(args, McpAnswers.fitSource(told), LINES) { a, lines ->
-            a.withResult(NEXT_LINE, JsonPrimitive(lines.last().jsonObject.getValue("line").jsonPrimitive.int + 1))
+        // The unit of each run of lines, once per run.
+        val units = shown.lastOrNull()?.let { index.lineUnits(path, shown.first().line, it.line).result }.orEmpty()
+        val united = if (units.isEmpty()) told else told.withResult(UNITS, McpAnswers.compact(ToolJson.encodeToJsonElement(units)))
+        // Long lines are cut first; then lines, the range going on after the last line kept, its units with it.
+        return fitResultList(args, McpAnswers.fitSource(united), LINES) { a, lines ->
+            val end = lines.last().jsonObject.getValue("line").jsonPrimitive.int
+            val kept = a.withResult(NEXT_LINE, JsonPrimitive(end + 1))
+            val runs = a.result()[UNITS]?.jsonArray ?: return@fitResultList kept
+            kept.withResult(UNITS, JsonArray(runs.filter { it.jsonObject.getValue("line").jsonPrimitive.int <= end }.map { run ->
+                val fields = run.jsonObject
+                if (fields.getValue("endLine").jsonPrimitive.int > end) JsonObject(fields + ("endLine" to JsonPrimitive(end))) else run
+            }))
         }
     }
 
@@ -560,6 +584,9 @@ internal class AtlasMcpTools(
         private const val NEXT_OFFSET = "nextOffset"
         private const val NEXT_LINE = "nextLine"
         private const val LINES = "lines"
+        private const val UNITS = "units"
+        private const val TABLES = "tables"
+        private const val REFERENCED_BY = "referencedBy"
         private const val CAPPED = "capped"
 
         private val VALUE_ENTITY_KINDS = setOf("PARAMETER", "COLUMN")

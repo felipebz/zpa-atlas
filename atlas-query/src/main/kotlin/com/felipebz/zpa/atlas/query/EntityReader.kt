@@ -522,8 +522,20 @@ internal class EntityReader(private val connection: Connection) {
         ) { it.getString(1) }.toSet()
         val all = reached(own, start, row.third.takeIf { row.second == "COLUMN" }, depth)
         val rows = all.drop(offset).take(limit).map { it.key }
-        return ReferencingKeyPage(all.size, offset, rows, (offset + rows.size).takeIf { it < all.size }, referencedByIncomplete(own))
+        return ReferencingKeyPage(all.size, offset, rows, (offset + rows.size).takeIf { it < all.size }, referencedByIncomplete(own), referencingTables(rows))
     }
+
+    /** The tables of [rows] that are entities, each once, in the order of the rows, with its triggers and its uses by role. */
+    private fun referencingTables(rows: List<ReferencingKey>): List<ReferencingTable> =
+        rows.mapNotNull { it.relation }.distinctBy { it.key }.mapNotNull { relation ->
+            val id = connection.query("SELECT id FROM entity WHERE key = ?", listOf(relation.key)) { it.getLong(1) }.singleOrNull() ?: return@mapNotNull null
+            val byRole = connection.query(
+                "SELECT roles, count(*) FROM occurrence WHERE entity_id = ? AND roles NOT IN ('DEFINITION', 'DECLARATION') GROUP BY roles", listOf(id)
+            ) { roles(it.getString(1)) to it.getLong(2) }
+                .flatMap { (roles, count) -> roles.map { it to count } }.groupBy({ it.first }, { it.second })
+                .toSortedMap().map { (role, counts) -> Count(role, counts.sum()) }
+            ReferencingTable(relation, triggerEvents(id, "TABLE", null), byRole)
+        }
 
     private class KeyRow(val id: Long, val referencedId: Number?, val key: TableKey)
 

@@ -13,6 +13,13 @@ import kotlinx.serialization.Serializable
 data class SourceLine(val line: Int, val text: String, val code: CodeAt? = null)
 
 /**
+ * The lines [line] to [endLine] of a file that are in one [entity], the innermost package, routine, trigger, view, type
+ * or cursor, as `source_line` gives each line ([SourceReader.lineUnits]).
+ */
+@Serializable
+data class LineUnit(val line: Int, val endLine: Int, val entity: EntitySummary)
+
+/**
  * Lines of a file around one line. [colors], when asked for, has one list per line of [lines], each span as
  * `[startCol, endCol, color]` (the [CodeColor] ordinal), read as [TextHit.colors] is; null when not asked or unreadable.
  */

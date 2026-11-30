@@ -120,6 +120,39 @@ internal class SourceReader(private val connection: Connection, private val sour
     }
 
     /**
+     * The units the lines [from] to [to] of [path] are in, each a run of lines with the same innermost container, taken
+     * as `source_line` takes it (what `search_text` gives a line): the narrowest span that covers the line among the
+     * `DEFINITION` occurrences of a package, routine, trigger, view, type or cursor, the `DECLARATION` occurrences of a
+     * procedure or function, and the units with an entity. Lines in no container are in no unit.
+     */
+    fun lineUnits(path: String, from: Int, to: Int): List<LineUnit> {
+        val fileId = connection.query("SELECT id FROM source_file WHERE path = ?", listOf(path)) { it.getLong(1) }.singleOrNull() ?: return emptyList()
+        class Span(val entity: Long, val key: String, val startLine: Int, val startCol: Int, val endLine: Int)
+        val spans = connection.query(
+            """SELECT o.entity_id, e.key, o.start_line, o.start_col, o.end_line FROM occurrence o JOIN entity e ON e.id = o.entity_id
+               WHERE o.file_id = ? AND o.start_line <= ? AND o.end_line >= ?
+                 AND (e.kind IN ($LINE_CONTAINERS) AND instr(',' || o.roles || ',', ',DEFINITION,') > 0
+                   OR e.kind IN ('PROCEDURE', 'FUNCTION') AND instr(',' || o.roles || ',', ',DECLARATION,') > 0)
+               UNION ALL
+               SELECT u.entity_id, e.key, u.start_line, u.start_col, u.end_line FROM unit u JOIN entity e ON e.id = u.entity_id
+               WHERE u.file_id = ? AND u.start_line <= ? AND u.end_line >= ?""", listOf(fileId, to, from, fileId, to, from)
+        ) { Span(it.getLong(1), it.getString(2), it.getInt(3), it.getInt(4), it.getInt(5)) }
+        // Fewer lines first, then the later start, then the key, as source_line chooses.
+        val order = compareBy<Span>({ it.endLine - it.startLine }, { -it.startLine }, { -it.startCol }, { it.key })
+        val runs = ArrayList<Triple<Int, Int, Long>>()
+        for (line in from..to) {
+            val entity = spans.filter { line in it.startLine..it.endLine }.minWithOrNull(order)?.entity ?: continue
+            val last = runs.lastOrNull()
+            if (last != null && last.third == entity && last.second == line - 1) runs[runs.lastIndex] = Triple(last.first, line, entity) else runs += Triple(line, line, entity)
+        }
+        val ids = runs.map { it.third }.distinct()
+        val summaries = if (ids.isEmpty()) emptyMap() else connection.query(
+            "SELECT id, key, kind, display, external, name FROM entity WHERE id IN (${ids.joinToString(",") { "?" }})", ids
+        ) { it.getLong(1) to EntitySummary(it.getString(2), it.getString(3), it.getString(4), it.getInt(5) == 1, it.getString(6)) }.toMap()
+        return runs.map { (line, end, id) -> LineUnit(line, end, summaries.getValue(id)) }
+    }
+
+    /**
      * The colors of [lines] (line number to its text) as `[startCol, endCol, color]` on each line: from the whole of
      * [file], read once, when it is served as indexed; from each line alone when the file changed since indexing or
      * cannot be read (the whole text would not be the one the line came from). A line the colorer cannot read has none.
@@ -278,6 +311,9 @@ internal class SourceReader(private val connection: Connection, private val sour
 
     private companion object {
         const val FORMS_MODULE = "FORMS_MODULE"
+
+        /** The kinds whose definition contains lines, as `source_line` takes them. */
+        val LINE_CONTAINERS = listOf("PACKAGE", "PROCEDURE", "FUNCTION", "TRIGGER", "VIEW", "MATERIALIZED_VIEW", "TYPE", "CURSOR").joinToString { "'$it'" }
 
         /** What an object's list shows under it: no parameters, fields or local declarations. */
         val MEMBER_KINDS_SQL = listOf("PROCEDURE", "FUNCTION", "TYPE", "CURSOR", "PACKAGE_CONSTANT", "PACKAGE_VARIABLE", "EXCEPTION")

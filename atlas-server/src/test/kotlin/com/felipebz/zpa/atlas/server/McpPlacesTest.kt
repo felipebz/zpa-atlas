@@ -191,16 +191,18 @@ class McpPlacesTest {
             val result = entity["result"]!!.jsonObject
             assertThat(result["referencedBy"]!!.jsonArray.first().jsonObject["references"]).isEqualTo(JsonPrimitive("HR.PK_KY_ORDERS"))
             assertThat(result["referencedByIncomplete"]).isEqualTo(strings("TABLES_NOT_VISIBLE"))
-            // Over the cap, the lists keep the largest limit that fits: one more does not.
-            val cut = client.call("get_entity", args { put("key", "db:HR.KY_ORDERS"); put("list_limit", 100) }).json().jsonObject
-            val kept = cut["result"]!!.jsonObject["cutForSize"]!!.jsonObject["listLimit"]!!.jsonPrimitive.content.toInt()
-            assertThat(cut.toString().length).isLessThanOrEqualTo(20_000)
-            assertThat(cut["result"]!!.jsonObject["referencedBy"]!!.jsonArray).hasSize(kept)
-            val more = client.call("get_entity", args { put("key", "db:HR.KY_ORDERS"); put("list_limit", kept + 1) }).json().jsonObject
-            assertThat(more["result"]!!.jsonObject["cutForSize"]).isEqualTo(buildJsonObject { put("listLimit", kept); put("asked", kept + 1) })
             // A table with no primary or unique key cannot be referenced: nothing to say.
             assertThat(client.call("get_entity", args { put("key", "db:HR.KY_LINES") }).json().jsonObject["result"]!!.jsonObject)
                 .doesNotContainKey("referencedByIncomplete")
+        }
+        // Over a smaller cap, the lists keep the largest limit that fits: one more does not.
+        mcp(many, McpSettings(maxAnswerChars = 8_000)) { client ->
+            val cut = client.call("get_entity", args { put("key", "db:HR.KY_ORDERS"); put("list_limit", 100) }).json().jsonObject
+            val kept = cut["result"]!!.jsonObject["cutForSize"]!!.jsonObject["listLimit"]!!.jsonPrimitive.content.toInt()
+            assertThat(cut.toString().length).isLessThanOrEqualTo(8_000)
+            assertThat(cut["result"]!!.jsonObject["referencedBy"]!!.jsonArray).hasSize(kept)
+            val more = client.call("get_entity", args { put("key", "db:HR.KY_ORDERS"); put("list_limit", kept + 1) }).json().jsonObject
+            assertThat(more["result"]!!.jsonObject["cutForSize"]).isEqualTo(buildJsonObject { put("listLimit", kept); put("asked", kept + 1) })
         }
     }
 }

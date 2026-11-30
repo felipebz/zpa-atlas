@@ -54,7 +54,11 @@ class McpAnswersTest {
             index.groupOccurrences(crud, listOf(GroupDimension.CONTAINER, GroupDimension.ENTITY, GroupDimension.ROLE), McpLimits.GROUP_DEFAULT)
         ))
         assertThat(client.call("get_source", args { put("path", "hr/pack_process.pkb"); put("line", 10); put("context", 1) }).json())
-            .isEqualTo(toolAnswer(index.source("hr/pack_process.pkb", 10, 1)))
+            .isEqualTo(toolAnswer(index.source("hr/pack_process.pkb", 10, 1)).let { answer ->
+                // With the units of its lines, from the same index.
+                val units = McpAnswers.compact(McpAnswers.ToolJson.encodeToJsonElement(index.lineUnits("hr/pack_process.pkb", 9, 11).result))
+                JsonObject(answer + ("result" to JsonObject(answer.getValue("result").jsonObject + ("units" to units))))
+            })
     }
 
     @Test

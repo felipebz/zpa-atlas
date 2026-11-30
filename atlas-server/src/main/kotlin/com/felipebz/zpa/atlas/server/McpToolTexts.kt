@@ -15,25 +15,26 @@ internal object McpToolTexts {
     const val INSTRUCTIONS =
         "zpa-atlas is an index of the PL/SQL code of an Oracle database (packages, routines, triggers, " +
             "tables, views, columns): ask it who calls, reads or writes something, for impact analysis, " +
-            "and for the values passed to a parameter or written to a column.\n" +
+            "and for the values passed or written.\n" +
             "Tools:\n" +
             "- search_entities: an entity's key from its name (pack.proc, tab.col).\n" +
             "- get_entity: kind, definitions, members or columns, declaration, docs, views; a routine's " +
             "spec and bodies; a column's datatype, NOT NULL, keys. find_referencing_keys: all foreign keys to them.\n" +
             "- find_column_places: every variable, parameter or field a column's value is read into, whether each " +
-            "holds a size (size, else the column's today); find_written_columns: " +
+            "holds a size (size, else today's); find_written_columns: " +
             "the columns written with its value, which must grow too. A change across several columns: pass them " +
             "as growing to both.\n" +
-            "- find_usages: who uses one entity, following its spec and body, its members and the views built on " +
+            "- find_usages: who uses one entity, following its spec and body, members and views on " +
             "it; group_usages counts them by routine, file or view.\n" +
             "- find_occurrences, group_occurrences: questions across the code: every write in a package, calls by " +
-            "name pattern, a CRUD matrix, rows by status or value.\n" +
+            "name pattern, a CRUD matrix.\n" +
             "- get_values: the values a parameter is passed or a column is written with; then find_value_sites: " +
-            "where one comes from.\n" +
-            "- get_source: a line or a range of lines, only on the server, not on the local disk.\n" +
+            "where one comes from. How a column is computed: its writes (group_usages, find_usages with write roles), " +
+            "not get_values.\n" +
+            "- get_source: lines of a file or an entity, only on the server, not on the local disk.\n" +
             "- find_impact: who calls the callers, up to the entry points.\n" +
             "- search_text: other text (XML tags, messages, comments, SQL in strings); scope it with container_name " +
-            "(the package or routine asked about) or path, else it searches the whole index.\n" +
+            "(the package or routine asked about) or path.\n" +
             "Usual order: a group_ tool, a find_ tool, get_source.\n" +
             "A row is at path and span: its line is span.startLine (a Forms use without code has none). " +
             "Null fields are left out, and a display equal to the key. Markers, in result: cutForSize, an " +
@@ -100,11 +101,11 @@ internal object McpToolTexts {
         "(never cut); for a body, its spec. declared (entity, child): as written: type " +
         "(a return type); value, a default or initial value, valueCut if cut; valueFrom SPEC: a " +
         "body's parameter takes its spec's default; specText: the spec's, where a body differs. documentation (entity, " +
-        "child): its doc comment, then the other half's (from SPEC or BODY) if it differs. usesIncomplete (entity, " +
+        "child): its doc comment, then the other half's (from SPEC or BODY) if different. usesIncomplete (entity, " +
         "child): why uses may be more. membersIncomplete (object type): attributes may be more. keys (dictionary): a " +
-        "table's keys, or a column's; referencedBy: foreign keys to them, cut (find_referencing_keys gives all); " +
+        "table's keys, or a column's; referencedBy: foreign keys to them, cut, columns by name (find_referencing_keys: all, with types, triggers); " +
         "referencedByIncomplete: there may be more. placesByClass (column): where its value lands alone, by class; " +
-        "concatenatedPlaces: where it is in a concatenation (find_column_places lists both); receives: columns read " +
+        "concatenatedPlaces: where it is in a || (find_column_places lists both); receives: columns read " +
         "into this target. formsBlock: source, target, operations DONE (by Forms, no code), REPLACED (trigger), " +
         "NOT_ALLOWED, NOT_FOLLOWED; formsItem: column, read, insertWrite, updateWrite; formsGlobal: the modules using " +
         "it, writes, reads. $PATHS $KEYS"
@@ -118,18 +119,18 @@ internal object McpToolTexts {
             "its field at the column's position); written: the value as written; path and line of the first " +
             "write's value. sure, or doubts: TARGET_WRITTEN_ELSEWHERE (written elsewhere), " +
             "TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED (functions, outer first, or a ||), " +
-            "EXPRESSION (in an expression), TYPE_ONLY (a record's field, by its type alone: no column is read into " +
+            "EXPRESSION (in an expression), TYPE_ONLY (a record's field, by its type alone: no column read into " +
             "it). verdict: a value of size S (size, else the column's today) " +
             "against the column's type, as find_column_places does (number into text: chars S needs): FITS, SMALLER, UNKNOWN with verdictReason, FOLLOWS (in growing); " +
             "room for a concatenated value. viaView: via a view column. parents: columns its foreign keys reference, " +
             "with type (must grow too). The column itself is " +
             "left out. notFollowed counts writes not followed on: TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND (" +
-            "undecided overload, arguments not taken), CALL_NOT_RESOLVED (no routine known), CALLERS_NOT_FOLLOWED (OUT parameter an unbound Forms call reaches), " +
-            "ROUTINE_NOT_INDEXED (no body indexed), FIELD_NOT_KNOWN (element field in an expression), READ_IN_EXPRESSION (argument reading it inside an expression); Oracle's own " +
+            "undecided overload, arguments not taken), CALL_NOT_RESOLVED (no routine), CALLERS_NOT_FOLLOWED (OUT parameter an unbound Forms call reaches), " +
+            "ROUTINE_NOT_INDEXED (no body indexed), FIELD_NOT_KNOWN (element field in an expression), READ_IN_EXPRESSION (argument reading it in an expression); Oracle's own " +
             "calls are not counted. " +
-            "notFollowed covers rows to this page's end; the last page has all. " +
+            "notFollowed covers rows to this page's end (the last page: all). A short list is not all. " +
             "hops 2 or 3 follow each column on (from, hop); again (true only) marks a column " +
-            "reached at an earlier hop, not followed again. Rows by hop, then by the column followed on, the sure first, " +
+            "reached at an earlier hop, not followed again. Rows by hop, then column followed on, sure first, " +
             "a page at a time (nextOffset, absent on the last page)."
 
     const val PLACES =
@@ -154,20 +155,20 @@ internal object McpToolTexts {
             "keptUnit), concatenated (in a ||; room left). Text column: optionUnit (unit of a bare length), optionSized " +
             "(places it sizes)."
 
-    const val REFERENCING = "The foreign keys to the keys of a table or view, or to those a column is in: needs the key " +
-        "of the TABLE, VIEW or COLUMN; depth goes deeper. Whole, where get_entity's referencedBy cuts it: by level, " +
-        "table, name, paged (nextOffset, absent on the last page); total counts every level. Each row: level, owner, " +
-        "name, table, relation (its entity, absent if not indexed), enabled, deleteRule, references (OWNER.NAME; past " +
-        "level 1, a key in childKeys of the level above), columns in key order, each with references, the column at " +
-        "its position in that key, and type (datatype, length, unit, scale, as find_column_places gives it; absent if " +
-        "unknown), and childKeys: the primary or unique keys of the row's table holding its columns (holds ALL, or PART " +
-        "with inside, those in it), empty if none: such a key changes with the referenced one. depth (at most " +
-        "${AtlasIndex.REFERENCING_DEPTH_MAX}) goes from a table whose childKeys key holds the columns carrying the key " +
-        "asked about (all; for a column, the one referencing it) to the foreign keys to that key, each table once, so " +
-        "cycles end. For a column, the row's column referencing it must follow its type and size. incomplete " +
-        "(TABLES_NOT_VISIBLE): not every table's constraints were visible to the loading user. Only declared keys (a " +
-        "unique index without constraint is none); for a key without one, search_entities with the column's name, " +
-        "exact true, kind COLUMN. $KEYS"
+    const val REFERENCING = "The foreign keys to the keys of a table or view, or to those a column is in: needs the key of the TABLE, VIEW " +
+        "or COLUMN; depth goes deeper. Whole (get_entity's referencedBy is cut): by level, table, name, paged " +
+        "(nextOffset); total counts every level. Each row: level, owner, name, table, relation (its entity, if " +
+        "indexed), enabled, deleteRule, references (OWNER.NAME; past level 1, a childKeys key of the level above), " +
+        "columns in key order, each with references, the column at its position in that key, and type (datatype, " +
+        "length, unit, scale as find_column_places gives), and childKeys: the row's table's primary or unique keys " +
+        "holding its columns (holds ALL, or PART with inside, those in it), empty if none: it changes with the " +
+        "referenced one. tables: each row's table once: relation, triggerEvents and byRole as get_entity gives them. " +
+        "depth (at most ${AtlasIndex.REFERENCING_DEPTH_MAX}) goes from a table whose childKeys key holds the columns " +
+        "carrying the asked key (all; for a column, the one referencing it) to the foreign keys to that key, each table " +
+        "once (cycles end). For a column, each row's referencing column must follow its type and size. incomplete " +
+        "(TABLES_NOT_VISIBLE): the loading user did not see every table's constraints. Only declared keys (a unique " +
+        "index without constraint is none); for a key without one, search_entities with the column's name, exact true, " +
+        "kind COLUMN. $KEYS"
 
     const val FIND = "Occurrences across the code (definitions, calls, reads, writes) matching filters " +
         "ANDed: needs at least one filter; for the whole index, use group_occurrences. Rows in id order, " +
@@ -203,13 +204,18 @@ internal object McpToolTexts {
         "declarations, not followed), DEPTH_LIMIT, NO_CONTAINER (a script file). levels counts nodes per depth and " +
         "stops per reason. A page at a time (nextOffset). $PATHS"
 
+    private const val GROUP_VALUES =
+        "Each group's values, one per dimension: entity (ENTITY, CONTAINER), unit and path (UNIT), path (FILE), " +
+            "valueKind and text (VALUE), text otherwise. A STATEMENT_KIND without text: in no SQL statement; with a " +
+            "SQL_ role, a Forms block's own query or DML (origin FORMS_IMPLICIT)."
+
     const val GROUP_USAGES = "Counts who uses one entity, by routine, file or view: needs key and group_by (one to three " +
         "dimensions, as in group_occurrences). The rows find_usages lists for the same arguments, grouped; ENTITY is " +
         "the entity a row matched, so on a row through a view it names the view or view column. Example, who uses a " +
         "table through views, by view and routine, in one call: key the table, include [VIEWS], via THROUGH_VIEWS, " +
         "group_by ENTITY, CONTAINER. For a table, CHILDREN with VIEWS also follows the view columns computed from its " +
         "columns. include defaults by kind as in find_usages; the answer's included lists what was followed. A page at a " +
-        "time (nextOffset)."
+        "time (nextOffset). $GROUP_VALUES"
 
     private const val VALUE_WHY =
         "Use it, not the value_kind and value filters of find_occurrences, for one parameter or column: those " +
@@ -257,7 +263,7 @@ internal object McpToolTexts {
         "SQL_SELECT, SQL_INSERT, SQL_UPDATE, SQL_DELETE, group_by CONTAINER, ENTITY, ROLE. ROLE counts an occurrence " +
         "once per role. A group value without entity is an occurrence tied to no entity; add STATUS to group_by to " +
         "tell proven occurrences from the others. To follow an entity's spec or body, contents or views, use " +
-        "group_usages. $STATUSES $NOT_ANSWERED"
+        "group_usages. $GROUP_VALUES $STATUSES $NOT_ANSWERED"
 
     const val TEXT = "Lines of the indexed sources that contain a piece of text, without case: needs text. For text that is " +
         "not an entity or a value: an XML tag ('<vFixTag>' or XMLElement(\"vFixTag\")), a message, a comment, SQL inside " +
@@ -279,5 +285,7 @@ internal object McpToolTexts {
         "with no lines around them unless context is given: nextLine, when present, is the line to go on from, with the " +
         "same end_line (with key: key and line). The files are on the server, not on the local disk: path " +
         "is relative to the server's sources folder. Each line: line, text as the index read it and, in Forms code, " +
-        "code (its unit's key and its line there); stale is true when the file changed since it was indexed."
+        "code (its unit's key and its line there); stale is true when the file changed since it was indexed. units: the " +
+        "innermost package, routine, trigger, view, type or cursor of each run of lines (line, endLine, entity), as " +
+        "search_text gives a line's; a line in none has none."
 }

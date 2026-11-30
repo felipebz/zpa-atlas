@@ -349,6 +349,10 @@ class AtlasIndex(
         return read { connection, _ -> UsageReader(connection).valueSites(key, match, after, limit) }
     }
 
+    /** The units lines [line] to [endLine] of [path] are in ([SourceReader.lineUnits]): empty for a file not indexed. */
+    fun lineUnits(path: String, line: Int, endLine: Int): Answer<List<LineUnit>> =
+        read { connection, _ -> SourceReader(connection, sourcesRoot, moduleTexts).lineUnits(path, line, endLine) }
+
     /**
      * The lines of an indexed file from [line] to [endLine] (to [line] when null), [context] more on each side, at most
      * [SOURCE_LINES_MAX] in all; null when sources are not available (no root, or no file). With [colors], each line's
