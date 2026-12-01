@@ -171,6 +171,29 @@ class AtlasIndex(
         return read { connection, _ -> PlaceReader(connection).rows(key, filter, offset, limit) }
     }
 
+    /**
+     * The statements that look the table or view [key] up by [columns] (its primary key when empty), one row per table
+     * reference, with the verdict of a second row with the same values ([KeyLookupVerdicts]); [limit] rows from
+     * [offset]. Null when there is no such entity.
+     */
+    fun keyLookups(key: String, columns: List<String> = emptyList(), filter: KeyLookupFilter = KeyLookupFilter(), offset: Int = 0, limit: Int = 100): Answer<KeyLookupPage?> {
+        checkOffset(offset)
+        if (limit !in 1..500) throw InvalidQueryException(LIMIT_UP_TO_500)
+        return read(timed = true) { connection, _ -> KeyLookupReader(connection).page(key, columns, filter, offset, limit) }
+    }
+
+    /** The lookups [keyLookups] lists for the same arguments, counted by [dimensions]. Null when there is no such entity. */
+    fun keyLookupGroups(
+        key: String, columns: List<String> = emptyList(), filter: KeyLookupFilter = KeyLookupFilter(), dimensions: List<LookupDimension>,
+        offset: Int = 0, limit: Int = 100
+    ): Answer<GroupPage?> {
+        checkOffset(offset)
+        if (dimensions.size !in 1..3) throw InvalidQueryException("groupBy takes one to three dimensions")
+        if (dimensions.toSet().size != dimensions.size) throw InvalidQueryException("A groupBy dimension is repeated")
+        if (limit !in 1..1000) throw InvalidQueryException("limit must be between 1 and 1000")
+        return read(timed = true) { connection, _ -> KeyLookupReader(connection).groups(key, columns, filter, dimensions, offset, limit) }
+    }
+
     private fun checkOffset(offset: Int) {
         if (offset < 0) throw InvalidQueryException("offset must not be negative")
     }

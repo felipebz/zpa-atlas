@@ -150,6 +150,23 @@ class QueryBlocksTest {
               when too_many_rows then raise_application_error(-20001, 'more than one');
             end;
             /
+            create or replace procedure grouped(p_y number, p_d number) is
+              g1 number; g2 varchar2(30); g3 varchar2(30); g4 varchar2(30);
+            begin
+              select max(sum(depot_no)) into g1 from depot where yard_id = p_y and depot_no = p_d group by name;
+              select max(name) into g2 from depot where yard_id = p_y and depot_no = p_d group by yard_id;
+              select max(name) into g3 from depot where yard_id = p_y and depot_no = p_d group by name;
+              select max(name) into g4 from depot where (yard_id = p_y or yard_id = 0) group by yard_id;
+              for r in (select d.yard_id, d.depot_no, max(b.label) l from depot d, bin b
+                         where b.yard_id = d.yard_id and b.depot_no = d.depot_no group by d.yard_id, d.depot_no) loop
+                null;
+              end loop;
+              for r in (select d.yard_id, d.depot_no, max(b.label) l from depot d, bin b
+                         where b.yard_id = d.yard_id and b.depot_no = d.depot_no and d.yard_id = p_y and d.depot_no = p_d group by d.yard_id, d.depot_no) loop
+                null;
+              end loop;
+            end;
+            /
             create or replace procedure handled(p_y number) is
               w3 varchar2(30);
             begin
@@ -299,5 +316,17 @@ class QueryBlocksTest {
         val at = line("with w as (select yard_id")
         assertThat(blocks(at)).containsExactly("WITH\t-\t-\tTOP", "TOP\tINTO\t-\t-")
         assertThat(predicates(at)).containsExactly("depot_no\tdepot\tWHERE\tEQUAL\t0\tVARIABLE\tP_D\t0\t-\t0\t0")
+    }
+
+    @Test
+    fun `a GROUP BY returns one row for an aggregate of an aggregate, or when the block fixes every grouped column by equality`() {
+        assertThat(blocks(line("into g1"))).containsExactly("TOP\tONE_ROW\t-\t-")
+        assertThat(blocks(line("into g2"))).containsExactly("TOP\tONE_ROW\t-\t-")
+        assertThat(blocks(line("into g3"))).containsExactly("TOP\tINTO\t-\t-")
+        // A comparison under OR does not fix the column.
+        assertThat(blocks(line("into g4"))).containsExactly("TOP\tINTO\t-\t-")
+        // A join returns a group per depot; the same join with the key fixed by parameters returns one.
+        val joins = Files.readAllLines(temp.resolve("src/depot.sql")).withIndex().filter { it.value.contains("max(b.label) l from depot d, bin b") }.map { it.index + 1 }
+        assertThat(joins.map { blocks(it).single() }).containsExactly("TOP\tCURSOR_LOOP\t-\t-", "TOP\tONE_ROW\t-\t-")
     }
 }

@@ -30,6 +30,8 @@ internal object McpLimits {
     const val WRITTEN_DEFAULT = 100
     const val WRITTEN_MAX = 500
     const val WRITTEN_HOPS_MAX = 3
+    const val LOOKUPS_DEFAULT = 50
+    const val LOOKUPS_MAX = 200
     const val SOURCE_CONTEXT_DEFAULT = 3
     const val SOURCE_CONTEXT_MAX = 50
     // A routine's body at once; 300 lines of 60 characters are about 30,000 characters of answer.

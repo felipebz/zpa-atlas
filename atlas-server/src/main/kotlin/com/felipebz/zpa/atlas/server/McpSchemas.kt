@@ -69,6 +69,22 @@ internal class McpSchemas(private val codes: Codes) {
         stringArray("growing", GROWING_DESCRIPTION + " A place anchored to one of them (%TYPE) then has verdict FOLLOWS, as one anchored to this column.")
     }
 
+    fun findKeyLookups() = schema(listOf("key")) {
+        string("key", "A TABLE or VIEW key, as search_entities or another answer gives it.")
+        stringArray("columns", "The columns K to look the table up by, by name or key; its primary key by default.")
+        enumArray("coverage", LookupCoverage.entries.map { it.name }, "FULL: references comparing all of K; PARTIAL: some of K. [FULL] by default.", minItems = 1)
+        enumArray("verdicts", LookupVerdict.entries.map { it.name }, "The verdicts to list; all by default.", minItems = 1)
+        enumArray(
+            "group_by",
+            LookupDimension.entries.map { it.name },
+            "One to three dimensions: counts by verdict, routine or file instead of rows.",
+            minItems = 1,
+            maxItems = 3
+        )
+        integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
+        size("limit", 1..McpLimits.LOOKUPS_MAX, McpLimits.LOOKUPS_DEFAULT, "Rows a page; with group_by, groups a page (at most ${McpLimits.GROUP_MAX}).")
+    }
+
     fun findOccurrences() = schema(emptyList()) {
         queryFilters()
         integer("after", null, null, AFTER_DESCRIPTION)

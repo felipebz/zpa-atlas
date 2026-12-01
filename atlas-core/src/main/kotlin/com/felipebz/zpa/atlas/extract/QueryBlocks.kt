@@ -43,12 +43,19 @@ internal class QueryBlocks(
         for (node in nodes) ids[node] = state.queryBlocks.size + ids.size
         val context = if (kind == StatementKind.SELECT) selectRows(root) else null
         val inCursor = root.parentOrNull?.type == PlSqlGrammar.CURSOR_DECLARATION
+        // The comparisons first: a GROUP BY of columns the block fixes by equality returns one row.
+        val firstPredicate = state.predicates.size
+        for (node in nodes) {
+            val block = ids.getValue(node)
+            for ((clause, expression) in clauses(node, ids)) conditions(statement, block, clause, expression, underOr = false, negated = false)
+        }
+        val predicates = state.predicates.subList(firstPredicate, state.predicates.size).groupBy { it.blockLocalId }
         for (node in nodes) {
             val id = ids.getValue(node)
             val role = if (node === root) BlockRole.TOP else role(node, root)
             val rows = when {
                 node === root -> dmlRows(root, kind)
-                isAggregate(node) -> BlockRows.ONE_ROW
+                isOneRow(statement, node, predicates[id].orEmpty()) -> BlockRows.ONE_ROW
                 isLimited(node) -> BlockRows.LIMITED
                 role == BlockRole.TOP -> context
                 else -> null
@@ -60,10 +67,6 @@ internal class QueryBlocks(
                 else -> null
             }
             state.queryBlocks += QueryBlockFact(id, statement.id, parentOf(node, root, ids), role, rows, spanOf(node), caught)
-        }
-        for (node in nodes) {
-            val block = ids.getValue(node)
-            for ((clause, expression) in clauses(node, ids)) conditions(statement, block, clause, expression, underOr = false, negated = false)
         }
     }
 
@@ -135,14 +138,32 @@ internal class QueryBlocks(
     }
 
     /** An aggregate in the select list of a block without `GROUP BY`: one row whatever the rows it reads. */
-    private fun isAggregate(block: AstNode): Boolean {
-        if (block.hasDirectChildren(DmlGrammar.GROUP_BY_CLAUSE)) return false
-        return block.getChildren(DmlGrammar.SELECT_COLUMN).any { column ->
-            val calls = ownDescendants(column) { it.type == PlSqlGrammar.METHOD_CALL }
-            ownDescendants(column) { it.type == DmlGrammar.ANALYTIC_CLAUSE }.isEmpty() &&
-                calls.any { normalizeIdentifier(writtenText(it.firstChild)) in AGGREGATES }
+    /**
+     * A block that returns one row whatever rows it reads: an aggregate without `GROUP BY`, an aggregate of an aggregate
+     * (`MAX(SUM(x))`, which folds the groups into one), or a `GROUP BY` whose every expression is a column the block's
+     * [predicates] fix by equality in its `WHERE` (not negated, not under `OR`) to one value: a variable, a literal, a
+     * subquery, an expression. A column of the row or of a joined table does not fix it: a join returns a group per value.
+     */
+    private fun isOneRow(statement: Statement, block: AstNode, predicates: List<PredicateFact>): Boolean {
+        if (block.type != DmlGrammar.QUERY_BLOCK) return false
+        val aggregates = block.getChildren(DmlGrammar.SELECT_COLUMN).filter { ownDescendants(it) { node -> node.type == DmlGrammar.ANALYTIC_CLAUSE }.isEmpty() }
+            .flatMap { column -> ownDescendants(column) { it.type == PlSqlGrammar.METHOD_CALL && isAggregateCall(it) } }
+        val groupBy = block.getFirstChildOrNull(DmlGrammar.GROUP_BY_CLAUSE) ?: return aggregates.isNotEmpty()
+        if (aggregates.any { call -> ownDescendants(call) { it.type == PlSqlGrammar.METHOD_CALL && isAggregateCall(it) }.isNotEmpty() }) return true
+        val fixed = predicates.filter {
+            it.clause == PredicateClause.WHERE && it.operator == PredicateOperator.EQUAL && !it.negated && !it.underOr && it.comparedWith in FIXING
+        }.mapTo(HashSet()) { state.occurrences[it.columnOccurrence].entityKey to it.sourceOccurrence }
+        val expressions = groupBy.children.filter { it.type !is PlSqlKeyword && it.type !is PlSqlPunctuator }
+        return expressions.isNotEmpty() && expressions.all { expression ->
+            val reads = statement.readsAt[expression].orEmpty()
+            reads.isNotEmpty() && reads.all { read ->
+                val column = state.occurrences[read.occurrence].entityKey
+                column != null && (column to statement.targetOccurrences[read.reference]) in fixed
+            }
         }
     }
+
+    private fun isAggregateCall(call: AstNode) = normalizeIdentifier(writtenText(call.firstChild)) in AGGREGATES
 
     /**
      * A block cut to its first row: `ROWNUM = 1`, `ROWNUM <= 1` or `ROWNUM < 2` in its `WHERE`, or a `FETCH FIRST` or
@@ -596,6 +617,12 @@ internal class QueryBlocks(
             "COUNT", "SUM", "MIN", "MAX", "AVG", "LISTAGG", "STDDEV", "VARIANCE", "MEDIAN", "COLLECT", "XMLAGG", "JSON_ARRAYAGG",
             "JSON_OBJECTAGG", "STRING_AGG", "ANY_VALUE", "BIT_AND_AGG", "BIT_OR_AGG", "BIT_XOR_AGG", "CORR", "COVAR_POP", "COVAR_SAMP",
             "STDDEV_POP", "STDDEV_SAMP", "VAR_POP", "VAR_SAMP"
+        )
+
+        /** What a column compared by equality takes one value from, for the whole query. */
+        val FIXING = setOf(
+            ComparedWith.VARIABLE, ComparedWith.CURSOR_PARAMETER, ComparedWith.LITERAL, ComparedWith.CONSTANT, ComparedWith.SUBQUERY,
+            ComparedWith.FUNCTION, ComparedWith.EXPRESSION
         )
 
         val CONSTANTS = setOf(EntityKind.LOCAL_CONSTANT, EntityKind.PACKAGE_CONSTANT)

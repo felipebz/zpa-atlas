@@ -32,6 +32,7 @@ class McpValuesTest {
             "find_referencing_keys" to args { put("key", "db:HR.KY_ORDERS") },
             "find_column_places" to args { put("key", "db:HR.COMPANY.COMPANY_NAME") },
             "find_written_columns" to args { put("key", "db:HR.COMPANY.COMPANY_NAME") },
+            "find_key_lookups" to args { put("key", "db:HR.KY_ORDERS") },
             "get_source" to args { put("path", "hr/pack_process.pkb"); put("line", 10) },
             "get_values" to args { put("key", stActive) },
             "find_value_sites" to args { put("key", stActive); put("value_kind", "STRING"); put("value", "S") },

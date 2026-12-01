@@ -39,6 +39,7 @@ internal class AtlasMcpTools(
         tool("find_referencing_keys", McpToolTexts.REFERENCING, schemas.findReferencingKeys(), ::findReferencingKeys),
         tool("find_column_places", McpToolTexts.PLACES, schemas.findColumnPlaces(), ::findColumnPlaces),
         tool("find_written_columns", McpToolTexts.WRITTEN, schemas.findWrittenColumns(), ::findWrittenColumns),
+        tool("find_key_lookups", McpToolTexts.KEY_LOOKUPS, schemas.findKeyLookups(), ::findKeyLookups),
         tool("find_occurrences", McpToolTexts.FIND, schemas.findOccurrences(), ::findOccurrences),
         tool("find_usages", McpToolTexts.USAGES, schemas.findUsages(), ::findUsages),
         tool("group_usages", McpToolTexts.GROUP_USAGES, schemas.groupUsages(), ::groupUsages),
@@ -196,6 +197,30 @@ internal class AtlasMcpTools(
         // The offset counts rows in a fixed order, so a cut page goes on right after its last row kept.
         return fitResultList(args, rows, ROWS, nextOffset(offset))
     }
+
+    private fun findKeyLookups(args: Arguments): JsonElement {
+        val key = args.requiredString("key")
+        val offset = args.int("offset", 0..Int.MAX_VALUE) ?: 0
+        val columns = args.list("columns")
+        val coverage = args.list("coverage").map { value -> enumValue<LookupCoverage>(value, "coverage") }.toSet().ifEmpty { setOf(LookupCoverage.FULL) }
+        val verdicts = args.list("verdicts").map { value -> enumValue<LookupVerdict>(value, "verdicts") }.toSet().ifEmpty { null }
+        val filter = KeyLookupFilter(coverage, verdicts)
+        if (args.has("group_by")) {
+            val dimensions = args.requiredList("group_by").map { value -> enumValue<LookupDimension>(value, "group_by") }
+            val limit = args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT)
+            val answer = index.keyLookupGroups(key, columns, filter, dimensions, offset, limit)
+            if (answer.result == null) throw unknownEntity(key)
+            // The groups are in a fixed order, so a cut page goes on at the offset after its last group kept.
+            return fitResultList(args, toolAnswer(answer), GROUPS, nextOffset(offset))
+        }
+        val answer = index.keyLookups(key, columns, filter, offset, args.size("limit", 1..McpLimits.LOOKUPS_MAX, McpLimits.LOOKUPS_DEFAULT))
+        if (answer.result == null) throw unknownEntity(key)
+        // The rows are in a fixed order, so a cut page goes on right after its last row kept.
+        return fitResultList(args, toolAnswer(answer), ROWS, nextOffset(offset))
+    }
+
+    private inline fun <reified E : Enum<E>> enumValue(value: String, argument: String): E =
+        enumValues<E>().firstOrNull { it.name == value } ?: throw InvalidQueryException("Unknown $argument value: $value")
 
     private fun findOccurrences(args: Arguments): JsonElement {
         val query = args.occurrenceQuery()

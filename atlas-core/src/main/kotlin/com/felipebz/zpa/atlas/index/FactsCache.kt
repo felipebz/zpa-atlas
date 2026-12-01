@@ -95,7 +95,7 @@ internal class DamagedCacheException(message: String, cause: Throwable? = null) 
  */
 internal object FactsCache {
     private const val MAGIC = "zpa-atlas facts cache"
-    internal const val FORMAT = 46
+    internal const val FORMAT = 48
     internal const val FORMAT_DIGEST = "7c23917b31414ac43c64d9d6eb989c0f3daf0a4727384bf99fb73394cf5ee863"
     private const val END = "end of the facts cache"
     private const val MAX_STRING_BYTES = 1 shl 26
