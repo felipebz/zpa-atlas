@@ -398,6 +398,42 @@ internal fun tableDdl(): List<String> = listOf(
         mask_digits INTEGER NULL
     )
     """,
+    // A query block of a static SQL statement (a QUERY_BLOCK, or the DML statement itself), nested in its parent.
+    """
+    CREATE TABLE query_block (
+        id INTEGER PRIMARY KEY,
+        statement_id INTEGER NOT NULL REFERENCES sql_statement(id),
+        parent_id INTEGER NULL REFERENCES query_block(id),
+        role TEXT NOT NULL ${check<BlockRole>("role")},
+        -- Null for a nested block whose role says how its rows come back.
+        rows TEXT NULL ${check<BlockRows>("rows")},
+        start_line INTEGER NOT NULL,
+        start_col INTEGER NOT NULL,
+        end_line INTEGER NOT NULL,
+        end_col INTEGER NOT NULL,
+        caught_by TEXT NULL ${check<CaughtBy>("caught_by")}
+    )
+    """,
+    // A comparison of a block's WHERE, ON or HAVING that reads a column: one row per column read in it.
+    """
+    CREATE TABLE sql_predicate (
+        block_id INTEGER NOT NULL REFERENCES query_block(id),
+        clause TEXT NOT NULL ${check<PredicateClause>("clause")},
+        column_occurrence_id INTEGER NOT NULL REFERENCES occurrence(id),
+        -- The occurrence of the table reference the column comes from; null when it is no relation of the index.
+        source_occurrence_id INTEGER NULL REFERENCES occurrence(id),
+        operator TEXT NOT NULL ${check<PredicateOperator>("operator")},
+        negated INTEGER NOT NULL CHECK (negated IN (0, 1)),
+        compared_with TEXT NOT NULL ${check<ComparedWith>("compared_with")},
+        other_entity_id INTEGER NULL REFERENCES entity(id),
+        under_or INTEGER NOT NULL CHECK (under_or IN (0, 1)),
+        -- The functions the column is read through, outer first, comma-separated; null when read directly.
+        column_functions TEXT NULL,
+        other_function INTEGER NOT NULL CHECK (other_function IN (0, 1)),
+        -- 1 when the comparison holds for every row once a value is null (col = NVL(:p, col)).
+        optional INTEGER NOT NULL CHECK (optional IN (0, 1))
+    )
+    """,
     SOURCE_LINE_DDL
 ).map { it.trimIndent() }
 
@@ -461,6 +497,9 @@ internal fun indexDdl(): List<String> = listOf(
     "CREATE INDEX dictionary_key_referenced ON dictionary_key(referenced_id)",
     "CREATE INDEX dictionary_key_column_column ON dictionary_key_column(column_id)",
     "CREATE INDEX column_place_column ON column_place(column_id)",
+    "CREATE INDEX query_block_statement ON query_block(statement_id)",
+    "CREATE INDEX sql_predicate_column ON sql_predicate(column_occurrence_id)",
+    "CREATE INDEX sql_predicate_source ON sql_predicate(source_occurrence_id) WHERE source_occurrence_id IS NOT NULL",
     "CREATE INDEX column_place_target ON column_place(target_entity_id)",
     // What a written or passed value names: the columns written from a column's value follow them.
     "CREATE INDEX written_value_entity ON written_value(entity_id) WHERE entity_id IS NOT NULL",

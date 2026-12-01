@@ -43,6 +43,13 @@ the names it finds there like any others. A part built at run time is a hole: At
 Oracle records no dependency for dynamic SQL, so these uses are missing from `ALL_DEPENDENCIES`. Atlas lists them with
 the rest.
 
+### Query blocks and comparisons
+
+A static SQL statement is made of query blocks: its own query, and each subquery, inline view or `WITH` query in it.
+Atlas keeps each block with how its rows come back to the code, and the comparisons in it that read a column, each
+with the table reference the column comes from and what it is compared with. Together they tell which statements look
+a table's rows up by some of its columns, and whether those statements expect one row.
+
 ## The Oracle dictionary
 
 From the sources alone, Atlas knows what the code says, not what the database holds. With the dictionary (see

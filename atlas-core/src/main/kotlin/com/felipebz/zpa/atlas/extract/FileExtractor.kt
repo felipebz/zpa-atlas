@@ -173,7 +173,8 @@ class FileExtractor internal constructor(
         val columnReads = ColumnReads(state, resolver, scopes, plsql, context::columnBinding, context::nameBinding)
         lineage = ViewLineage(state, scopes, columnReads, plsql)
         places = IntoClauses(state, plsql, columnReads, lineage, context::nameBinding, ::isNotTextName)
-        sql = SqlStatements(state, resolver, scopes, plsql, typeReferences, triggers, columnReads, places)
+        val blocks = QueryBlocks(state, context::nameBinding, context::cursorBinding, catalog::declaredKind)
+        sql = SqlStatements(state, resolver, scopes, plsql, typeReferences, triggers, columnReads, places, blocks)
         ddl = DdlTargets(path, state, dictionary, resolver, values, catalog, plsql, synonyms)
         val moduleUnits = formsUnits
         if (moduleUnits != null) moduleUnits.units(node) else databaseUnits(node)
@@ -317,6 +318,8 @@ class FileExtractor internal constructor(
             compilationSchema = fileSchema,
             units = state.units,
             statements = state.statements,
+            queryBlocks = state.queryBlocks,
+            predicates = state.predicates,
             occurrences = state.occurrences,
             entities = LinkedHashSet(state.entities).toList(),
             relations = LinkedHashSet(state.relations).toList(),

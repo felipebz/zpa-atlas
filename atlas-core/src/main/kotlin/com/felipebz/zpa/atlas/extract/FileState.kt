@@ -33,6 +33,8 @@ internal class FileState(strings: FactStrings = FactStrings()) {
     val units = ArrayList<UnitFact>()
     val partialUnits = ArrayList<Boolean>()
     val statements = ArrayList<StatementFact>()
+    val queryBlocks = ArrayList<QueryBlockFact>()
+    val predicates = ArrayList<PredicateFact>()
 
     /**
      * Added to at the end, replaced in place with the same statement and span, or cut back from the end through

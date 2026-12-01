@@ -90,6 +90,7 @@ internal class ColumnReads(
     private fun read(statement: Statement, name: AstNode, target: Target, column: String, span: SourceSpan, written: String) {
         val resolved = resolver.resolveColumn(target.resolved, column)
         statement.occurrence(name, resolved.entityKey, COLUMN_READ, resolved.status, resolved.reason, span = span, written = written)
+        statement.readsAt.getOrPut(name) { ArrayList() } += ColumnRead(state.occurrences.size - 1, target.reference)
     }
 
     /** `seq.NEXTVAL`, `seq.CURRVAL`: a sequence, read by the PL/SQL names. */
@@ -146,13 +147,17 @@ internal class ColumnReads(
             state.undecidedSqlNames++
             return
         }
-        val columns = unknown.candidates.mapNotNull { candidate ->
-            (candidate as? ColumnBinding.Column)?.let { column -> target(statement, column)?.let { resolver.resolveColumn(it.resolved, column.name) } }
-        }.distinctBy { it.entityKey }
+        val candidates = unknown.candidates.mapNotNull { candidate ->
+            (candidate as? ColumnBinding.Column)?.let { column -> target(statement, column)?.let { it to resolver.resolveColumn(it.resolved, column.name) } }
+        }.distinctBy { it.second.entityKey }
+        val columns = candidates.map { it.second }
         when (columns.size) {
             0 -> if (unknown.candidates.none { it is ColumnBinding.QueryColumn }) state.undecidedSqlNames++
             // A column of a relation the dictionary lacks, or behind a link, keeps that weaker status.
-            1 -> statement.occurrence(name, columns.single().entityKey, COLUMN_READ, candidateStatus(columns.single().status), "COLUMN_CANDIDATE")
+            1 -> {
+                statement.occurrence(name, columns.single().entityKey, COLUMN_READ, candidateStatus(columns.single().status), "COLUMN_CANDIDATE")
+                statement.readsAt.getOrPut(name) { ArrayList() } += ColumnRead(state.occurrences.size - 1, candidates.single().first.reference)
+            }
             else -> statement.occurrence(name, null, COLUMN_READ, Status.UNVERIFIED, "COLUMN_CANDIDATES", columns.mapNotNull { it.entityKey })
         }
     }

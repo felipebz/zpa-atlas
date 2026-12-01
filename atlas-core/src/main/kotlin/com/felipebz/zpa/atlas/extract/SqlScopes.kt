@@ -29,6 +29,12 @@ internal class Statement(val root: AstNode, val context: Context, val id: Int, p
     /** The column reads emitted at each name node, so that an `ORDER BY` name can repeat the read of its select item. */
     val columnReads = IdentityHashMap<AstNode, MutableList<OccurrenceFact>>()
 
+    /** The column reads of each name, as positions in the file's occurrences, each with the table reference it reads. */
+    val readsAt = IdentityHashMap<AstNode, MutableList<ColumnRead>>()
+
+    /** The position in the file's occurrences of each table reference's occurrence. */
+    val targetOccurrences = IdentityHashMap<AstNode, Int>()
+
     /** The names of the columns the statement writes (an `INSERT` list, the left of `SET`): writes, never reads. */
     val writtenColumns: MutableSet<AstNode> = Collections.newSetFromMap(IdentityHashMap())
 
@@ -56,6 +62,8 @@ internal class Statement(val root: AstNode, val context: Context, val id: Int, p
         if (roles == COLUMN_READ) columnReads.getOrPut(node) { ArrayList() } += state.occurrences.last()
     }
 }
+
+internal class ColumnRead(val occurrence: Int, val reference: AstNode)
 
 internal class Target(val reference: AstNode, val written: WrittenRelation, val resolved: ResolvedRelation, val alias: String?, val schema: String?)
 

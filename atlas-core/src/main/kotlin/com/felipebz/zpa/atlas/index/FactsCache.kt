@@ -95,8 +95,8 @@ internal class DamagedCacheException(message: String, cause: Throwable? = null) 
  */
 internal object FactsCache {
     private const val MAGIC = "zpa-atlas facts cache"
-    internal const val FORMAT = 44
-    internal const val FORMAT_DIGEST = "5a0cb8dfd677711865a57e4180928f6b2ef1195fe6536e96f411d4c0e4d41bf0"
+    internal const val FORMAT = 46
+    internal const val FORMAT_DIGEST = "7c23917b31414ac43c64d9d6eb989c0f3daf0a4727384bf99fb73394cf5ee863"
     private const val END = "end of the facts cache"
     private const val MAX_STRING_BYTES = 1 shl 26
     private const val BUFFER_BYTES = 1 shl 16
@@ -192,7 +192,7 @@ internal object FactsCache {
             facts.path, facts.sha256, facts.sizeBytes, facts.encoding, facts.parseStatus, facts.recoveredRegions, facts.compilationSchema, facts.units,
             facts.statements, facts.occurrences, facts.entities, facts.relations, facts.coverage, relations, facts.dictionarySynonyms, facts.triggerEvents,
             facts.declaredTexts, facts.docComments, facts.usesGaps, facts.membersGaps, facts.declaredShapes, facts.intos, facts.placesLeftOut, facts.kind,
-            facts.formsObjects, facts.formsUses
+            facts.formsObjects, facts.formsUses, facts.queryBlocks, facts.predicates
         ) to missing
     }
 
@@ -390,6 +390,15 @@ internal object FactsCache {
             list(facts.formsUses) {
                 string(it.containerKey); string(it.written); nullable(it.entityKey); strings(it.roles.map { role -> role.name }); string(it.status.name)
                 nullable(it.reason)
+            }
+            list(facts.queryBlocks) {
+                int(it.localId); int(it.statementLocalId); nullableInt(it.parentLocalId); string(it.role.name); nullable(it.rows?.name); span(it.span)
+                nullable(it.caughtBy?.name)
+            }
+            list(facts.predicates) {
+                int(it.blockLocalId); string(it.clause.name); int(it.columnOccurrence); nullableInt(it.sourceOccurrence); string(it.operator.name)
+                boolean(it.negated); string(it.comparedWith.name); nullable(it.otherKey); boolean(it.underOr); strings(it.columnFunctions)
+                boolean(it.otherFunction); boolean(it.optional)
             }
         }
 
@@ -743,10 +752,18 @@ internal object FactsCache {
             val formsUses = list {
                 FormsUseFact(string(), string(), nullable(), strings().mapTo(LinkedHashSet()) { enumValueOf(it) }, enumValueOf(string()), nullable())
             }
+            val queryBlocks = list {
+                QueryBlockFact(int(), int(), nullableInt(), enumValueOf(string()), nullable()?.let { enumValueOf<BlockRows>(it) }, span(),
+                    nullable()?.let { enumValueOf<CaughtBy>(it) })
+            }
+            val predicates = list {
+                PredicateFact(int(), enumValueOf(string()), int(), nullableInt(), enumValueOf(string()), boolean(), enumValueOf(string()), nullable(),
+                    boolean(), strings(), boolean(), boolean())
+            }
             return FileFacts(
                 path, sha256, sizeBytes, encoding, parseStatus, recoveredRegions, compilationSchema, units, statements, occurrences, entities,
                 relations, coverage, emptyList(), synonyms, triggerEvents, declaredTexts, docComments, usesGaps, membersGaps, declaredShapes, intos, placesLeftOut,
-                kind, formsObjects, formsUses
+                kind, formsObjects, formsUses, queryBlocks, predicates
             ) to dictionaryRelations
         }
 

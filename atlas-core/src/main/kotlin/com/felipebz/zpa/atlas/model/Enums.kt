@@ -308,5 +308,93 @@ enum class PlaceSource : StoredEnum {
     BLOCK_QUERY
 }
 
+/**
+ * Where a query block of a statement stands: [TOP] the statement's own (each branch of a set operation, or the statement
+ * itself for DML), [SCALAR] a subquery whose value is one value (in an expression, a select list, the right of a `SET`
+ * or of a comparison), [PREDICATE] the subquery of `IN`, `EXISTS`, `ANY`, `SOME` or `ALL`, [INLINE_VIEW] a subquery in
+ * `FROM` or `USING`, [WITH] a query the `WITH` clause names, [OTHER] anything else (the query of an `INSERT`).
+ */
+enum class BlockRole : StoredEnum {
+    TOP,
+    SCALAR,
+    PREDICATE,
+    INLINE_VIEW,
+    WITH,
+    OTHER
+}
+
+/**
+ * How the rows of a query block come back to the code: [INTO] into variables, one row expected (`SELECT INTO`, or
+ * `RETURNING INTO` of an `UPDATE` or `DELETE`); [ONE_ROW] always one row (an aggregate without `GROUP BY`); [LIMITED]
+ * cut to its first row (`ROWNUM = 1`, `FETCH FIRST 1 ROW`); [CURSOR_ONCE] the query of a cursor its file fetches once
+ * per `OPEN`; [CURSOR_LOOP] the query of a cursor fetched in a loop that does not open it again, or of a `FOR` loop;
+ * [CURSOR_ELSEWHERE] the query of a cursor its file never fetches nor loops over (a package's cursor that other files
+ * use), or of a package's cursor a routine fetches without opening it; [MANY] every row (a view,
+ * `OPEN FOR`, `BULK COLLECT`, a cursor fetched several times); [DML] the rows a DML statement changes.
+ */
+enum class BlockRows : StoredEnum {
+    INTO,
+    ONE_ROW,
+    LIMITED,
+    CURSOR_ONCE,
+    CURSOR_LOOP,
+    CURSOR_ELSEWHERE,
+    MANY,
+    DML
+}
+
+/**
+ * The handler of an enclosing block of the routine that catches a query's error about its rows, without raising it
+ * again: one naming `TOO_MANY_ROWS`, or `OTHERS`.
+ */
+enum class CaughtBy : StoredEnum {
+    TOO_MANY_ROWS,
+    OTHERS
+}
+
+/** The clause a comparison is in: `WHERE`, a join's `ON`, or `HAVING`. */
+enum class PredicateClause : StoredEnum {
+    WHERE,
+    ON,
+    HAVING
+}
+
+/**
+ * The operator of a comparison: [EQUAL] `=`, [COMPARISON] the other relational operators, [IN_LIST] `IN` a list (or
+ * `= ANY` a list), [IN_SUBQUERY] `IN` a subquery (or a relational operator with `ANY`, `SOME`, `ALL` and a subquery),
+ * [BETWEEN], [LIKE], [IS_NULL] `IS NULL` (and `IS TRUE`, `IS FALSE`), [OTHER] the rest (`MEMBER OF`, `IS OF`, …).
+ */
+enum class PredicateOperator : StoredEnum {
+    EQUAL,
+    COMPARISON,
+    IN_LIST,
+    IN_SUBQUERY,
+    BETWEEN,
+    LIKE,
+    IS_NULL,
+    OTHER
+}
+
+/**
+ * What a column is compared with, the strongest part of the other side deciding: [SUBQUERY], [COLUMN] a column of
+ * another table reference, [VARIABLE] a variable, parameter, field, Forms item or bind, [CURSOR_PARAMETER] a parameter
+ * of the cursor whose query it is, [FUNCTION] the result of a project function, [UNKNOWN] a name the index does not
+ * decide, [CONSTANT] a named constant, [SAME_ROW] a column of the same table reference, [EXPRESSION] an expression
+ * with no names (`SYSDATE`, a built-in function of literals), [LITERAL], [NONE] no other side (`IS NULL`).
+ */
+enum class ComparedWith : StoredEnum {
+    SUBQUERY,
+    COLUMN,
+    VARIABLE,
+    CURSOR_PARAMETER,
+    FUNCTION,
+    UNKNOWN,
+    CONSTANT,
+    SAME_ROW,
+    EXPRESSION,
+    LITERAL,
+    NONE
+}
+
 /** The `occurrence.roles` text: the sorted, comma-separated role names. */
 fun Collection<Role>.encode(): String = map { it.name }.toSortedSet().joinToString(",")

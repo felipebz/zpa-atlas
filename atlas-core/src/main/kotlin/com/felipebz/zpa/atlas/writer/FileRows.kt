@@ -64,8 +64,12 @@ internal class FileRows(private val writer: RowWriter) {
             target_entity_id, query_allowed, insert_allowed, update_allowed, delete_allowed, where_clause, order_by_clause) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""")
         private val itemInsert = prepare("""INSERT INTO forms_item(entity_id, database, column_name, kind, insert_allowed, update_allowed, column_id, target_column_id)
             VALUES (?,?,?,?,?,?,?,?)""")
+        private val queryBlockInsert = prepare("INSERT INTO query_block(id, statement_id, parent_id, role, rows, start_line, start_col, end_line, end_col, caught_by) VALUES (?,?,?,?,?,?,?,?,?,?)")
+        private val predicateInsert = prepare("""INSERT INTO sql_predicate(block_id, clause, column_occurrence_id, source_occurrence_id, operator, negated, compared_with,
+            other_entity_id, under_or, column_functions, other_function, optional) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""")
         private val inserts = listOf(fileInsert, unitInsert, statementInsert, occurrenceInsert, candidateInsert, argumentInsert, writtenValueInsert,
-            coverageInsert, docInsert, placeInsert, formsInsert, blockInsert, itemInsert)
+            coverageInsert, docInsert, placeInsert, formsInsert, blockInsert, itemInsert, queryBlockInsert, predicateInsert)
+        private var queryBlockId = 0L
         private var placeId = 0L
         private var unitId = 0L
         private var statementId = 0L
@@ -91,7 +95,13 @@ internal class FileRows(private val writer: RowWriter) {
 
             val unitIds = writeUnits(fileId, file.units)
             val statementIds = writeStatements(fileId, file.statements, unitIds)
-            for (occurrence in file.occurrences.sortedWith(OCCURRENCE_ORDER)) writeOccurrence(fileId, occurrence, unitIds, statementIds, valueFields)
+            val order = file.occurrences.indices.sortedWith { a, b -> OCCURRENCE_ORDER.compare(file.occurrences[a], file.occurrences[b]) }
+            val occurrenceIds = LongArray(file.occurrences.size)
+            for (index in order) {
+                writeOccurrence(fileId, file.occurrences[index], unitIds, statementIds, valueFields)
+                occurrenceIds[index] = occurrenceId
+            }
+            writeQueryBlocks(file, statementIds, occurrenceIds)
             for (use in file.formsUses) writeFormsUse(fileId, use)
             for ((position, formsObject) in file.formsObjects.withIndex()) writeFormsObject(fileId, position, formsObject)
             for (doc in file.docComments.sortedWith(compareBy({ it.line }, { it.entityKey }))) writeDoc(fileId, doc)
@@ -118,6 +128,44 @@ internal class FileRows(private val writer: RowWriter) {
         /** Hands over the pending rows and closes the inserts after them. */
         fun finish() {
             inserts.forEach { it.close() }
+        }
+
+        /**
+         * Writes the query blocks of [file] in span order (an enclosing block first when two start together), then
+         * their predicates, by block and column read.
+         */
+        private fun writeQueryBlocks(file: FileFacts, statementIds: Map<Int, Long>, occurrenceIds: LongArray) {
+            if (file.queryBlocks.isEmpty()) return
+            val blockIds = HashMap<Int, Long>()
+            for (block in file.queryBlocks.sortedWith(compareBy<QueryBlockFact>({ it.span }, { -it.span.endLine }, { -it.span.endCol }, { it.localId }))) {
+                blockIds[block.localId] = ++queryBlockId
+            }
+            for (block in file.queryBlocks.sortedBy { blockIds.getValue(it.localId) }) {
+                queryBlockInsert.setLong(1, blockIds.getValue(block.localId))
+                queryBlockInsert.setLong(2, statementIds.getValue(block.statementLocalId))
+                queryBlockInsert.setNullableLong(3, block.parentLocalId?.let { blockIds.getValue(it) })
+                queryBlockInsert.setString(4, block.role.name)
+                queryBlockInsert.setNullableString(5, block.rows?.name)
+                queryBlockInsert.setSpan(6, block.span)
+                queryBlockInsert.setNullableString(10, block.caughtBy?.name)
+                queryBlockInsert.add()
+            }
+            val predicates = file.predicates.sortedWith(compareBy({ blockIds.getValue(it.blockLocalId) }, { occurrenceIds[it.columnOccurrence] }))
+            for (predicate in predicates) {
+                predicateInsert.setLong(1, blockIds.getValue(predicate.blockLocalId))
+                predicateInsert.setString(2, predicate.clause.name)
+                predicateInsert.setLong(3, occurrenceIds[predicate.columnOccurrence])
+                predicateInsert.setNullableLong(4, predicate.sourceOccurrence?.let { occurrenceIds[it] })
+                predicateInsert.setString(5, predicate.operator.name)
+                predicateInsert.setInt(6, if (predicate.negated) 1 else 0)
+                predicateInsert.setString(7, predicate.comparedWith.name)
+                predicateInsert.setNullableLong(8, predicate.otherKey?.let { entityIds[it] })
+                predicateInsert.setInt(9, if (predicate.underOr) 1 else 0)
+                predicateInsert.setNullableString(10, predicate.columnFunctions.takeIf { it.isNotEmpty() }?.joinToString(","))
+                predicateInsert.setInt(11, if (predicate.otherFunction) 1 else 0)
+                predicateInsert.setInt(12, if (predicate.optional) 1 else 0)
+                predicateInsert.add()
+            }
         }
 
         /** Writes the [units] of the file [fileId]; returns their ids, by index. */

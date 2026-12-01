@@ -97,6 +97,11 @@ class DeclarationCatalog(snapshot: ProjectSnapshot, private val fileSchemas: Fil
 
     private val declaredKeys: Set<String> by lazy { entities.mapTo(HashSet()) { it.key } }
 
+    private val declaredKinds: Map<String, EntityKind> by lazy { entities.associateTo(HashMap()) { it.key to it.kind } }
+
+    /** The kind of the entity declared in the sources as [key], or null. */
+    fun declaredKind(key: String): EntityKind? = declaredKinds[key]
+
     /** Whether [key] is an entity declared in the sources (never an external one). */
     fun isDeclared(key: String): Boolean = key in declaredKeys
 

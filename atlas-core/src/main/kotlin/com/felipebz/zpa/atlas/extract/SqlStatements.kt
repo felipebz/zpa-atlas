@@ -24,7 +24,8 @@ internal class SqlStatements(
     private val typeReferences: TypeReferences,
     private val triggers: Triggers,
     private val columnReads: ColumnReads,
-    private val places: IntoClauses
+    private val places: IntoClauses,
+    private val blocks: QueryBlocks
 ) {
     fun statement(root: AstNode, context: Context): Statement {
         val kind = when (root.type) {
@@ -70,6 +71,7 @@ internal class SqlStatements(
             .forEach { if (it.getFirstAncestorOrNull(DmlGrammar.INTO_CLAUSE) != null) plsql.valueReference(it, context, id, sql = false) else columnReads.sqlName(statement, it) }
         root.getDescendants(DmlGrammar.SELECT_COLUMN).forEach { columnReads.selectStar(statement, it) }
         places.statement(statement)
+        if (context.dynamic == null) blocks.statement(statement, kind)
         return statement
     }
 
@@ -191,6 +193,7 @@ internal class SqlStatements(
         if (written.isDual) return null
         val resolved = resolver.resolve(written, statement.context.schema)
         statement.occurrence(reference, resolved.entityKey, roles, resolved.status, resolved.reason)
+        statement.targetOccurrences[reference] = state.occurrences.size - 1
         return Target(reference, written, resolved, alias, written.schema ?: statement.context.schema).also { statement.targets[reference] = it }
     }
 

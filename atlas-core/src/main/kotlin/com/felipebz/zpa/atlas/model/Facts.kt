@@ -71,6 +71,46 @@ data class StatementFact(
     val normalizedHash: String
 )
 
+/**
+ * A query block of the statement [statementLocalId]: a `QUERY_BLOCK`, or the statement itself for DML. [parentLocalId]
+ * is the block it is nested in; [rows] how its rows come back, null for a nested block whose [role] says it (a
+ * subquery that is neither an aggregate nor limited); [caughtBy], for a block that expects one row and raises
+ * otherwise (`INTO`, or a [BlockRole.SCALAR] subquery), the handler of an enclosing block of its routine that catches
+ * the error before it leaves the routine (only `OTHERS` catches a scalar subquery's), null when none does.
+ */
+data class QueryBlockFact(
+    val localId: Int,
+    val statementLocalId: Int,
+    val parentLocalId: Int?,
+    val role: BlockRole,
+    val rows: BlockRows?,
+    val span: SourceSpan,
+    val caughtBy: CaughtBy?
+)
+
+/**
+ * A comparison of the block [blockLocalId] that reads a column: the read is the occurrence at [columnOccurrence] of
+ * the file's occurrences, the table reference it comes from the one at [sourceOccurrence] (null when the source is no
+ * relation the index names: a `WITH` query, an inline view, `DUAL`). [comparedWith] is the other side, with its entity
+ * [otherKey] when one name decides it; [columnFunctions] the functions the column is read through, outer first;
+ * [otherFunction] whether a function call is on the other side; [optional] whether the comparison holds for every row
+ * when a value is null (`col = NVL(:p, col)`).
+ */
+data class PredicateFact(
+    val blockLocalId: Int,
+    val clause: PredicateClause,
+    val columnOccurrence: Int,
+    val sourceOccurrence: Int?,
+    val operator: PredicateOperator,
+    val negated: Boolean,
+    val comparedWith: ComparedWith,
+    val otherKey: String?,
+    val underOr: Boolean,
+    val columnFunctions: List<String>,
+    val otherFunction: Boolean,
+    val optional: Boolean
+)
+
 data class OccurrenceFact(
     val unitIndex: Int,
     val containerKey: String?,
@@ -267,10 +307,14 @@ class FileFacts(
     /** For a Forms module, its objects in the order of its file. */
     val formsObjects: List<FormsObjectFact> = emptyList(),
     /** For a Forms module, the uses its data blocks make without code, in the order of its objects. */
-    val formsUses: List<FormsUseFact> = emptyList()
+    val formsUses: List<FormsUseFact> = emptyList(),
+    /** The query blocks of the file's static SQL statements. */
+    val queryBlocks: List<QueryBlockFact> = emptyList(),
+    /** The comparisons of those blocks that read a column. */
+    val predicates: List<PredicateFact> = emptyList()
 ) {
     /** These facts with [occurrences] instead of their own. */
     fun withOccurrences(occurrences: List<OccurrenceFact>) = FileFacts(path, sha256, sizeBytes, encoding, parseStatus, recoveredRegions, compilationSchema,
         units, statements, occurrences, entities, relations, coverage, dictionaryRelations, dictionarySynonyms, triggerEvents, declaredTexts, docComments,
-        usesGaps, membersGaps, declaredShapes, intos, placesLeftOut, kind, formsObjects, formsUses)
+        usesGaps, membersGaps, declaredShapes, intos, placesLeftOut, kind, formsObjects, formsUses, queryBlocks, predicates)
 }

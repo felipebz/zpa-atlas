@@ -36,6 +36,21 @@ WHERE c.key = 'db:HR.ORDERS.STATUS' AND p.class = 'FIXED_SIZE'
 ORDER BY f.path, p.start_line;
 ```
 
+The statements that compare a column with a variable or a parameter, with how their rows come back:
+
+```sql
+SELECT f.path, s.start_line, b.rows, p.operator, v.key AS compared_with
+FROM sql_predicate p
+JOIN occurrence c ON c.id = p.column_occurrence_id
+JOIN entity e ON e.id = c.entity_id
+JOIN query_block b ON b.id = p.block_id
+JOIN sql_statement s ON s.id = b.statement_id
+JOIN source_file f ON f.id = s.file_id
+LEFT JOIN entity v ON v.id = p.other_entity_id
+WHERE e.key = 'db:HR.ORDERS.ORDER_ID' AND p.compared_with = 'VARIABLE'
+ORDER BY f.path, s.start_line;
+```
+
 The names that were not found, with how often each is used:
 
 ```sql
