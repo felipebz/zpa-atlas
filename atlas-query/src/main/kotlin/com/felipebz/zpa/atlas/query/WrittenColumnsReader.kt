@@ -31,23 +31,56 @@ internal class WrittenColumnsReader(
      * The columns written from the column [key], [hops] links away at most, [limit] rows from [offset]; null when there
      * is no such entity. The walk reads one row past the page, to tell whether another page follows.
      */
-    fun read(key: String, size: Int?, hops: Int, offset: Int, limit: Int, growing: Set<String> = emptySet()): WrittenColumnsPage? {
+    fun read(key: String, size: Int?, hops: Int, offset: Int, limit: Int, growing: Set<String> = emptySet(), countAll: Boolean = false): WrittenColumnsPage? {
+        val walked = walk(key, size, hops, growing, if (countAll) Int.MAX_VALUE else offset + limit + 1) ?: return null
+        val (own, walk) = walked
+        val more = walk.rows.size > offset + limit
+        return WrittenColumnsPage(
+            ColumnSize(own?.datatype, own?.length, own?.unit, own?.scale), size ?: own?.length, size != null, hops, walk.rows.drop(offset).take(limit),
+            offset, (offset + limit).takeIf { more }, walk.notFollowed.map { (reason, count) -> Count(reason, count) }, EntityReader(connection).parentColumns(key),
+            walk.rows.size.takeIf { countAll }
+        )
+    }
+
+    /**
+     * Every row [read] finds for the same arguments, counted by [dimensions]: the written column, the file of each write
+     * (a row with writes in several files counts in each); null when there is no such entity.
+     */
+    fun groups(key: String, size: Int?, hops: Int, growing: Set<String>, dimensions: List<WrittenDimension>, offset: Int, limit: Int): WrittenColumnGroupsPage? {
+        val (own, walk) = walk(key, size, hops, growing, Int.MAX_VALUE) ?: return null
+        val byFile = WrittenDimension.FILE in dimensions
+        val entries = walk.rows.indices.flatMap { i ->
+            val at = walk.writesAt[i]
+            if (byFile) at.map { (path, count) -> Triple(walk.rows[i], path, count) }
+            else listOf(Triple(walk.rows[i], null, WriteCount(at.values.sumOf { it.writes }, at.values.sumOf { it.sure })))
+        }
+        val groups = entries.groupBy { (row, path) ->
+            dimensions.map { if (it == WrittenDimension.COLUMN) GroupValue(entity = row.column) else GroupValue(path = path) }
+        }.map { (values, rows) ->
+            val writes = rows.sumOf { it.third.writes }
+            WrittenColumnGroup(values, rows.size, writes, rows.any { it.third.sure > 0 }, worstVerdict(rows.map { it.first.verdict }))
+        }.sortedWith(compareByDescending<WrittenColumnGroup> { it.count }.thenBy { groupOrder(it.values) })
+        val page = groups.drop(offset).take(limit)
+        return WrittenColumnGroupsPage(
+            ColumnSize(own?.datatype, own?.length, own?.unit, own?.scale), size ?: own?.length, size != null, hops, walk.rows.size,
+            dimensions.map { it.name }, page, groups.size, offset, (offset + page.size).takeIf { it < groups.size },
+            walk.notFollowed.map { (reason, count) -> Count(reason, count) }
+        )
+    }
+
+    /** The column [key]'s size and the walk of its links, [limit] rows at most; null when there is no such entity. */
+    private fun walk(key: String, size: Int?, hops: Int, growing: Set<String>, limit: Int): Pair<TypeSize?, Walk>? {
         val (id, datatype) = connection.query(
             "SELECT e.id, d.datatype FROM entity e LEFT JOIN declared_text d ON d.entity_id = e.id WHERE e.key = ?", listOf(key)
         ) { it.getLong(1) to it.getString(2) }.singleOrNull() ?: return null
         val own = PlaceVerdicts.size(datatype, optionUnit)
-        val compared = size ?: own?.length
-        val walk = Walk(id, offset + limit + 1, Against(compared, own?.unit, scale = own?.scale), growingColumns(connection, growing))
+        val walk = Walk(id, limit, Against(size ?: own?.length, own?.unit, scale = own?.scale), growingColumns(connection, growing))
         var frontier = listOf(id)
         for (hop in 1..hops) {
             frontier = walk.hop(hop, frontier)
             if (walk.full || frontier.isEmpty()) break
         }
-        val more = walk.rows.size > offset + limit
-        return WrittenColumnsPage(
-            ColumnSize(own?.datatype, own?.length, own?.unit, own?.scale), compared, size != null, hops, walk.rows.drop(offset).take(limit),
-            offset, (offset + limit).takeIf { more }, walk.notFollowed.map { (reason, count) -> Count(reason, count) }, EntityReader(connection).parentColumns(key)
-        )
+        return own to walk
     }
 
     /**
@@ -56,6 +89,8 @@ internal class WrittenColumnsReader(
      */
     private inner class Walk(start: Long, private val limit: Int, private val against: Against, private val growing: Set<Long>) {
         val rows = ArrayList<WrittenColumn>()
+        /** For each of [rows], its writes and the sure ones among them by the path of their file. */
+        val writesAt = ArrayList<Map<String, WriteCount>>()
         val notFollowed = TreeMap<String, Long>()
         val full get() = rows.size >= limit
         private val reached = hashSetOf(start)
@@ -75,6 +110,7 @@ internal class WrittenColumnsReader(
                 for (link in links.take(limit - rows.size)) {
                     val again = link.column in before
                     rows += row(link, hop, again, types[link.column], against, link.column in growing)
+                    writesAt += link.files.mapKeys { (file, _) -> path(file) }
                     if (!again) next += link.column
                 }
             }
@@ -87,7 +123,7 @@ internal class WrittenColumnsReader(
     private class Link(
         val from: Long, val column: Long, val via: WrittenVia, val through: Long?, val written: String?, val parameter: Long?, val viaView: Boolean,
         val writes: Int, val file: Long, val line: Int?, val sure: Boolean, val doubts: List<LinkDoubt>, val functions: List<String>,
-        val concatenated: Boolean, val kept: Kept?, val passedThrough: List<Long> = emptyList()
+        val concatenated: Boolean, val kept: Kept?, val passedThrough: List<Long> = emptyList(), val files: Map<Long, WriteCount> = emptyMap()
     )
 
     /** A place of the column: its target and field, and what the value goes through on the way. */
@@ -174,7 +210,7 @@ internal class WrittenColumnsReader(
             return Link(from, first.column, first.via, first.through, first.written, first.parameter, first.viaView, group.size, first.file, first.line,
                 sure.isNotEmpty(), if (sure.isNotEmpty()) emptyList() else group.flatMap { it.doubts }.distinct().sorted(),
                 group.firstNotNullOfOrNull { it.functions.takeIf { f -> f.isNotEmpty() } }.orEmpty(), group.any { it.concatenated }, shown.kept,
-                first.passedThrough)
+                first.passedThrough, group.groupBy { it.file }.mapValues { (_, writes) -> WriteCount(writes.size, writes.count { it.doubts.isEmpty() }) })
         }
     }
 

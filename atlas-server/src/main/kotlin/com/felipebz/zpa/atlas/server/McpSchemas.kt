@@ -47,8 +47,16 @@ internal class McpSchemas(private val codes: Codes) {
 
     fun findColumnPlaces() = schema(listOf("key")) {
         string("key", "A COLUMN key (a table's or a view's), as search_entities or another answer gives it.")
+        enumArray(
+            "group_by",
+            PlaceDimension.entries.map { it.name },
+            "One to three dimensions: counts of the places listed instead of rows, by TARGET (its entity's key; " +
+                "without one, its written name), FILE (a Forms module's), VERDICT or COLUMN (the column read: this one or a view's).",
+            minItems = 1,
+            maxItems = 3
+        )
         integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
-        size("limit", 1..McpLimits.PLACES_MAX, McpLimits.PLACES_DEFAULT)
+        size("limit", 1..McpLimits.PLACES_MAX, McpLimits.PLACES_DEFAULT, "Rows a page; with group_by, groups a page (at most ${McpLimits.GROUP_MAX}).")
         integer(
             "size",
             1..Int.MAX_VALUE,
@@ -77,7 +85,7 @@ internal class McpSchemas(private val codes: Codes) {
         enumArray(
             "group_by",
             LookupDimension.entries.map { it.name },
-            "One to three dimensions: counts by verdict, routine or file instead of rows.",
+            "One to three dimensions: counts by verdict, routine, file or caughtBy (NONE: no handler) instead of rows.",
             minItems = 1,
             maxItems = 3
         )
@@ -150,8 +158,16 @@ internal class McpSchemas(private val codes: Codes) {
         string("key", "A COLUMN key, as search_entities or another answer gives it.")
         integer("size", 1..Int.MAX_VALUE, null, "The size of the column's value to compare each written column with, in the column's unit; the column's by default.")
         integer("hops", 1..McpLimits.WRITTEN_HOPS_MAX, 1, "How many links to follow: 1, the columns written from this one; 2 and 3 follow each of them on.")
+        enumArray(
+            "group_by",
+            WrittenDimension.entries.map { it.name },
+            "One or two dimensions: counts of every row instead of rows, by COLUMN (the written column) or FILE " +
+                "(a write's file; a row with writes in several files counts in each).",
+            minItems = 1,
+            maxItems = 2
+        )
         integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
-        size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT)
+        size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT, "Rows a page; with group_by, groups a page (at most ${McpLimits.GROUP_MAX}).")
         stringArray("growing", GROWING_DESCRIPTION + " A written column among them has verdict FOLLOWS: it needs no look of its own.")
     }
 

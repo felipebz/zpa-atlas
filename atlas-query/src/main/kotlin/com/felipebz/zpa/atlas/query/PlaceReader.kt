@@ -59,6 +59,26 @@ internal class PlaceReader(private val connection: Connection) {
         )
     }
 
+    /**
+     * The places [rows] lists for [filter], counted by [dimensions]: the target (by its written name when it has no
+     * entity), the file (a Forms module's), the verdict, the column read; null when there is no such entity.
+     */
+    fun grouped(key: String, filter: PlaceFilter, dimensions: List<PlaceDimension>, offset: Int, limit: Int): PlaceCountsPage? {
+        val read = read(key, filter) ?: return null
+        val groups = groupPage(dimensions.map { it.name }, read.listed.map { it.place }, offset, limit) { place ->
+            dimensions.map { dimension ->
+                when (dimension) {
+                    PlaceDimension.TARGET -> if (place.target != null) GroupValue(entity = place.target) else GroupValue(text = place.targetWritten)
+                    PlaceDimension.FILE -> GroupValue(path = place.path)
+                    PlaceDimension.VERDICT -> GroupValue(text = place.verdict)
+                    PlaceDimension.COLUMN -> GroupValue(entity = place.read)
+                }
+            }
+        }
+        return PlaceCountsPage(read.column, read.size, filter.size != null, read.verdicts, read.listed.size, read.concatenatedCount, groups.dimensions,
+            groups.groups, groups.totalGroups, offset, groups.nextOffset)
+    }
+
     /** The places of the column [key] under [filter] as rows, by verdict, file and line: [limit] from [offset]; null when there is no such entity. */
     fun rows(key: String, filter: PlaceFilter, offset: Int, limit: Int): ColumnPlacePage? {
         val read = read(key, filter) ?: return null

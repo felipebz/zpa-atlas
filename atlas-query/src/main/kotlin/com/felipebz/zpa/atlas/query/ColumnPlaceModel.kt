@@ -224,6 +224,29 @@ data class PlaceGroupsPage(
     val parents: List<ParentColumn>? = null
 )
 
+/** The dimensions [AtlasIndex.columnPlaceCounts] counts by: the target, the file, the verdict, the column read. */
+enum class PlaceDimension { TARGET, FILE, VERDICT, COLUMN }
+
+/**
+ * The places of a column under a filter, counted: [column] its size, [size] the `S` compared ([sizeGiven] when the
+ * reader gave it), [verdicts] the verdicts counted, [total] the places counted, [concatenatedCount] those left out as one
+ * part of a concatenation; the [groups] by count, descending, from [offset], of [totalGroups] in all.
+ */
+@Serializable
+data class PlaceCountsPage(
+    val column: ColumnSize,
+    val size: Int?,
+    val sizeGiven: Boolean,
+    val verdicts: List<String>,
+    val total: Int,
+    val concatenatedCount: Int,
+    val dimensions: List<String>,
+    val groups: List<OccurrenceGroup>,
+    val totalGroups: Long,
+    val offset: Int,
+    val nextOffset: Int?
+)
+
 /**
  * A page of the places of a column ([PlaceFilter]) as rows, by verdict, then by file and line: as [PlaceGroupsPage]
  * says of the same fields, [total] the places listed, [rows] from [offset], [nextOffset] the offset of the next page

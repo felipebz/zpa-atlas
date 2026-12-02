@@ -16,18 +16,20 @@ class McpWrittenColumnsTest {
     private val index: AtlasIndex get() = ServerFixture.index
     private val key = "db:HR.COMPANY.COMPANY_NAME"
 
-    /** [answer] without the `again` of a row where it is false, as the tool leaves it out. */
-    private fun withoutFalseAgain(answer: JsonObject): JsonObject {
+    /** [answer] without the `again` of a row where it is false, as the tool leaves it out, and with the [total] it adds. */
+    private fun withoutFalseAgain(answer: JsonObject, total: Int?): JsonObject {
         val result = answer.getValue("result").jsonObject
         val rows = result.getValue("rows").jsonArray.map { row -> row.jsonObject.let { if (it["again"] == JsonPrimitive(false)) JsonObject(it - "again") else it } }
-        return JsonObject(answer + ("result" to JsonObject(result + ("rows" to JsonArray(rows)))))
+        return JsonObject(answer + ("result" to JsonObject(result + ("rows" to JsonArray(rows)) + ("total" to JsonPrimitive(total)))))
     }
 
     @Test
     fun `find_written_columns answers what AtlasIndex writtenColumns answers, with a size and hops, a false again left out`() = mcp { client ->
-        assertThat(client.call("find_written_columns", args { put("key", key) }).json()).isEqualTo(withoutFalseAgain(toolAnswer(index.writtenColumns(key))))
+        val plain = index.writtenColumns(key, countAll = true)
+        assertThat(client.call("find_written_columns", args { put("key", key) }).json()).isEqualTo(withoutFalseAgain(toolAnswer(plain), plain.result!!.total))
+        val far = index.writtenColumns(key, 300, 3, countAll = true)
         val followed = client.call("find_written_columns", args { put("key", key); put("size", 300); put("hops", 3) }).json().jsonObject
-        assertThat(followed).isEqualTo(withoutFalseAgain(toolAnswer(index.writtenColumns(key, 300, 3))))
+        assertThat(followed).isEqualTo(withoutFalseAgain(toolAnswer(far), far.result!!.total))
         assertThat(followed["result"]!!.jsonObject["rows"]!!.jsonArray).allSatisfy { assertThat(it.jsonObject["again"]).isNotEqualTo(JsonPrimitive(false)) }
     }
 

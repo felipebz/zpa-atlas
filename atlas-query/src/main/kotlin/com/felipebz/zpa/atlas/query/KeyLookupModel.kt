@@ -29,8 +29,14 @@ enum class LookupCoverage { FULL, PARTIAL }
  */
 enum class LookupVerdict { RAISES, AGGREGATE_CHANGES, DOUBLES_ROWS, MORE_ROWS, CHANGES_ALL, TAKES_ONE, PARTIAL_KEY, UNKNOWN, NO_EFFECT }
 
-/** The dimensions [AtlasIndex.keyLookupGroups] counts by: the verdict, the routine of the statement, its file. */
-enum class LookupDimension { VERDICT, ROUTINE, FILE }
+/**
+ * The dimensions [AtlasIndex.keyLookupGroups] counts by: the verdict, the routine of the statement, its file, and the
+ * handler that catches the error ([KeyLookupRow.caughtBy]; [NOT_CAUGHT] for none).
+ */
+enum class LookupDimension { VERDICT, ROUTINE, FILE, CAUGHT_BY }
+
+/** The [LookupDimension.CAUGHT_BY] group of the lookups no handler catches, those that do not raise included. */
+const val NOT_CAUGHT = "NONE"
 
 /** The lookups to keep: of these [coverage]s, and of these [verdicts] (all when null). */
 data class KeyLookupFilter(val coverage: Set<LookupCoverage> = setOf(LookupCoverage.FULL), val verdicts: Set<LookupVerdict>? = null)

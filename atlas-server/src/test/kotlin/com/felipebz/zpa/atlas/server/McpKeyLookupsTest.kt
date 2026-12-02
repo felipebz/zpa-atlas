@@ -199,6 +199,19 @@ class McpKeyLookupsTest {
     }
 
     @Test
+    fun `the lookups that raise count by the handler that catches them, none a group of its own`() = mcp(yard()) { client ->
+        val rows = client.call("find_key_lookups", args { put("key", "db:YARD.DEPOT"); put("verdicts", strings("RAISES")) }).json().jsonObject.result()
+            .getValue("rows").jsonArray.map { it.jsonObject.text("caughtBy") ?: "NONE" }
+        val groups = client.call("find_key_lookups", args { put("key", "db:YARD.DEPOT"); put("verdicts", strings("RAISES")); put("group_by", strings("CAUGHT_BY")) })
+            .json().jsonObject.result().getValue("groups").jsonArray.associate { g ->
+                g.jsonObject.getValue("values").jsonArray.single().jsonObject.text("text") to g.jsonObject.text("count")!!.toInt()
+            }
+        assertThat(groups).isEqualTo(rows.groupingBy { it }.eachCount()).containsKeys("NONE", "TOO_MANY_ROWS", "OTHERS")
+        assertThat(client.call("find_key_lookups", args { put("key", "db:YARD.DEPOT"); put("group_by", strings("HANDLER")) }).error())
+            .isEqualTo("Unknown group_by value: HANDLER; one of VERDICT, ROUTINE, FILE, CAUGHT_BY")
+    }
+
+    @Test
     fun `a table without a primary key needs the columns`() = mcp(yard()) { client ->
         assertThat(client.call("find_key_lookups", args { put("key", "db:YARD.GATE_LOG") }).error())
             .isEqualTo("db:YARD.GATE_LOG has no primary key in the index: pass columns, the columns to look it up by.")

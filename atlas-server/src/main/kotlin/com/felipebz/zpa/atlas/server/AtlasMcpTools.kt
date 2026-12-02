@@ -153,6 +153,13 @@ internal class AtlasMcpTools(
         val concatenated = args.boolean("concatenated") ?: false
         val verdicts = args.list("verdicts").takeIf { it.isNotEmpty() }?.let(PlaceFilter::verdicts)
         val filter = PlaceFilter(args.int("size", 1..Int.MAX_VALUE), verdicts, concatenated = concatenated, growing = args.list("growing").toSet())
+        if (args.has("group_by")) {
+            val dimensions = args.requiredList("group_by").map { value -> enumValue<PlaceDimension>(value, "group_by") }
+            val counted = index.columnPlaceCounts(key, filter, dimensions, offset, args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT))
+            val counts = counted.result ?: throw unknownEntity(key)
+            // The groups are in a fixed order, so a cut page goes on at the offset after its last group kept.
+            return fitResultList(args, otherPlaces(toolAnswer(counted), concatenated, counts.concatenatedCount), GROUPS, nextOffset(offset))
+        }
         val answer = index.columnPlaces(
             key,
             filter,
@@ -160,7 +167,6 @@ internal class AtlasMcpTools(
             args.size("limit", 1..McpLimits.PLACES_MAX, McpLimits.PLACES_DEFAULT)
         )
         val page = answer.result ?: throw unknownEntity(key)
-        // The concatenated places are never left unsaid: thousands of them behind "3 places" would mislead.
         // Each row's shown line by its number alone (and in Forms code, the code it is in): an agent reads the code with get_source.
         val lined = toolAnswer(answer).let { a ->
             a.withResult(
@@ -168,31 +174,35 @@ internal class AtlasMcpTools(
                 JsonArray(a.result().getValue(ROWS).jsonArray.map(::shownFlattened))
             )
         }
-        val told = if (concatenated || page.concatenatedCount == 0) lined else lined.withResult(
-            "otherPlaces",
-            JsonPrimitive("${page.concatenatedCount} place(s) where the value is one part of a concatenation: ask again with concatenated true")
-        )
         // The offset counts rows, so a cut page goes on right after its last row kept.
-        return fitResultList(args, told, ROWS, nextOffset(offset))
+        return fitResultList(args, otherPlaces(lined, concatenated, page.concatenatedCount), ROWS, nextOffset(offset))
     }
+
+    // The concatenated places are never left unsaid: thousands of them behind "3 places" would mislead.
+    private fun otherPlaces(answer: JsonObject, concatenated: Boolean, count: Int) = if (concatenated || count == 0) answer else answer.withResult(
+        "otherPlaces", JsonPrimitive("$count place(s) where the value is one part of a concatenation: ask again with concatenated true")
+    )
 
     private fun findWrittenColumns(args: Arguments): JsonElement {
         val key = args.requiredString("key")
         val offset = args.int("offset", 0..Int.MAX_VALUE) ?: 0
-        val answer = index.writtenColumns(
-            key,
-            args.int("size", 1..Int.MAX_VALUE),
-            args.int("hops", 1..McpLimits.WRITTEN_HOPS_MAX) ?: 1,
-            offset,
-            args.size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT),
-            args.list("growing").toSet()
-        )
-        if (answer.result == null) throw unknownEntity(key)
+        val size = args.int("size", 1..Int.MAX_VALUE)
+        val hops = args.int("hops", 1..McpLimits.WRITTEN_HOPS_MAX) ?: 1
+        val growing = args.list("growing").toSet()
+        if (args.has("group_by")) {
+            val dimensions = args.requiredList("group_by").map { value -> enumValue<WrittenDimension>(value, "group_by") }
+            val counted = index.writtenColumnGroups(key, size, hops, growing, dimensions, offset, args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT))
+            if (counted.result == null) throw unknownEntity(key)
+            // The groups are in a fixed order, so a cut page goes on at the offset after its last group kept.
+            return fitResultList(args, toolAnswer(counted), GROUPS, nextOffset(offset))
+        }
+        val answer = index.writtenColumns(key, size, hops, offset, args.size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT), growing, countAll = true)
+        val page = answer.result ?: throw unknownEntity(key)
         // again is false on almost every row: left out then, as a null field is.
         val rows = toolAnswer(answer).let { a ->
             a.withResult(ROWS, JsonArray(a.result().getValue(ROWS).jsonArray.map { row ->
                 row.jsonObject.let { if (it["again"] == JsonPrimitive(false)) JsonObject(it - "again") else it }
-            }))
+            })).withResult("total", JsonPrimitive(page.total))
         }
         // The offset counts rows in a fixed order, so a cut page goes on right after its last row kept.
         return fitResultList(args, rows, ROWS, nextOffset(offset))
@@ -222,7 +232,8 @@ internal class AtlasMcpTools(
     }
 
     private inline fun <reified E : Enum<E>> enumValue(value: String, argument: String): E =
-        enumValues<E>().firstOrNull { it.name == value } ?: throw InvalidQueryException("Unknown $argument value: $value")
+        enumValues<E>().firstOrNull { it.name == value }
+            ?: throw InvalidQueryException("Unknown $argument value: $value; one of ${enumValues<E>().joinToString(", ") { it.name }}")
 
     private fun findOccurrences(args: Arguments): JsonElement {
         val query = args.occurrenceQuery()

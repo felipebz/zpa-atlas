@@ -146,10 +146,11 @@ class AtlasIndex(
     /**
      * The columns written with the value of the column [key] ([WrittenColumnsReader]), [hops] links away at most (1 to
      * 3), [limit] rows (1 to 1000) from [offset], each against the size [size] (the column's when null); a column of
-     * [growing] (keys of the columns that grow with it) follows. Null when there is no such entity.
+     * [growing] (keys of the columns that grow with it) follows. With [countAll], every row is found, and
+     * [WrittenColumnsPage.total] counts them. Null when there is no such entity.
      */
     fun writtenColumns(
-        key: String, size: Int? = null, hops: Int = 1, offset: Int = 0, limit: Int = 100, growing: Set<String> = emptySet()
+        key: String, size: Int? = null, hops: Int = 1, offset: Int = 0, limit: Int = 100, growing: Set<String> = emptySet(), countAll: Boolean = false
     ): Answer<WrittenColumnsPage?> {
         if (size != null && size < 1) throw InvalidQueryException("size must be at least 1")
         if (hops !in 1..3) throw InvalidQueryException("hops must be between 1 and 3")
@@ -157,7 +158,24 @@ class AtlasIndex(
         if (limit !in 1..1000) throw InvalidQueryException("limit must be between 1 and 1000")
         return read { connection, stamp ->
             val reach = { argumentReach?.takeIf { it.run == stamp }?.result ?: WrittenColumnsReader.argumentReach(connection).also { argumentReach = Answer(stamp, it) } }
-            WrittenColumnsReader(connection, reach).read(key, size, hops, offset, limit, growing)
+            WrittenColumnsReader(connection, reach).read(key, size, hops, offset, limit, growing, countAll)
+        }
+    }
+
+    /**
+     * The columns [writtenColumns] lists for the same arguments, every one of them, counted by [dimensions]
+     * ([WrittenDimension], one or two); [limit] groups from [offset]. Null when there is no such entity.
+     */
+    fun writtenColumnGroups(
+        key: String, size: Int? = null, hops: Int = 1, growing: Set<String> = emptySet(), dimensions: List<WrittenDimension>, offset: Int = 0, limit: Int = 100
+    ): Answer<WrittenColumnGroupsPage?> {
+        if (size != null && size < 1) throw InvalidQueryException("size must be at least 1")
+        if (hops !in 1..3) throw InvalidQueryException("hops must be between 1 and 3")
+        checkOffset(offset)
+        checkGroups(dimensions, limit)
+        return read { connection, stamp ->
+            val reach = { argumentReach?.takeIf { it.run == stamp }?.result ?: WrittenColumnsReader.argumentReach(connection).also { argumentReach = Answer(stamp, it) } }
+            WrittenColumnsReader(connection, reach).groups(key, size, hops, growing, dimensions, offset, limit)
         }
     }
 
@@ -169,6 +187,16 @@ class AtlasIndex(
     fun columnPlaces(key: String, filter: PlaceFilter = PlaceFilter(), offset: Int = 0, limit: Int = 100): Answer<ColumnPlacePage?> {
         checkPage(filter, offset, limit)
         return read { connection, _ -> PlaceReader(connection).rows(key, filter, offset, limit) }
+    }
+
+    /**
+     * The places [columnPlaces] lists for the same [filter], counted by [dimensions] ([PlaceDimension], one to three);
+     * [limit] groups from [offset]. Null when there is no such entity.
+     */
+    fun columnPlaceCounts(key: String, filter: PlaceFilter = PlaceFilter(), dimensions: List<PlaceDimension>, offset: Int = 0, limit: Int = 100): Answer<PlaceCountsPage?> {
+        checkPage(filter, offset, 1)
+        checkGroups(dimensions, limit)
+        return read { connection, _ -> PlaceReader(connection).grouped(key, filter, dimensions, offset, limit) }
     }
 
     /**
@@ -188,9 +216,7 @@ class AtlasIndex(
         offset: Int = 0, limit: Int = 100
     ): Answer<GroupPage?> {
         checkOffset(offset)
-        if (dimensions.size !in 1..3) throw InvalidQueryException("groupBy takes one to three dimensions")
-        if (dimensions.toSet().size != dimensions.size) throw InvalidQueryException("A groupBy dimension is repeated")
-        if (limit !in 1..1000) throw InvalidQueryException("limit must be between 1 and 1000")
+        checkGroups(dimensions, limit)
         return read(timed = true) { connection, _ -> KeyLookupReader(connection).groups(key, columns, filter, dimensions, offset, limit) }
     }
 
@@ -340,9 +366,8 @@ class AtlasIndex(
         return usageRoles(options.roles, options.statuses)
     }
 
-    private fun checkGroups(dimensions: List<GroupDimension>, limit: Int) {
-        if (dimensions.size !in 1..3) throw InvalidQueryException("groupBy takes one to three dimensions")
-        if (dimensions.toSet().size != dimensions.size) throw InvalidQueryException("A groupBy dimension is repeated")
+    private fun checkGroups(dimensions: List<*>, limit: Int) {
+        checkDimensions(dimensions)
         if (limit !in 1..1000) throw InvalidQueryException("limit must be between 1 and 1000")
     }
 

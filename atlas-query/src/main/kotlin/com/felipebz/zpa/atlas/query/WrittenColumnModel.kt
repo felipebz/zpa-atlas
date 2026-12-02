@@ -6,6 +6,7 @@
 package com.felipebz.zpa.atlas.query
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * How a column's value gets to a column written with it ([WrittenColumn.via]): [SAME_STATEMENT] the value of one
@@ -104,5 +105,46 @@ data class WrittenColumnsPage(
     val nextOffset: Int?,
     val notFollowed: List<Count>,
     /** The columns the column's foreign keys reference ([ParentColumn]); null when it is in none. */
-    val parents: List<ParentColumn>? = null
+    val parents: List<ParentColumn>? = null,
+    /** Every row there is, when asked for ([AtlasIndex.writtenColumns]'s countAll); not part of the page's answer. */
+    @Transient val total: Int? = null
 )
+
+/** The dimensions [AtlasIndex.writtenColumnGroups] counts by: the written column, the file of a write. */
+enum class WrittenDimension { COLUMN, FILE }
+
+/** The writes of a row in one file, and how many of them are sure. */
+data class WriteCount(val writes: Int, val sure: Int)
+
+/**
+ * A group of written columns: its [values], one per dimension; [count] its rows; [writes] the writes they gather;
+ * [sure] when at least one of those writes is, as a row is; [verdict] the worst of its rows' (`SMALLER`, then `UNKNOWN`, `FITS`,
+ * `FOLLOWS`).
+ */
+@Serializable
+data class WrittenColumnGroup(val values: List<GroupValue>, val count: Int, val writes: Int, val sure: Boolean, val verdict: String?)
+
+/**
+ * Every row [WrittenColumnsPage] would list, [total] of them, counted by [dimensions]: the [groups] by count,
+ * descending, then by their values, from [offset], of [totalGroups] in all; [notFollowed] covers every row.
+ */
+@Serializable
+data class WrittenColumnGroupsPage(
+    val column: ColumnSize,
+    val size: Int?,
+    val sizeGiven: Boolean,
+    val hops: Int,
+    val total: Int,
+    val dimensions: List<String>,
+    val groups: List<WrittenColumnGroup>,
+    val totalGroups: Int,
+    val offset: Int,
+    val nextOffset: Int?,
+    val notFollowed: List<Count>
+)
+
+private val VERDICT_ORDER = listOf("SMALLER", "UNKNOWN", "FITS", "FOLLOWS")
+
+/** The worst of [verdicts], in [VERDICT_ORDER]; null when there is none. */
+internal fun worstVerdict(verdicts: List<String?>): String? =
+    verdicts.filterNotNull().minByOrNull { VERDICT_ORDER.indexOf(it).let { i -> if (i < 0) VERDICT_ORDER.size else i } }

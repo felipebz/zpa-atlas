@@ -56,18 +56,16 @@ internal class KeyLookupReader(private val connection: Connection) {
     fun groups(key: String, columns: List<String>, filter: KeyLookupFilter, dimensions: List<LookupDimension>, offset: Int, limit: Int): GroupPage? {
         val asked = key(key, columns) ?: return null
         val kept = lookups(asked).filter { it.row.coverage in filter.coverage.map { c -> c.name } && (filter.verdicts == null || it.verdict in filter.verdicts) }
-        val groups = kept.groupBy { lookup ->
+        return groupPage(dimensions.map { it.name }, kept, offset, limit) { lookup ->
             dimensions.map { dimension ->
                 when (dimension) {
                     LookupDimension.VERDICT -> GroupValue(text = lookup.verdict.name)
                     LookupDimension.ROUTINE -> GroupValue(entity = lookup.routine)
                     LookupDimension.FILE -> GroupValue(path = lookup.row.path)
+                    LookupDimension.CAUGHT_BY -> GroupValue(text = lookup.row.caughtBy ?: NOT_CAUGHT)
                 }
             }
-        }.map { (values, rows) -> OccurrenceGroup(values, rows.size.toLong()) }
-            .sortedWith(compareByDescending<OccurrenceGroup> { it.count }.thenBy { group -> group.values.joinToString("\u0000") { it.text ?: it.entity?.key ?: it.path ?: "" } })
-        val page = groups.drop(offset).take(limit)
-        return GroupPage(dimensions.map { it.name }, page, groups.size.toLong(), offset, (offset + page.size).takeIf { it < groups.size })
+        }
     }
 
     /** The table [key] and `K`: [columns] by name or key, else its primary key. */
