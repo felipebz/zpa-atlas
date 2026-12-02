@@ -15,7 +15,8 @@ const CODES: Codes = {
   valueKinds: [code("STRING"), code("NULL")],
   groupDimensions: [code("ENTITY"), code("ROLE")],
   reasons: [code("NOT_IN_PROJECT")],
-  parseStatuses: [code("OK"), code("RECOVERED")]
+  parseStatuses: [code("OK"), code("RECOVERED")],
+  lookupVerdicts: [code("RAISES")]
 };
 
 describe("codesOf", () => {

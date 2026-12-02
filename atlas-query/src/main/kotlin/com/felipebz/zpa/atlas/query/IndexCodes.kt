@@ -95,6 +95,7 @@ fun indexCodes(): Codes {
         formsDataTypes = codes(FORMS_DATA_TYPES),
         formsItemKinds = codes(FORMS_ITEM_KINDS),
         formsOperations = codes(FormsBlockOperation.entries.map { it.name }),
+        lookupVerdicts = codes(LookupVerdict.entries.map { it.name }),
         formsOperationStates = codes(FormsOperationState.entries.map { it.name })
     )
 }

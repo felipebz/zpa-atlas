@@ -160,7 +160,8 @@ internal object McpToolTexts {
         "What breaks if a table's key stops being unique: needs the key of a TABLE or VIEW; columns, K, default to its " +
             "primary key (with none in the index, pass columns). One row per table reference whose WHERE, ON or HAVING " +
             "compares columns of K by equality (= or an IN list, not with its own row's column): coverage FULL (all of K, " +
-            "the default) or PARTIAL. Each row: path, line, endLine, statementKind, routine; role and rows of its query " +
+            "the default) or PARTIAL. Each row: path, line, endLine, statementKind, routine, code (in Forms code: its unit's " +
+            "key and line there); role and rows of its query " +
             "block; verdict, what a second row with the same K does; decidedBy, the role of the block above that decided " +
             "it; caughtBy for RAISES (the routine's TOO_MANY_ROWS or OTHERS handler; none: it propagates); columns: each " +
             "column of K with comparedWith (VARIABLE, CURSOR_PARAMETER, COLUMN, LITERAL, CONSTANT, SUBQUERY, FUNCTION, " +

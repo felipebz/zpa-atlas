@@ -249,6 +249,14 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
         val answer = index.columnPlaceGroups(call.required("key"), filter, call.int("offset") ?: 0, call.int("limit") ?: 15)
         call.respondEntityAnswer(answer)
     }
+    get("/key-lookups") {
+        val filter = KeyLookupFilter(
+            call.list("coverage")?.map { enumArgument<LookupCoverage>(it, "coverage") }?.toSet()?.ifEmpty { null } ?: setOf(LookupCoverage.FULL),
+            call.list("verdicts")?.map { enumArgument<LookupVerdict>(it, "verdicts") }?.toSet()?.ifEmpty { null }
+        )
+        val answer = index.keyLookups(call.required("key"), call.list("columns").orEmpty(), filter, call.int("offset") ?: 0, call.int("limit") ?: 100)
+        call.respondEntityAnswer(answer)
+    }
     get("/written-columns") {
         val answer = index.writtenColumns(call.required("key"), call.int("size"), call.int("hops") ?: 1, call.int("offset") ?: 0, call.int("limit") ?: 100,
             call.list("growing")?.toSet().orEmpty())
@@ -405,3 +413,6 @@ fun serve(
         throw generateSequence(e) { it.cause }.filterIsInstance<AuthDiscoveryException>().firstOrNull() ?: e
     }
 }
+
+private inline fun <reified E : Enum<E>> enumArgument(value: String, name: String): E =
+    enumValues<E>().firstOrNull { it.name == value } ?: throw InvalidQueryException("Unknown $name value: $value")

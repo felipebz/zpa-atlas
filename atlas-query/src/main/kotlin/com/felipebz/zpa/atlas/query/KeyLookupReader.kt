@@ -43,7 +43,12 @@ internal class KeyLookupReader(private val connection: Connection) {
         val byVerdict = LookupVerdict.entries.mapNotNull { v -> all.count { it.verdict == v }.takeIf { it > 0 }?.let { Count(v.name, it.toLong()) } }
         val kept = all.filter { filter.verdicts == null || it.verdict in filter.verdicts }
         val page = kept.drop(offset).take(limit)
-        return KeyLookupPage(asked.table, asked.columns.map { it.second }, asked.from, byVerdict, kept.size, offset, page.map { it.row },
+        val forms = FormsLines(connection)
+        val rows = page.map { lookup ->
+            val row = lookup.row
+            row.copy(code = forms.codeAt(row.path, row.line), occurrenceCode = row.occurrenceLine?.let { forms.codeAt(row.path, it) })
+        }
+        return KeyLookupPage(asked.table, asked.columns.map { it.second }, asked.from, byVerdict, kept.size, offset, rows,
             (offset + page.size).takeIf { it < kept.size })
     }
 
@@ -139,7 +144,7 @@ internal class KeyLookupReader(private val connection: Connection) {
                 statement.path, statement.line, statement.endLine, statement.kind, routine, own.shape.role, own.shape.rows,
                 if (full) LookupCoverage.FULL.name else LookupCoverage.PARTIAL.name, decision.verdict.name,
                 decision.at?.takeIf { it > 0 }?.let { chain[it].shape.role }, decision.caughtBy,
-                ids.map { column -> shown(names.getValue(column), best[column], entities) }
+                ids.map { column -> shown(names.getValue(column), best[column], entities) }, occurrence, reference.line
             )
             Lookup(row, decision.verdict, routine, occurrence)
         }.sortedWith(compareBy({ it.verdict.ordinal }, { it.row.path }, { it.row.line }, { it.order }))

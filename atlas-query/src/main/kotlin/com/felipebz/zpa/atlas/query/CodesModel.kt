@@ -35,6 +35,8 @@ data class Codes(
     val formsItemKinds: List<Code>,
     /** What Forms does for a data block without code ([FormsBlockOperation]). */
     val formsOperations: List<Code>,
+    /** What a second row with the same key does to a statement that looks the table up by it ([LookupVerdict]). */
+    val lookupVerdicts: List<Code> = emptyList(),
     /** What Forms does of each of them ([FormsOperationState]). */
     val formsOperationStates: List<Code>
 )

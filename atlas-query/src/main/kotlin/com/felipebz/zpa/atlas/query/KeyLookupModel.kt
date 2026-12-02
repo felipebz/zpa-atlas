@@ -57,7 +57,9 @@ data class KeyComparison(
  * [routine]; the [role] and [rows] of the reference's query block; the [coverage] of `K`, the [verdict] and, for a
  * verdict decided by another block above (an inline view's, a `WITH` query's), that block's role ([decidedBy]); for
  * [LookupVerdict.RAISES], the handler that catches the error ([caughtBy], `TOO_MANY_ROWS` or `OTHERS`), none when
- * nothing in the routine does; [columns], how each column of `K` is compared.
+ * nothing in the routine does; [columns], how each column of `K` is compared; [occurrence], the table reference's
+ * occurrence, at [occurrenceLine], whose code line a page shows; [code], for a lookup in Forms code, its unit and
+ * [line]'s line inside it, and [occurrenceCode] the same for [occurrenceLine].
  */
 @Serializable
 data class KeyLookupRow(
@@ -72,7 +74,11 @@ data class KeyLookupRow(
     val verdict: String,
     val decidedBy: String? = null,
     val caughtBy: String? = null,
-    val columns: List<KeyComparison>
+    val columns: List<KeyComparison>,
+    val occurrence: Long? = null,
+    val occurrenceLine: Int? = null,
+    val code: CodeAt? = null,
+    val occurrenceCode: CodeAt? = null
 )
 
 /**

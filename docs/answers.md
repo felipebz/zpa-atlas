@@ -80,8 +80,8 @@ The list is as complete as Atlas can make it, not a proof: what Atlas could not 
 A change that lets a table hold several rows for what is today its key breaks the code that expects one. Atlas finds
 the statements that look the table up by its key, or by the columns you give, and says for each what a second row
 with the same values does to it. Start with the statements that would fail and those that would read or change more
-rows than they do today; a lookup by only part of the key already reads several rows. For now, AI agents ask it
-through MCP.
+rows than they do today; a lookup by only part of the key already reads several rows. The table's page answers it
+under **Key lookups**, and AI agents ask it through MCP.
 
 ## Which values are written
 

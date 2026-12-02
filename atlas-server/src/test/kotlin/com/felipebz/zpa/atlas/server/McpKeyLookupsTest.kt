@@ -17,6 +17,10 @@ import com.felipebz.zpa.atlas.number
 import com.felipebz.zpa.atlas.query.AtlasIndex
 import com.felipebz.zpa.atlas.tableDictionary
 import com.felipebz.zpa.atlas.varchar2
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.http.*
+import io.ktor.server.testing.*
 import kotlinx.serialization.json.*
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -200,5 +204,25 @@ class McpKeyLookupsTest {
             .isEqualTo("db:YARD.GATE_LOG has no primary key in the index: pass columns, the columns to look it up by.")
         assertThat(client.call("find_key_lookups", args { put("key", "db:YARD.DEPOT"); put("columns", strings("DEPOT_ID")) }).error())
             .isEqualTo("db:YARD.DEPOT has no column DEPOT_ID; its columns: DEPOT_NO, NAME, YARD_ID")
+    }
+
+    @Test
+    fun `the page's route answers from the same reader, each row with its occurrence, which the tool leaves out`() = testApplication {
+        val index = yard()
+        application { atlasModule(index, McpSettings()) }
+        val answer = Json.parseToJsonElement(client.get("/api/key-lookups") {
+            parameter("key", "db:YARD.DEPOT"); parameter("verdicts", "RAISES")
+        }.bodyAsText()).jsonObject.result()
+        assertThat(answer.text("total")).isEqualTo("8")
+        assertThat(answer.getValue("byVerdict").jsonArray.first().jsonObject.text("count")).isEqualTo("8")
+        val rows = answer.getValue("rows").jsonArray.map { it.jsonObject }
+        assertThat(rows).allSatisfy { assertThat(it.text("occurrence")).isNotNull(); assertThat(it.text("verdict")).isEqualTo("RAISES") }
+        assertThat(client.get("/api/key-lookups") { parameter("key", "db:YARD.DEPOT"); parameter("verdicts", "LOUD") }.status).isEqualTo(HttpStatusCode.BadRequest)
+    }
+
+    @Test
+    fun `the tool's rows carry no occurrence`() = mcp(yard()) { client ->
+        val rows = client.call("find_key_lookups", args { put("key", "db:YARD.DEPOT") }).json().jsonObject.result().getValue("rows").jsonArray
+        assertThat(rows.map { it.jsonObject.keys }).allSatisfy { assertThat(it).doesNotContain("occurrence", "occurrenceLine", "occurrenceCode") }
     }
 }

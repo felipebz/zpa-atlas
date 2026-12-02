@@ -62,6 +62,18 @@ class FormsAnswersTest {
     }
 
     @Test
+    fun `a key lookup in Forms code carries its unit and its line there, one in a database file none`() {
+        val rows = index.keyLookups("db:HR.COMPANY", listOf("ID"), KeyLookupFilter(setOf(LookupCoverage.FULL)), 0, 500).result!!.rows
+        val forms = rows.filter { it.path == "forms/order_desk_fmb.xml" }
+        assertThat(forms.map { "${it.code!!.key} ${it.code!!.line} ${it.verdict}" }).contains(
+            "forms:ORDER_DESK/COMPANY/ID/WHEN-VALIDATE-ITEM 4 AGGREGATE_CHANGES", "forms:ORDER_DESK/PROC_STANDALONE 4 CHANGES_ALL",
+            "forms:ORDER_DESK/FN_LABEL 4 RAISES"
+        )
+        assertThat(forms).allMatch { it.occurrenceCode!!.key == it.code!!.key }
+        assertThat(rows.filter { !it.path.startsWith("forms/") }).isNotEmpty.allMatch { it.code == null && it.occurrenceCode == null }
+    }
+
+    @Test
     fun `among the entities named as asked a database one comes first, and exact keeps them alone, a page at a time`() {
         val exact = index.searchEntities("id", exact = true, limit = 200).result
         assertThat(exact.rows).allMatch { it.name.equals("ID", ignoreCase = true) }

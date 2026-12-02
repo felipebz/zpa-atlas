@@ -820,6 +820,69 @@ export interface Codes {
   groupDimensions: Code[];
   reasons: Code[];
   parseStatuses: Code[];
+  /** What a second row with the same key does to a statement that looks the table up by it, in [KeyLookupRow.verdict]'s order. */
+  lookupVerdicts: Code[];
+}
+
+/** How one column of the key is compared by a lookup: its name alone when not by equality. */
+export interface KeyComparison {
+  column: string;
+  comparedWith: string | null;
+  operator: string | null;
+  entity: EntitySummary | null;
+  underOr: boolean | null;
+  optional: boolean | null;
+  functions: string | null;
+}
+
+/** One table reference that looks the table up by the key, as `api/key-lookups` gives it. */
+export interface KeyLookupRow {
+  path: string;
+  line: number;
+  endLine: number;
+  statementKind: string;
+  routine: EntitySummary | null;
+  role: string;
+  rows: string | null;
+  coverage: "FULL" | "PARTIAL";
+  verdict: string;
+  decidedBy: string | null;
+  caughtBy: string | null;
+  columns: KeyComparison[];
+  occurrence: number | null;
+  occurrenceLine: number | null;
+  /** For a lookup in Forms code, its unit and [line]'s line inside it. */
+  code: CodeAt | null;
+  /** The same for [occurrenceLine], the line of the code line the page shows. */
+  occurrenceCode: CodeAt | null;
+}
+
+/** The lookups of a table by [columns] (its primary key, or those asked for: [columnsFrom]), counted [byVerdict]. */
+export interface KeyLookupPage {
+  table: EntitySummary;
+  columns: string[];
+  columnsFrom: "PRIMARY_KEY" | "ASKED";
+  byVerdict: Count[];
+  total: number;
+  offset: number;
+  rows: KeyLookupRow[];
+  nextOffset: number | null;
+}
+
+/** What the lookups are asked for: the columns (the primary key when empty), the coverages and the verdicts (all when empty). */
+export interface KeyLookupQuery {
+  columns: string[];
+  coverage: string[];
+  verdicts: string[];
+  offset: number;
+  limit: number;
+}
+
+export async function keyLookups(key: string, query: KeyLookupQuery): Promise<KeyLookupPage | null> {
+  const { columns, coverage, verdicts, offset, limit } = query;
+  return (await api<Answer<KeyLookupPage | null>>("api/key-lookups", {
+    key, columns: columns.join(","), coverage: coverage.join(","), verdicts: verdicts.join(","), offset, limit
+  })).result;
 }
 
 export interface SourceLine {

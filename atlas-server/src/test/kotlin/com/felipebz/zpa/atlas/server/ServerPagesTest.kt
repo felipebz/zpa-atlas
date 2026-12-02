@@ -31,7 +31,8 @@ class ServerPagesTest {
             "roles" to "role", "statuses" to "status", "entityKinds" to "kind", "unitKinds" to "unitKind", "origins" to "origin",
             "statementKinds" to "statement", "valueKinds" to "valueKind", "groupDimensions" to "query.dimension", "reasons" to "reason",
             "parseStatuses" to "parse", "relationKinds" to "relation", "formsDataTypes" to "formsDataType", "formsItemKinds" to "formsItemKind",
-            "formsOperations" to "formsOperation", "formsOperationStates" to "formsOperationState"
+            "formsOperations" to "formsOperation", "formsOperationStates" to "formsOperationState",
+            "lookupVerdicts" to "lookups.verdict"
         )
         assertThat(codes.keys).isEqualTo(prefixes.keys)
         for (catalog in listOf("en", "pt")) {

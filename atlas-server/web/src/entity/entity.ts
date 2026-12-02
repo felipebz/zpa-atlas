@@ -15,7 +15,7 @@ import {setupUseRows} from "../uses/uses";
 import type {UrlChange} from "../shared/url-state";
 import {onUrlChange, withParams, writeUrl} from "../shared/url-state";
 import type {EntityView} from "./entity-views";
-import {chosenView, firstView, READ_WRITTEN_KINDS, VIEWS, viewSearch} from "./entity-views";
+import {chosenView, firstView, LOOKED_UP_KINDS, READ_WRITTEN_KINDS, VIEWS, viewSearch} from "./entity-views";
 import {selectTab, setupTabs} from "../shared/tabs";
 import {openImpact} from "../impact/impact";
 import {codeHalves} from "./code-view";
@@ -38,6 +38,7 @@ import {showReadsWrites} from "./entity-reads";
 import {loadValues} from "./entity-values";
 import {loadWritten} from "./entity-written";
 import {setupPlaces} from "./entity-places";
+import {openLookups, setupLookups} from "./entity-lookups";
 
 setupUseRows();
 
@@ -91,6 +92,14 @@ function renderEntity(entity: EntityDetail) {
   const column = entity.kind === "COLUMN" ? entity.key : null;
   set("keys", keysHtml(entity, column));
   set("referencedBy", referencedByHtml(entity, column));
+  // What a duplicate key breaks: the lookups by the primary key, counted; their view lists them, on any columns.
+  const lookedUp = LOOKED_UP_KINDS.has(entity.kind);
+  if (lookedUp) {
+    setupLookups(entity, count => {
+      counts.lookups = count;
+      renderTabs();
+    });
+  }
   setupUsages(entity, direct, count => {
     counts.uses = count;
     renderTabs();
@@ -121,6 +130,7 @@ function renderEntity(entity: EntityDetail) {
     ...(codeHalves(entity).length > 0 ? ["code" as const] : []),
     ...(READ_WRITTEN_KINDS.has(entity.kind) || valuesTitle ? ["reads" as const] : []),
     ...(entity.kind === "COLUMN" ? ["flow" as const] : []),
+    ...(lookedUp ? ["lookups" as const] : []),
     "impact"
   ];
   counts.uses = direct;
@@ -169,6 +179,7 @@ function showView(view: EntityView, change: UrlChange) {
   renderTabs();
   writeUrl(location.pathname + viewSearch(location.search, view, firstOffered) + location.hash, change);
   if (view === "impact") openImpact();
+  if (view === "lookups") openLookups();
   if (view === "reads") void showReadsWrites(usesScopes());
   keepView(view);
   if (view === "code" && !codeOpened && shownEntity) {

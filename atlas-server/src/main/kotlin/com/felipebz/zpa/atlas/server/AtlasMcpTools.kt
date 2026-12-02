@@ -213,8 +213,10 @@ internal class AtlasMcpTools(
             // The groups are in a fixed order, so a cut page goes on at the offset after its last group kept.
             return fitResultList(args, toolAnswer(answer), GROUPS, nextOffset(offset))
         }
-        val answer = index.keyLookups(key, columns, filter, offset, args.size("limit", 1..McpLimits.LOOKUPS_MAX, McpLimits.LOOKUPS_DEFAULT))
-        if (answer.result == null) throw unknownEntity(key)
+        val read = index.keyLookups(key, columns, filter, offset, args.size("limit", 1..McpLimits.LOOKUPS_MAX, McpLimits.LOOKUPS_DEFAULT))
+        val page = read.result ?: throw unknownEntity(key)
+        // The occurrence of each row is for a page, which shows its code line; an agent reads the lines with get_source.
+        val answer = read.copy(result = page.copy(rows = page.rows.map { it.copy(occurrence = null, occurrenceLine = null, occurrenceCode = null) }))
         // The rows are in a fixed order, so a cut page goes on right after its last row kept.
         return fitResultList(args, toolAnswer(answer), ROWS, nextOffset(offset))
     }

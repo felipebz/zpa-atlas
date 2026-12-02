@@ -256,3 +256,38 @@ table.params td { overflow-wrap: anywhere; }
 }
 ul.cols { columns: 22em; column-gap: 24px; }
 ul.cols li { break-inside: avoid; }
+
+/*
+ * What a duplicate key breaks: the overview's counts by verdict, each a link to the list; the list's verdict buttons as
+ * the places' are; each lookup on its verdict, routine and line, its key columns, then its code line. Nothing scrolls
+ * sideways on a phone: the lines wrap.
+ */
+.lk-counts { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-s); }
+.lk-counts .count { font-variant-numeric: tabular-nums; font-weight: 600; }
+.lk-counts .v-RAISES a, .lk-row.v-RAISES .lk-verdict { color: var(--error); }
+.lk-counts .v-DOUBLES_ROWS a, .lk-counts .v-CHANGES_ALL a, .lk-counts .v-AGGREGATE_CHANGES a, .lk-counts .v-TAKES_ONE a,
+.lk-row.v-DOUBLES_ROWS .lk-verdict, .lk-row.v-CHANGES_ALL .lk-verdict, .lk-row.v-AGGREGATE_CHANGES .lk-verdict, .lk-row.v-TAKES_ONE .lk-verdict { color: var(--warning); }
+.lk-keyline { margin: 0; font-size: var(--fs-xs); }
+.lk-columns { border: 0; padding: 0; margin: 0 0 8px; font-size: var(--fs-s); min-width: 0; }
+.lk-shown-columns, .lk-folded { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.lk-others { margin-top: 4px; }
+.lk-others summary { cursor: pointer; color: var(--accent); font-size: var(--fs-xs); }
+.lk-folded { margin-top: 4px; max-height: 14em; overflow-y: auto; }
+.lk-columns legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+.lk-pk { font-size: var(--fs-xs); padding: 1px 8px; }
+.lk-partial { display: inline-flex; margin: 0 0 8px; font-size: var(--fs-s); }
+.lk-verdicts { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 8px; }
+.lk-verdicts button { font-size: var(--fs-xs); padding: 2px 10px; border-radius: 999px; border-style: dashed; color: var(--muted); }
+.lk-verdicts button .count { font-variant-numeric: tabular-nums; font-weight: 600; margin-left: 2px; }
+.lk-verdicts button[aria-pressed="true"] { border-style: solid; border-color: var(--fg); background: var(--surface-2); color: var(--fg); }
+.lk-shown { margin: 0 0 6px; font-size: var(--fs-s); }
+.lk-row { border-top: 1px solid var(--border); padding: 8px 0; min-width: 0; }
+.lk-top { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
+.lk-at { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lk-verdict { font-weight: 600; }
+.lk-caught { font-size: var(--fs-xs); color: var(--muted); }
+.lk-where { font-size: var(--fs-s); overflow-wrap: anywhere; min-width: 0; }
+.lk-cols { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: var(--fs-s); }
+.lk-cols li { overflow-wrap: anywhere; }
+.lk-code { margin-top: 2px; min-width: 0; }
+@media (max-width: 640px) { .lk-where { flex-basis: 100%; } }
