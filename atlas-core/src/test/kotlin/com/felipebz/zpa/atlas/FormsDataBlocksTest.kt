@@ -226,6 +226,40 @@ class FormsDataBlocksTest {
             .containsExactly("hr.dual", "dual@lnk")
     }
 
+    @Test
+    fun `a Column Name qualified by the block's source or DML target table is that table's column, any other dotted name stays whole`() {
+        val root = temp.resolve("qualified").createDirectories()
+        root.resolve("qualified_desk_fmb.xml").writeText(QUALIFIED_DESK)
+        val qualified = temp.resolve("qualified.db")
+        val columns = listOf("YARD_ID" to number(4), "DEPOT_NO" to number(6), "NOTE" to varchar2(40))
+        Indexer().index(IndexOptions(root, qualified, compilationSchema = "SHOP",
+            dictionary = tableDictionary("SHOP", "DEPOT" to columns, "DEPOT_HIST" to columns), threads = 1))
+        assertThat(Fixture.query(qualified, """
+            SELECT f.key || ' ' || t.key FROM relation r JOIN entity f ON f.id = r.from_id JOIN entity t ON t.id = r.to_id
+            WHERE r.kind = 'FORMS_ITEM_COLUMN' ORDER BY 1""")).containsExactly(
+            "forms:QUALIFIED_DESK/DEPOT/BY_SCHEMA db:SHOP.DEPOT.NOTE",
+            "forms:QUALIFIED_DESK/DEPOT/BY_TABLE db:SHOP.DEPOT.NOTE",
+            "forms:QUALIFIED_DESK/DEPOT/OTHER db:SHOP.DEPOT.YARD.NOTE",
+            "forms:QUALIFIED_DESK/HIST/BY_SOURCE db:SHOP.DEPOT.NOTE",
+            "forms:QUALIFIED_DESK/HIST/BY_SOURCE db:SHOP.DEPOT_HIST.NOTE",
+            "forms:QUALIFIED_DESK/HIST/BY_TARGET db:SHOP.DEPOT.NOTE",
+            "forms:QUALIFIED_DESK/HIST/BY_TARGET db:SHOP.DEPOT_HIST.NOTE"
+        )
+        assertThat(Fixture.query(qualified, """
+            SELECT c.name || ' ' || o.roles || ' ' || e.key || ' ' || o.status FROM occurrence o JOIN entity c ON c.id = o.container_entity_id
+            JOIN entity e ON e.id = o.entity_id WHERE o.origin = 'FORMS_IMPLICIT' AND c.kind = 'FORMS_ITEM' AND c.key LIKE '%/HIST/%' ORDER BY o.id""")).containsExactly(
+            "BY_SOURCE IMPLICIT,READ db:SHOP.DEPOT.NOTE RESOLVED",
+            "BY_SOURCE IMPLICIT,SQL_INSERT,WRITE db:SHOP.DEPOT_HIST.NOTE RESOLVED",
+            "BY_SOURCE IMPLICIT,SQL_UPDATE,WRITE db:SHOP.DEPOT_HIST.NOTE RESOLVED",
+            "BY_TARGET IMPLICIT,READ db:SHOP.DEPOT.NOTE RESOLVED",
+            "BY_TARGET IMPLICIT,SQL_INSERT,WRITE db:SHOP.DEPOT_HIST.NOTE RESOLVED",
+            "BY_TARGET IMPLICIT,SQL_UPDATE,WRITE db:SHOP.DEPOT_HIST.NOTE RESOLVED"
+        )
+        // Only the name qualified by another table makes a column the dictionary lacks.
+        assertThat(Fixture.query(qualified, "SELECT key FROM entity WHERE kind = 'COLUMN' AND key LIKE 'db:SHOP.DEPOT.%.%'"))
+            .containsExactly("db:SHOP.DEPOT.YARD.NOTE")
+    }
+
     /**
      * The whole Doag corpus of `frmf2xml` exports ([DoagCorpus]):
      * its blocks on a table, what they do, and their items on a column.
@@ -263,6 +297,15 @@ class FormsDataBlocksTest {
 <Block Name="OTHER" QueryDataSourceName="HR.DUAL"><Item Name="DUMMY"/></Block>
 <Block Name="LINKED" QueryDataSourceName="DUAL@LNK"><Item Name="DUMMY"/></Block>
 <Trigger Name="WHEN-NEW-FORM-INSTANCE" TriggerText="DECLARE&amp;#10;  v varchar2(1);&amp;#10;BEGIN&amp;#10;  SELECT dummy INTO v FROM dual;&amp;#10;  SELECT dummy INTO v FROM sys.dual;&amp;#10;  SELECT dummy INTO v FROM hr.dual;&amp;#10;  SELECT dummy INTO v FROM dual@lnk;&amp;#10;END;"/>
+</FormModule></Module>"""
+
+        /**
+         * A module whose block on DEPOT has items on `DEPOT.NOTE`, `SHOP.DEPOT.NOTE` and `YARD.NOTE`, and whose block
+         * querying DEPOT and writing DEPOT_HIST has items on `DEPOT.NOTE` and `DEPOT_HIST.NOTE`.
+         */
+        const val QUALIFIED_DESK = """<Module version="122010300" xmlns="http://xmlns.oracle.com/Forms"><FormModule Name="QUALIFIED_DESK">
+<Block Name="DEPOT" QueryDataSourceName="DEPOT"><Item Name="BY_TABLE" ColumnName="DEPOT.NOTE"/><Item Name="BY_SCHEMA" ColumnName="shop.depot.note"/><Item Name="OTHER" ColumnName="YARD.NOTE"/></Block>
+<Block Name="HIST" QueryDataSourceName="DEPOT" DMLDataName="DEPOT_HIST"><Item Name="BY_SOURCE" ColumnName="DEPOT.NOTE"/><Item Name="BY_TARGET" ColumnName="DEPOT_HIST.NOTE"/></Block>
 </FormModule></Module>"""
     }
 }

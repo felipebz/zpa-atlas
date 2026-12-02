@@ -17,8 +17,9 @@ import java.util.*
  * names, by default its source), each when the block allows it and no transactional trigger replaces it (`ON-SELECT`,
  * `ON-INSERT`, `ON-UPDATE`, `ON-DELETE`: the block's own, else the module's, which fires for every block without one).
  * An item on a column (a database item that holds a value, in a block on a table; its column is its `ColumnName`, else
- * its own name) reads its column of the source when the block queries, and writes the target's column of that name in
- * the inserts and updates the item allows. `DUAL` (or `SYS.DUAL`) is no table, as in SQL: a block on it uses nothing.
+ * its own name, and a `ColumnName` qualified by the block's source or DML target, `[schema.]table.column`, names that
+ * column) reads its column of the source when the block queries, and writes the target's column of that name in the
+ * inserts and updates the item allows. `DUAL` (or `SYS.DUAL`) is no table, as in SQL: a block on it uses nothing.
  *
  * The tables and columns resolve as the module's own SQL does: in the run's compilation schema, through synonyms,
  * against the dictionary. Each table is a `FORMS_BLOCK_TABLE` relation of its block (the source, and the target when
@@ -47,14 +48,16 @@ internal class FormsDataBlocks(layout: FormsLayout, entities: FormsEntities, pri
             else if (counted) unknownType++
             var source: ResolvedRelation? = null
             var target: ResolvedRelation? = null
+            var sourceName: WrittenRelation? = null
+            var targetName: WrittenRelation? = null
             if (block.database && block.source.type == FormsDataType.TABLE && block.source.name.isNotBlank()) {
-                val sourceName = written(block.source.name)
+                sourceName = written(block.source.name)
                 if (sourceName == null) {
                     if (!counted) notANames += displayOf(blockKey)
                 } else if (!sourceName.isDual) {
                     source = resolver.resolve(sourceName, schema).also { relations += RelationFact(blockKey, RelationKind.FORMS_BLOCK_TABLE, it.entityKey) }
                     if (block.target.type == FormsDataType.TABLE && block.target.name.isNotBlank()) {
-                        val targetName = written(block.target.name)
+                        targetName = written(block.target.name)
                         if (targetName == null && !counted) notANames += displayOf(blockKey) + " (DML target)"
                         target = when {
                             targetName == null || targetName.isDual -> null
@@ -86,7 +89,7 @@ internal class FormsDataBlocks(layout: FormsLayout, entities: FormsEntities, pri
                 var targetColumn: ResolvedColumn? = null
                 if (source != null && item.database && item.kind.holdsValue) {
                     val written = item.columnName.ifBlank { item.name.value }
-                    val name = normalizeIdentifier(written)
+                    val name = columnOf(written, listOfNotNull(sourceName?.let { it to source }, targetName?.let { it to target }))
                     column = resolver.resolveColumn(source, name).also { relations += RelationFact(itemKey, RelationKind.FORMS_ITEM_COLUMN, it.entityKey!!) }
                     if (target != null && target.entityKey != source.entityKey && (item.insertAllowed || item.updateAllowed)) {
                         targetColumn = resolver.resolveColumn(target, name).also { relations += RelationFact(itemKey, RelationKind.FORMS_ITEM_COLUMN, it.entityKey!!) }
@@ -128,6 +131,45 @@ internal class FormsDataBlocks(layout: FormsLayout, entities: FormsEntities, pri
         private val NOT_FOLLOWED = setOf(FormsDataType.PROCEDURE, FormsDataType.QUERY, FormsDataType.TRANSACTIONAL_TRIGGERS)
 
         private val SIMPLE_NAME = Regex("[A-Za-z][A-Za-z0-9_$#]*")
+
+        /**
+         * The column an item's Column Name names, normalized: a name qualified by the block's source or DML target
+         * (`[schema.]table.column`, the table as the block writes it or as it resolved) is that table's column; any
+         * other text is taken whole, as one name.
+         */
+        fun columnOf(text: String, tables: List<Pair<WrittenRelation, ResolvedRelation?>>): String {
+            val parts = split(text) ?: return normalizeIdentifier(text)
+            if (parts.size !in 2..3 || parts.any { !isName(it) }) return normalizeIdentifier(text)
+            val schema = parts.getOrNull(parts.size - 3)?.let(::normalizeIdentifier)
+            val table = normalizeIdentifier(parts[parts.size - 2])
+            val qualifies = tables.any { (written, resolved) ->
+                val resolvedName = resolved?.entityKey?.substringAfterLast('.')
+                (table == written.name || table == resolvedName) && (schema == null || schema == written.schema || schema == resolved?.schema)
+            }
+            return if (qualifies) normalizeIdentifier(parts.last()) else normalizeIdentifier(text)
+        }
+
+        private fun split(text: String): List<String>? {
+            val parts = ArrayList<String>()
+            val part = StringBuilder()
+            var quoted = false
+            for (char in text.trim()) {
+                when {
+                    char == '"' -> {
+                        quoted = !quoted
+                        part.append(char)
+                    }
+                    char == '.' && !quoted -> {
+                        parts += part.toString()
+                        part.clear()
+                    }
+                    else -> part.append(char)
+                }
+            }
+            if (quoted) return null
+            parts += part.toString()
+            return parts
+        }
 
         /** A relation name as a block writes it, `[schema.]name[@link]`, each part normalized; null when [text] is not one. */
         fun written(text: String): WrittenRelation? {
