@@ -77,8 +77,12 @@ internal class McpSchemas(private val codes: Codes) {
         stringArray("growing", GROWING_DESCRIPTION + " A place anchored to one of them (%TYPE) then has verdict FOLLOWS, as one anchored to this column.")
         boolean(
             "together",
-            "true: growing also takes every member of the set find_written_columns gives with together true at the same size, " +
-                "read here rather than copied; the answer's together gives its members, rounds and stopped."
+            "true: the places of every member of the set find_written_columns gives with together true at the same size " +
+                "are listed with the column's (read says which column a row reads), each against the same S, and the members " +
+                "join growing; counts, totals, fitsUpTo and group_by (COLUMN: by member) cover them all. A target that takes " +
+                "several of them at one place is a row for each, with alsoReads naming the others; sharedPlaces counts those " +
+                "rows. The answer's together gives members, rounds, stopped, and past the first ${McpLimits.TOGETHER_PLACES_MAX} members " +
+                "notCovered and notice: their places are not listed."
         )
     }
 

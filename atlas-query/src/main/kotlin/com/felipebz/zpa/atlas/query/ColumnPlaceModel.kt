@@ -92,7 +92,12 @@ data class ColumnPlace(
      * ([FORMS_CODE]: a call of its Forms routine binds no argument to it); null where the callers are followed.
      */
     val callersNotFollowed: String? = null,
-    val maskDigits: Int? = null
+    val maskDigits: Int? = null,
+    /**
+     * The other columns asked about whose value the same target takes at the same place (one statement or assignment
+     * reading several of them); null when it takes only [read]'s. Such a place is a row for each column it reads.
+     */
+    val alsoReads: List<EntitySummary>? = null
 )
 
 /**
@@ -152,7 +157,9 @@ data class PlaceFilter(
     val text: String? = null,
     val source: String? = null,
     val concatenated: Boolean = false,
-    val growing: Set<String> = emptySet()
+    val growing: Set<String> = emptySet(),
+    /** Keys of other columns whose places are listed with the column's, each compared with the same size. */
+    val alsoRead: Set<String> = emptySet()
 ) {
     val listed: Set<Verdict> get() = verdicts ?: (Verdict.entries.toSet() - Verdict.FOLLOWS)
 
@@ -244,7 +251,9 @@ data class PlaceCountsPage(
     val groups: List<OccurrenceGroup>,
     val totalGroups: Long,
     val offset: Int,
-    val nextOffset: Int?
+    val nextOffset: Int?,
+    /** The places counted that take the value of several of the columns read, once for each; null when none. */
+    val sharedPlaces: Int? = null
 )
 
 /**
@@ -269,5 +278,7 @@ data class ColumnPlacePage(
     val rows: List<ColumnPlace>,
     val nextOffset: Int?,
     /** The columns the column's foreign keys reference ([ParentColumn]); null when it is in none. */
-    val parents: List<ParentColumn>? = null
+    val parents: List<ParentColumn>? = null,
+    /** The rows whose place takes the value of several of the columns read ([ColumnPlace.alsoReads]); null when none. */
+    val sharedPlaces: Int? = null
 )

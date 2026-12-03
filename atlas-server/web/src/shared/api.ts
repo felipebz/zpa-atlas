@@ -628,6 +628,8 @@ export interface ColumnPlace {
   callersNotFollowed?: "FORMS_CODE" | null;
   /** For a Forms numeric item with a format mask the index reads: the digits it shows before the decimal separator. */
   maskDigits?: number | null;
+  /** The other columns asked about whose value the same target takes at this place; null when only [read]'s (the page asks for one column). */
+  alsoReads?: EntitySummary[] | null;
 }
 
 /** A row's line of code: where, the columns it marks (`to` null: to the end of the line), and its indexed text and colors when the page asked. */

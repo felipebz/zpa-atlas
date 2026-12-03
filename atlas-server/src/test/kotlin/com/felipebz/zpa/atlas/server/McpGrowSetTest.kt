@@ -8,8 +8,12 @@
 package com.felipebz.zpa.atlas.server
 
 import com.felipebz.zpa.api.annotations.ZpaExperimentalApi
+import com.felipebz.zpa.api.project.ProjectExternalColumn
+import com.felipebz.zpa.api.project.ProjectExternalRelation
 import com.felipebz.zpa.atlas.dictionary.AtlasDictionary
 import com.felipebz.zpa.atlas.dictionary.DictionaryKey
+import com.felipebz.zpa.atlas.dictionary.DictionaryRelation
+import com.felipebz.zpa.atlas.dictionary.DictionaryRelationKind
 import com.felipebz.zpa.atlas.index.IndexOptions
 import com.felipebz.zpa.atlas.index.Indexer
 import com.felipebz.zpa.atlas.model.KeyKind
@@ -30,7 +34,9 @@ class McpGrowSetTest {
     /**
      * ORDERS.DEPOT_CODE references DEPOT.CODE, which SHIPMENT.DEPOT_CODE and RETURNS.DEPOT_CODE (already long enough)
      * reference too. The code is written surely into ORDER_LOG, which writes it back (a loop), and changed by a function
-     * into NOTE; SHIPMENT's code is written into SHIP_LOG. A procedure reads the code into a variable of SHIP_LOG's type.
+     * into NOTE; SHIPMENT's code is written into SHIP_LOG. A procedure reads the code into a variable of SHIP_LOG's type,
+ * DEPOT's and ORDER_LOG's into variables of their own, and ORDERS' and DEPOT's, through NVL, into one variable; ORDERS'
+ * and ORDERS_V's (a view over it) into one statement's variable, and ORDERS' and DEPOT's by two assignments on one line.
      */
     private fun yard(): AtlasIndex {
         val folder = temp.resolve("yard-grow")
@@ -38,15 +44,28 @@ class McpGrowSetTest {
         val sources = folder.resolve("src")
         if (Files.exists(output)) return AtlasIndex(output, sources)
         Files.createDirectories(sources)
+        Files.writeString(sources.resolve("orders_v.sql"), "create or replace view orders_v as select depot_code from orders;\n")
         Files.writeString(sources.resolve("copies.prc"), """
             create or replace procedure copies is
               v_code ship_log.code%type;
+              v_depot varchar2(6);
+              v_log varchar2(6);
+              v_both varchar2(6);
+              v_vv varchar2(6);
+              v1 varchar2(6);
             begin
               insert into order_log (code) select depot_code from orders;
               insert into orders (depot_code) select code from order_log;
               insert into note (text) select upper(depot_code) from orders;
               insert into ship_log (code) select depot_code from shipment;
               select depot_code into v_code from orders where rownum = 1;
+              select code into v_depot from depot where rownum = 1;
+              select code into v_log from order_log where rownum = 1;
+              select nvl(o.depot_code, d.code) into v_both from orders o, depot d where rownum = 1;
+              select nvl(o.depot_code, v.depot_code) into v_vv from orders o, orders_v v where rownum = 1;
+              for r in (select o.depot_code, d.code from orders o, depot d) loop
+                v1 := r.depot_code; v1 := r.code;
+              end loop;
             end;
             /
         """.trimIndent() + "\n")
@@ -70,7 +89,10 @@ class McpGrowSetTest {
             key("FK_SHIPMENT_DEPOT", KeyKind.FOREIGN_KEY, "SHIPMENT", "PK_DEPOT"),
             key("FK_RETURNS_DEPOT", KeyKind.FOREIGN_KEY, "RETURNS", "PK_DEPOT")
         )
-        val dictionary = AtlasDictionary.of("yard", listOf("YARD"), tables.relations, keys = keys)
+        // ORDERS_V, a view over ORDERS, whose DEPOT_CODE is computed from ORDERS.DEPOT_CODE.
+        val view = DictionaryRelation(ProjectExternalRelation.of("YARD", "ORDERS_V", true, listOf(ProjectExternalColumn.of("DEPOT_CODE", 1, code))),
+            DictionaryRelationKind.VIEW)
+        val dictionary = AtlasDictionary.of("yard", listOf("YARD"), tables.relations + view, keys = keys)
         Indexer().index(IndexOptions(sources, output, compilationSchema = "YARD", dictionary = dictionary, threads = 1))
         return AtlasIndex(output, sources)
     }
@@ -102,12 +124,48 @@ class McpGrowSetTest {
     }
 
     @Test
+    fun `without together a place reading the column and a view over it is not shared`() = mcp(yard()) { client ->
+        val result = client.call("find_column_places", args { put("key", code); put("size", 10) }).json().jsonObject.result()
+        assertThat(result.getValue("rows").jsonArray.filter { it.text("targetWritten") == "v_vv" }.map { "${it.entityKey("read")} ${it.jsonObject["alsoReads"]}" })
+            .containsExactlyInAnyOrder("db:YARD.ORDERS.DEPOT_CODE null", "db:YARD.ORDERS_V.DEPOT_CODE null")
+        assertThat(result["sharedPlaces"]).isNull()
+    }
+
+    @Test
+    fun `with together the places of every member are listed, a place reading two of them a row for each`() = mcp(yard()) { client ->
+        val rows = client.call("find_column_places", args { put("key", code); put("size", 10); put("together", true) }).json().jsonObject.result()
+        assertThat(rows.getValue("rows").jsonArray.map { row ->
+            "${row.entityKey("read")} ${row.text("targetWritten")} ${row.text("verdict")}" +
+                (row.jsonObject["alsoReads"]?.jsonArray?.joinToString(",", " also ") { it.jsonObject.getValue("key").jsonPrimitive.content } ?: "")
+        }).containsExactlyInAnyOrder(
+            "db:YARD.ORDERS.DEPOT_CODE v_both SMALLER also db:YARD.DEPOT.CODE",
+            "db:YARD.DEPOT.CODE v_both SMALLER also db:YARD.ORDERS.DEPOT_CODE",
+            "db:YARD.DEPOT.CODE v_depot SMALLER",
+            "db:YARD.ORDER_LOG.CODE v_log SMALLER",
+            // The column and a view over it at one place: the same column, not shared.
+            "db:YARD.ORDERS.DEPOT_CODE v_vv SMALLER",
+            "db:YARD.ORDERS_V.DEPOT_CODE v_vv SMALLER",
+            // Two assignments on one line: two places.
+            "db:YARD.ORDERS.DEPOT_CODE v1 SMALLER",
+            "db:YARD.DEPOT.CODE v1 SMALLER"
+        )
+        assertThat(rows.text("sharedPlaces")).isEqualTo("2")
+        val groups = client.call("find_column_places", args { put("key", code); put("size", 10); put("together", true); put("group_by", strings("COLUMN", "VERDICT")) })
+            .json().jsonObject.result().getValue("groups").jsonArray.map { g ->
+                g.jsonObject.getValue("values").jsonArray.joinToString(" ") { it.entityKey("entity") ?: it.text("text")!! } + "=" + g.text("count")
+            }
+        assertThat(groups).containsExactly(
+            "db:YARD.DEPOT.CODE SMALLER=3", "db:YARD.ORDERS.DEPOT_CODE SMALLER=3", "db:YARD.ORDERS_V.DEPOT_CODE SMALLER=1", "db:YARD.ORDER_LOG.CODE SMALLER=1"
+        )
+    }
+
+    @Test
     fun `the places take the set as growing with together, and the set refuses what does not go with it`() = mcp(yard()) { client ->
         fun verdict(answer: JsonObject) = answer.result().getValue("rows").jsonArray.single { it.text("targetWritten") == "v_code" }.text("verdict")
         assertThat(verdict(client.call("find_column_places", args { put("key", code); put("size", 10) }).json().jsonObject)).isEqualTo("SMALLER")
         val together = client.call("find_column_places", args { put("key", code); put("size", 10); put("together", true) }).json().jsonObject
-        // The variable follows the set now: no longer listed, counted as FOLLOWS.
-        assertThat(together.result().getValue("rows").jsonArray).isEmpty()
+        // The variable follows the set now: counted as FOLLOWS, no longer listed.
+        assertThat(together.result().getValue("rows").jsonArray.map { it.text("targetWritten") }).doesNotContain("v_code")
         assertThat(together.result().getValue("counts").jsonArray.single { it.text("name") == "FOLLOWS" }.text("count")).isEqualTo("1")
         assertThat(together.result().getValue("together").jsonObject.text("members")).isEqualTo("4")
         assertThat(client.call("find_written_columns", args { put("key", code); put("together", true); put("hops", 2) }).error())

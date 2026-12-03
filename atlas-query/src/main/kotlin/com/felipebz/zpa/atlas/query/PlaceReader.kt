@@ -5,6 +5,7 @@
 
 package com.felipebz.zpa.atlas.query
 
+import com.felipebz.zpa.atlas.query.PlaceReader.Companion.SCOPE
 import java.sql.Connection
 import java.sql.ResultSet
 import java.util.*
@@ -76,7 +77,7 @@ internal class PlaceReader(private val connection: Connection) {
             }
         }
         return PlaceCountsPage(read.column, read.size, filter.size != null, read.verdicts, read.listed.size, read.concatenatedCount, groups.dimensions,
-            groups.groups, groups.totalGroups, offset, groups.nextOffset)
+            groups.groups, groups.totalGroups, offset, groups.nextOffset, read.sharedPlaces)
     }
 
     /** The places of the column [key] under [filter] as rows, by verdict, file and line: [limit] from [offset]; null when there is no such entity. */
@@ -87,7 +88,8 @@ internal class PlaceReader(private val connection: Connection) {
         val shown = shown(rows)
         val page = rows.map { located(it, shown[it]) }
         return ColumnPlacePage(read.column, read.size, filter.size != null, read.counts, read.verdicts, sorted.size, read.concatenatedCount,
-            read.optionUnit, read.optionSized, read.fitsUpTo, offset, page, (offset + page.size).takeIf { it < sorted.size }, EntityReader(connection).parentColumns(key))
+            read.optionUnit, read.optionSized, read.fitsUpTo, offset, page, (offset + page.size).takeIf { it < sorted.size }, EntityReader(connection).parentColumns(key),
+            read.sharedPlaces)
     }
 
     /** [place] with the line it [shows], and in a Forms module the code its lines are in. */
@@ -181,7 +183,7 @@ internal class PlaceReader(private val connection: Connection) {
     private val placeIds = java.util.IdentityHashMap<ColumnPlace, Long>()
 
     /** A place as read, with what its group and the text filter need. */
-    private class Row(val id: Long, val place: ColumnPlace, val packageName: String?) {
+    private class Row(val id: Long, val place: ColumnPlace, val packageName: String?, val at: String = "", val asked: Long = 0) {
         val groupKey: String get() = place.container?.key ?: "file:${place.path}"
         val routine: String get() = place.container?.name ?: place.path.substringAfterLast('/')
     }
@@ -193,7 +195,10 @@ internal class PlaceReader(private val connection: Connection) {
     private class Read(
         val column: ColumnSize, val size: Int?, val counts: List<VerdictCount>, val verdicts: List<String>, val filtered: List<Row>,
         val listed: List<Row>, val concatenatedCount: Int, val optionUnit: String?, val optionSized: Int?, val fitsUpTo: List<SizeCount>
-    )
+    ) {
+        /** The places listed that take the value of several of the columns read; null when none does. */
+        val sharedPlaces: Int? get() = listed.count { it.place.alsoReads != null }.takeIf { it > 0 }
+    }
 
     private fun read(key: String, filter: PlaceFilter): Read? {
         val (id, datatype) = connection.query(
@@ -204,23 +209,27 @@ internal class PlaceReader(private val connection: Connection) {
         val column = ColumnSize(own?.datatype, own?.length, own?.unit, own?.scale)
         val size = filter.size ?: own?.length
         val growing = growingColumns(connection, filter.growing)
+        val read = (listOf(id) + growingColumns(connection, filter.alsoRead)).distinct().joinToString(",", "[", "]")
         val rows = connection.query(
-            """$SCOPE SELECT r.key, r.kind, r.display, r.external, r.name, p.column_id <> ?, p.source, p.bulk, f.path, p.start_line, p.start_col,
+            """$SCOPE_ALL SELECT r.key, r.kind, r.display, r.external, r.name, p.column_id NOT IN (SELECT value FROM json_each(?)), p.source, p.bulk, f.path, p.start_line, p.start_col,
                       c.key, c.kind, c.display, c.external, c.name, p.target_written,
                       t.key, t.kind, t.display, t.external, t.name, p.field, p.class, p.declared_type, p.length, p.length_unit,
                       s.key, s.kind, s.display, s.external, s.name, p.reason, p.scale, p.parameter_mode, p.functions,
                       a.key, a.kind, a.display, a.external, a.name, g.key, g.kind, g.display, g.external, g.name,
                       p.call_count, p.call_path, p.call_line, p.concatenated,
                       p.unit_source, p.unit_compiled_owner, p.unit_compiled_name, p.unit_compiled_type, sd.datatype, cp.name, p.id,
-                      p.kept_length, p.kept_unit, p.skipped, p.skipped_unit, p.type_source_id, p.number_shown, p.mask_digits
+                      p.kept_length, p.kept_unit, p.skipped, p.skipped_unit, p.type_source_id, p.number_shown, p.mask_digits,
+                      p.file_id || '|' || coalesce('s' || p.statement_id, 'a' || p.start_line || ':' || p.start_col, 'p' || p.id) || '|' ||
+                      coalesce(p.target_entity_id, p.target_written) || '|' || coalesce(p.field, '') || '|' || p.source,
+                      (SELECT min(v.asked) FROM viewed v WHERE v.id = p.column_id)
                FROM column_place p JOIN entity r ON r.id = p.column_id JOIN source_file f ON f.id = p.file_id
                LEFT JOIN entity c ON c.id = p.container_entity_id LEFT JOIN entity cp ON cp.id = c.parent_id
                LEFT JOIN entity t ON t.id = p.target_entity_id
                LEFT JOIN entity s ON s.id = p.type_source_id LEFT JOIN declared_text sd ON sd.entity_id = p.type_source_id
                LEFT JOIN entity a ON a.id = p.argument_parameter_id LEFT JOIN entity g ON g.id = p.argument_routine_id
                WHERE p.column_id IN (SELECT id FROM viewed)""",
-            listOf(id, id)
-        ) { rs -> row(rs, optionUnit, size, column, growing) }
+            listOf(read, read)
+        ) { rs -> row(rs, optionUnit, size, column, growing) }.let(::shared)
         val words = filter.text?.lowercase(Locale.ROOT)?.split(WHITESPACE)?.filter { it.isNotEmpty() }.orEmpty()
         val matching = rows.filter { matches(it, filter, words) }
         val filtered = if (filter.concatenated) matching else matching.filter { !it.place.concatenated }
@@ -278,7 +287,23 @@ internal class PlaceReader(private val connection: Connection) {
             maskDigits = maskDigits,
             callersNotFollowed = FORMS_CODE.takeIf { placeClass == "CALLER_DECIDES" && rs.getString(18)?.let { it.startsWith("forms:") && formsCallers.notFollowed(it) } == true }
         )
-        return Row(rs.getLong(57), place, rs.getString(56)).also { placeIds[place] = it.id }
+        return Row(rs.getLong(57), place, rs.getString(56), rs.getString(65), rs.getLong(66)).also { placeIds[place] = it.id }
+    }
+
+    /**
+     * [rows] with, on each place where one target takes the value of several of the columns asked about (in one statement
+     * or one assignment), the others it takes ([ColumnPlace.alsoReads]). A view column counts as the column asked about
+     * it is computed from, so a place reading a column and a view over it is not shared.
+     */
+    private fun shared(rows: List<Row>): List<Row> {
+        val byPlace = rows.groupBy { it.at }.filterValues { same -> same.mapTo(HashSet()) { it.asked }.size > 1 }
+        if (byPlace.isEmpty()) return rows
+        val asked = HashMap<Long, EntitySummary>()
+        return rows.map { row ->
+            val others = byPlace[row.at]?.map { it.asked }?.distinct()?.filter { it != row.asked } ?: return@map row
+            val place = row.place.copy(alsoReads = others.map { id -> asked.getOrPut(id) { summary(connection, id) } })
+            Row(row.id, place, row.packageName, row.at, row.asked).also { placeIds[it.place] = it.id }
+        }
     }
 
     /** Whether [row] is of the source of [filter] and has every one of [words] in its target, field, routine, package or path. */
@@ -340,6 +365,11 @@ internal class PlaceReader(private val connection: Connection) {
         /** The column `?` and the view columns computed from it, transitively (`VIEW_BASE` edges, one hop per view). */
         private const val SCOPE = """WITH RECURSIVE viewed(id) AS (
             SELECT ? UNION SELECT r.from_id FROM relation r JOIN viewed v ON r.to_id = v.id AND r.kind = 'VIEW_BASE')"""
+
+        /** [SCOPE] from each of the columns of a JSON list, each view column with the column of the list it is computed from. */
+        private const val SCOPE_ALL = """WITH RECURSIVE viewed(id, asked) AS (
+            SELECT value, value FROM json_each(?)
+            UNION SELECT r.from_id, v.asked FROM relation r JOIN viewed v ON r.to_id = v.id AND r.kind = 'VIEW_BASE')"""
     }
 }
 

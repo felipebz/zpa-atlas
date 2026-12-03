@@ -23,7 +23,7 @@ internal object McpToolTexts {
             "- find_column_places: each variable, parameter or field a column's value is read into, whether it " +
             "holds a size (size, else today's); find_written_columns: " +
             "the columns written with its value, which must grow too; together: all that must grow with it " +
-            "(keys, writes, rounds), which find_column_places together takes as growing.\n" +
+            "(keys, writes, rounds), whose places find_column_places together lists too.\n" +
             "- find_usages: who uses one entity, following spec, body, members and views; " +
             "group_usages counts them by routine, file, view.\n" +
             "- find_key_lookups: what breaks if a table's key is not unique: each lookup by it, a duplicate's effect.\n" +
@@ -135,25 +135,25 @@ internal object McpToolTexts {
 
     const val PLACES =
         "Where a column's value lands in PL/SQL: needs a COLUMN key. Each row: variable, parameter, field, Forms item " +
-            "or global it lands in: placeClass, verdict vs size S (size, else the column's; number: digits before the " +
-            "point), and fitsUpTo, largest S it fits (none if S is moot). Rows by verdict, file, line; viaView: via a " +
-            "view; counts per verdict; fitsUpTo: places by largest S; parents: columns its foreign keys reference (type; " +
-            "grow too). group_by TARGET, FILE, VERDICT, COLUMN (read): groups (values, count), totalGroups. placeClass " +
-            "(its verdicts): FIXED_SIZE (length, precision, PLS_INTEGER; Forms number item: Maximum Length): SMALLER, " +
-            "MASKED, FITS, UNKNOWN, OWN_SIZE without S; ANCHORED_ELSEWHERE (another column's %TYPE, typeSource): its size " +
-            "vs S (none: FITS), FOLLOWS in growing (together adds find_written_columns' set; together: its size); NO_SIZE " +
-            "(NUMBER, CLOB, DATE): FITS; ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor record): FOLLOWS; CALLER_DECIDES " +
-            "(OUT, IN OUT parameter: callers' arguments: rows; callersNotFollowed FORMS_CODE: a call binds none; " +
-            "find_usages on its container): CALLER_DECIDES; UNKNOWN (reason): UNKNOWN. verdict: SMALLER (< S; number into " +
-            "text, Forms number item: < chars S needs (+ point, scale; a negative's sign not counted)), MASKED (fits; " +
-            "mask: maskDigits < S), FITS (>= S, or SUBSTR keeps fit), UNKNOWN, verdictReason UNIT_MISMATCH (< 4 " +
-            "bytes/CHAR), OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (text to number). source: SELECT_INTO, FETCH, " +
-            "RETURNING, ASSIGNMENT, OUT_ARGUMENT, IN_ARGUMENT (argumentOf, routine; callCount, one at callPath:callLine), " +
-            "RETURNED (callCount), BLOCK_QUERY (Forms item; no line). line (where it lands), shownLine (argument, column, " +
-            "target), code, shownCode (Forms unit, line). declaredType, length, unit (BYTE, CHAR, DIGITS), unitSource " +
-            "(WRITTEN; COMPILED: unitCompiledIn; OPTION: unwritten, optionUnit), comparedSize, comparedUnit, functions " +
-            "(outer first; SUBSTR: kept in keptUnit), concatenated (in ||; room left). optionUnit (a bare length's unit), " +
-            "optionSized (places it sizes)."
+            "or global taking it: placeClass, verdict vs size S (size, else the column's; number: integer digits), " +
+            "fitsUpTo: largest S it fits (none: S moot). Rows by verdict, file, line; viaView: via a view; counts per " +
+            "verdict; fitsUpTo: places by largest S; parents: columns its foreign keys reference (type; grow too). " +
+            "group_by TARGET, FILE, VERDICT, COLUMN (read): groups (values, count), totalGroups. placeClass (its " +
+            "verdicts): FIXED_SIZE (length, precision, PLS_INTEGER; Forms number item: Maximum Length): SMALLER, MASKED, " +
+            "FITS, UNKNOWN, OWN_SIZE without S; ANCHORED_ELSEWHERE (other column's %TYPE, typeSource): its size vs S " +
+            "(none: FITS), FOLLOWS in growing (together: find_written_columns' set, with its places: alsoReads, " +
+            "sharedPlaces, together); NO_SIZE (NUMBER, CLOB, DATE): FITS; ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor " +
+            "record): FOLLOWS; CALLER_DECIDES (OUT, IN OUT parameter: callers' arguments: rows; callersNotFollowed " +
+            "FORMS_CODE: a call binds none; find_usages on its container): CALLER_DECIDES; UNKNOWN (reason): UNKNOWN. " +
+            "verdict: SMALLER (< S; number into text, Forms number item: < chars S needs (+ point, scale; a negative's " +
+            "sign not counted)), MASKED (fits; mask: maskDigits < S), FITS (>= S, or SUBSTR keeps fit), UNKNOWN, " +
+            "verdictReason UNIT_MISMATCH (< 4 bytes/CHAR), OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (text to number). " +
+            "source: SELECT_INTO, FETCH, RETURNING, ASSIGNMENT, OUT_ARGUMENT, IN_ARGUMENT (argumentOf, routine; " +
+            "callCount, one at callPath:callLine), RETURNED (callCount), BLOCK_QUERY (Forms item; no line). line (where " +
+            "it lands), shownLine (argument, column, target), code, shownCode (Forms unit, line). declaredType, length, " +
+            "unit (BYTE, CHAR, DIGITS), unitSource (WRITTEN; COMPILED: unitCompiledIn; OPTION: unwritten, optionUnit), " +
+            "comparedSize, comparedUnit, functions (outer first; SUBSTR: kept, keptUnit), concatenated (in ||; room " +
+            "left). optionUnit (bare length's unit), optionSized (places it sizes)."
 
     const val KEY_LOOKUPS =
         "What breaks if a table's key stops being unique: needs the key of a TABLE or VIEW; columns, K, default to its " +

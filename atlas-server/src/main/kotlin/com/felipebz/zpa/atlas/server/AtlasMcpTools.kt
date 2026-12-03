@@ -155,8 +155,9 @@ internal class AtlasMcpTools(
         val size = args.int("size", 1..Int.MAX_VALUE)
         // With together, the set that grows with the column joins growing, read here rather than copied by the agent.
         val set = if (args.boolean("together") == true) index.growSet(key, size).result ?: throw unknownEntity(key) else null
-        val growing = args.list("growing").toSet() + set?.members.orEmpty().map { it.column.key }
-        val filter = PlaceFilter(size, verdicts, concatenated = concatenated, growing = growing)
+        val members = set?.members.orEmpty().map { it.column.key }
+        val covered = members.take(McpLimits.TOGETHER_PLACES_MAX).toSet()
+        val filter = PlaceFilter(size, verdicts, concatenated = concatenated, growing = args.list("growing").toSet() + members, alsoRead = covered)
         if (args.has("group_by")) {
             val dimensions = args.requiredList("group_by").map { value -> enumValue<PlaceDimension>(value, "group_by") }
             val counted = index.columnPlaceCounts(key, filter, dimensions, offset, args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT))
@@ -187,6 +188,12 @@ internal class AtlasMcpTools(
         put("members", set.members.size)
         put("rounds", set.rounds)
         set.stopped?.let { put("stopped", it) }
+        val uncovered = set.members.size - McpLimits.TOGETHER_PLACES_MAX
+        if (uncovered > 0) {
+            put("notCovered", uncovered)
+            put("notice", "Only the places of the first ${McpLimits.TOGETHER_PLACES_MAX} members are listed; the $uncovered after them " +
+                "(find_written_columns with together and offset ${McpLimits.TOGETHER_PLACES_MAX}) are not, though they still count as growing.")
+        }
     })
 
     // The concatenated places are never left unsaid: thousands of them behind "3 places" would mislead.
