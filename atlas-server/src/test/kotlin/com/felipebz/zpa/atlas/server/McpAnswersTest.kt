@@ -144,7 +144,7 @@ class McpAnswersTest {
                 assertThat("$called.${parameter.name}").isEqualTo(parameter.key)
                 assertThat(argument).doesNotContainKey("parameterKey")
             }
-            assertThat(row["matched"]!!.jsonObject).doesNotContainKey("display").containsKeys("key", "kind", "name")
+            assertThat(row["matched"]!!.jsonObject).doesNotContainKeys("display", "name").containsKeys("key", "kind")
             assertThat(row["entity"]!!.jsonObject).doesNotContainKey("display")
         }
     }

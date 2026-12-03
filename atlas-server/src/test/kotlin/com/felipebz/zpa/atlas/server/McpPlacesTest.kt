@@ -101,7 +101,7 @@ class McpPlacesTest {
             assertThat(wider["size"]!!.jsonPrimitive.content).isEqualTo("250")
             // get_entity: the direct places by class, and the concatenated ones as a total.
             val entity = client.call("get_entity", args { put("key", note) }).json().jsonObject["result"]!!.jsonObject
-            assertThat(entity["placesByClass"]!!.jsonArray.map { "${it.jsonObject["value"]!!.jsonPrimitive.content} ${it.jsonObject["count"]!!.jsonPrimitive.content}" })
+            assertThat(entity["placesByClass"]!!.countTexts())
                 .containsExactly("FIXED_SIZE 1", "ANCHORED_TO_COLUMN 2")
             assertThat(entity["concatenatedPlaces"]!!.jsonPrimitive.content).isEqualTo("150")
         }
@@ -145,7 +145,7 @@ class McpPlacesTest {
             assertThat(listOf("placeClass", "parameterMode", "verdict").map { caller[it]!!.jsonPrimitive.content }).containsExactly("CALLER_DECIDES", "OUT", "CALLER_DECIDES")
             // get_entity of the column counts them by class.
             val entity = client.call("get_entity", args { put("key", "db:SHOP.ORDERS.CODE") }).json().jsonObject["result"]!!.jsonObject
-            assertThat(entity["placesByClass"]!!.jsonArray.map { "${it.jsonObject["value"]!!.jsonPrimitive.content} ${it.jsonObject["count"]!!.jsonPrimitive.content}" })
+            assertThat(entity["placesByClass"]!!.countTexts())
                 .containsExactly("FIXED_SIZE 311", "UNKNOWN 1", "CALLER_DECIDES 1", "ANCHORED_ELSEWHERE 1", "ANCHORED_TO_COLUMN 6")
         }
     }
@@ -183,7 +183,7 @@ class McpPlacesTest {
             // A column: the foreign keys to the keys it is in, each with its column that references it.
             val column = rows(pages("db:HR.KY_ORDERS.LINE_NO"))
             assertThat(column).hasSize(602).allSatisfy { row ->
-                assertThat(row["columns"]!!.jsonArray.map { it.jsonObject["references"]!!.jsonPrimitive.content }).contains("LINE_NO")
+                assertThat(row["columns"]!!.jsonArray.map { (it.jsonObject["references"] ?: it.jsonObject["name"])!!.jsonPrimitive.content }).contains("LINE_NO")
             }
             // get_entity cuts referencedBy, names the referenced key instead of repeating it, and says there may be more.
             val entity = client.call("get_entity", args { put("key", "db:HR.KY_ORDERS") }).json().jsonObject

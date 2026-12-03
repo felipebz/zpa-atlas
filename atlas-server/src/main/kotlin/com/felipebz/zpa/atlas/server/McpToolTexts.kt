@@ -13,37 +13,35 @@ import com.felipebz.zpa.atlas.query.AtlasIndex
  */
 internal object McpToolTexts {
     const val INSTRUCTIONS =
-        "zpa-atlas indexes the PL/SQL code of an Oracle database (packages, routines, " +
-            "tables, columns): who calls, reads or writes what, impact, " +
-            "values passed or written.\n" +
-            "Tools:\n" +
-            "- search_entities: an entity's key from its name (pack.proc, tab.col).\n" +
-            "- get_entity: kind, definitions, members or columns, declaration, docs, views; a routine's " +
-            "spec and bodies; a column's datatype, NOT NULL, keys. find_referencing_keys: all foreign keys to them.\n" +
-            "- find_column_places: each variable, parameter or field a column's value is read into, whether it " +
-            "holds a size (size, else today's); find_written_columns: " +
-            "the columns written with its value, which must grow too; together: all that must grow with it " +
-            "(keys, writes, rounds), whose places find_column_places together lists too.\n" +
-            "- find_usages: who uses one entity, following spec, body, members and views; " +
-            "group_usages counts them by routine, file, view.\n" +
-            "- find_key_lookups: what breaks if a table's key is not unique: each lookup by it, a duplicate's effect.\n" +
-            "- find_occurrences, group_occurrences: across the code: a package's writes, calls by " +
-            "name pattern, a CRUD matrix.\n" +
-            "- get_values: the values a parameter is passed or a column is written with; then find_value_sites: " +
-            "where one comes from. A column's computation: its writes (group_usages, find_usages, write roles), " +
-            "not get_values.\n" +
-            "- get_source: lines of a file or an entity, only on the server, not on the local disk.\n" +
-            "- find_impact: callers of callers, to the entry points.\n" +
-            "- search_text: other text (XML tags, messages, comments, SQL in strings); scope it with container_name " +
-            "(package or routine) or path.\n" +
-            "Usual order: a group_ tool, a find_ tool, get_source.\n" +
-            "A row's file is path, its line span.startLine (a Forms use without code has none). " +
-            "Null fields are left out, and a display equal to the key. Markers in result: cutForSize, an " +
-            "answer over ${McpAnswers.MAX_CHARS} characters cut (go on from nextAfter, nextOffset or nextLine; a " +
-            "lower list limit; lines shortened); capped, a size argument over its maximum answered at it. A refused " +
-            "call has isError and {\"error\": message}."
+        "zpa-atlas indexes Oracle PL/SQL (packages, routines, tables, columns): who calls, reads, writes what, " +
+            "with what values.\n" +
+            "- search_entities: a key from a name (pack.proc, tab.col).\n" +
+            "- get_entity: kind, definitions (a routine's spec and bodies), members, columns, declaration, docs, " +
+            "views; a column's datatype, NOT NULL, keys. find_referencing_keys: foreign keys to them.\n" +
+            "- find_column_places: where a column's value lands, whether each holds a size (size, else today's); " +
+            "find_written_columns: columns written with it (grow too); together: all that grows with it (keys, writes, " +
+            "rounds), whose places find_column_places together lists.\n" +
+            "- find_usages: who uses an entity (spec, body, members, views); group_usages: counts by routine, file, " +
+            "view.\n" +
+            "- find_key_lookups: each lookup by a table's key, a duplicate's effect.\n" +
+            "- find_occurrences, group_occurrences: across the code (a package's writes, calls by name pattern, CRUD " +
+            "matrix).\n" +
+            "- get_values: values a parameter or column gets; find_value_sites: where one comes from. A column's " +
+            "computation: its writes (group_usages, find_usages with write roles), not get_values.\n" +
+            "- get_source: lines of a file, an entity (key) or a routine (name), only on the server, not on the local " +
+            "disk.\n" +
+            "- find_impact: callers' callers to entry points.\n" +
+            "- search_text: other text (XML tags, messages, comments, SQL strings), scoped by container_name (package " +
+            "or routine) or path.\n" +
+            "Order: group_ tool, find_ tool, get_source.\n" +
+            "A row's file: path; its line: span.startLine (none for Forms use without code). Left out: nulls; false " +
+            "and [] in list items; an entity's display if key minus db:/forms:, name if its key ends so, external " +
+            "false. An entity without key is in the row's container (else routine): key = that key.name; a code " +
+            "without key is in that unit. A type may be its datatype; counts are {value: count}. Result: cutForSize, " +
+            "an answer cut at ${McpAnswers.MAX_CHARS} chars (go on: nextAfter, nextOffset, nextLine; lower list limit; " +
+            "lines shortened); capped: a size argument answered at its maximum. A refused call: isError, {\"error\": " +
+            "message}."
 
-    /** How an unscoped text search is narrowed. */
     const val NARROW = "The whole index was searched: pass the package or routine name as container_name, or a " +
         "file or folder as path, to search only there."
 
@@ -156,41 +154,41 @@ internal object McpToolTexts {
             "left). optionUnit (bare length's unit), optionSized (places it sizes)."
 
     const val KEY_LOOKUPS =
-        "What breaks if a table's key stops being unique: needs the key of a TABLE or VIEW; columns, K, default to its " +
-            "primary key (with none in the index, pass columns). One row per table reference whose WHERE, ON or HAVING " +
-            "compares columns of K by equality (= or an IN list, not with its own row's column): coverage FULL (all of K, " +
-            "the default) or PARTIAL. Each row: path, line, endLine, statementKind, routine, code (in Forms code: its unit's " +
-            "key and line there); role and rows of its query " +
-            "block; verdict, what a second row with the same K does; decidedBy, the role of the block above that decided " +
-            "it; caughtBy for RAISES (the routine's TOO_MANY_ROWS or OTHERS handler; none: it propagates); columns: each " +
-            "column of K with comparedWith (VARIABLE, CURSOR_PARAMETER, COLUMN, LITERAL, CONSTANT, SUBQUERY, FUNCTION, " +
-            "EXPRESSION, UNKNOWN), operator, entity, and marks underOr, optional (col = NVL(:p, col)) and functions on the " +
-            "column; a column with its name alone is not compared by equality. verdict: RAISES (SELECT INTO, RETURNING " +
-            "INTO, scalar subquery: TOO_MANY_ROWS, ORA-01427), AGGREGATE_CHANGES (COUNT, SUM without GROUP BY), " +
-            "DOUBLES_ROWS (several rows, K joined to another table's columns: each row twice), MORE_ROWS (cursor or FOR " +
-            "loop, view, OPEN FOR, BULK COLLECT, INSERT ... SELECT), CHANGES_ALL (UPDATE, DELETE, MERGE of the table: " +
-            "every duplicate), TAKES_ONE (ROWNUM = 1, FETCH FIRST 1, cursor fetched once: one, silently), PARTIAL_KEY " +
-            "(part of K: several rows by design), UNKNOWN (a cursor read elsewhere), NO_EFFECT (IN or EXISTS subquery). " +
-            "byVerdict counts the coverage asked; verdicts filters the rows. Rows by verdict, file, line, a page at a " +
-            "time (nextOffset); group_by (VERDICT, ROUTINE, FILE, CAUGHT_BY: caughtBy, NONE when none) counts instead, each group " +
-            "naming its routine by key. Not seen: dynamic SQL, joins by " +
-            "USING, a Forms block's own query and its master-detail relations, the rows a view's query reads (only " +
-            "a view's own columns). Read the lines with get_source, on the server."
+        "What breaks if a table's key stops being unique: needs the key of a TABLE or VIEW; columns, K, default to " +
+            "its primary key (with none in the index, pass columns). One row per table reference whose WHERE, ON or " +
+            "HAVING compares columns of K by equality (= or an IN list, not with its own row's column): coverage FULL " +
+            "(all of K, the default) or PARTIAL. Each row: path, line, endLine, statementKind, routine, code (in Forms " +
+            "code: its unit's key and line there); role and rows of its query block; verdict, what a second row with the " +
+            "same K does; decidedBy, the role of the block above that decided it; caughtBy for RAISES (the routine's " +
+            "TOO_MANY_ROWS or OTHERS handler; none: it propagates); columns: each column of K with comparedWith " +
+            "(VARIABLE, CURSOR_PARAMETER, COLUMN, LITERAL, CONSTANT, SUBQUERY, FUNCTION, EXPRESSION, UNKNOWN), operator " +
+            "(IN_LIST; none: =), entity (no kind for COLUMN), and marks underOr, optional (col = NVL(:p, col)) and " +
+            "functions on the column; a column with its name alone is not compared by equality. verdict: RAISES (SELECT " +
+            "INTO, RETURNING INTO, scalar subquery: TOO_MANY_ROWS, ORA-01427), AGGREGATE_CHANGES (COUNT, SUM without " +
+            "GROUP BY), DOUBLES_ROWS (several rows, K joined to another table's columns: each row twice), MORE_ROWS " +
+            "(cursor or FOR loop, view, OPEN FOR, BULK COLLECT, INSERT ... SELECT), CHANGES_ALL (UPDATE, DELETE, MERGE of " +
+            "the table: every duplicate), TAKES_ONE (ROWNUM = 1, FETCH FIRST 1, cursor fetched once: one, silently), " +
+            "PARTIAL_KEY (part of K: several rows by design), UNKNOWN (a cursor read elsewhere), NO_EFFECT (IN or EXISTS " +
+            "subquery). byVerdict counts the coverage asked; verdicts filters the rows. Rows by verdict, file, line, a " +
+            "page at a time (nextOffset); group_by (VERDICT, ROUTINE, FILE, CAUGHT_BY: caughtBy, NONE when none) counts " +
+            "instead, each group naming its routine by key. Not seen: dynamic SQL, joins by USING, a Forms block's own " +
+            "query and its master-detail relations, the rows a view's query reads (only a view's own columns). Read the " +
+            "lines with get_source, on the server."
 
-    const val REFERENCING = "The foreign keys to the keys of a table or view, or to those a column is in: needs the key of the TABLE, VIEW " +
-        "or COLUMN; depth goes deeper. Whole (get_entity's referencedBy is cut): by level, table, name, paged " +
-        "(nextOffset); total counts every level. Each row: level, owner, name, table, relation (its entity, if " +
-        "indexed), enabled, deleteRule, references (OWNER.NAME; past level 1, a childKeys key of the level above), " +
-        "columns in key order, each with references, the column at its position in that key, and type (datatype, " +
-        "length, unit, scale as find_column_places gives), and childKeys: the row's table's primary or unique keys " +
-        "holding its columns (holds ALL, or PART with inside, those in it), empty if none: it changes with the " +
-        "referenced one. tables: each row's table once: relation, triggerEvents and byRole as get_entity gives them. " +
-        "depth (at most ${AtlasIndex.REFERENCING_DEPTH_MAX}) goes from a table whose childKeys key holds the columns " +
-        "carrying the asked key (all; for a column, the one referencing it) to the foreign keys to that key, each table " +
-        "once (cycles end). For a column, each row's referencing column must follow its type and size. incomplete " +
-        "(TABLES_NOT_VISIBLE): the loading user did not see every table's constraints. Only declared keys (a unique " +
-        "index without constraint is none); for a key without one, search_entities with the column's name, exact true, " +
-        "kind COLUMN. $KEYS"
+    const val REFERENCING = "The foreign keys to the keys of a table or view, or to those a column is in: needs the key of the TABLE, " +
+        "VIEW or COLUMN. Whole (get_entity cuts referencedBy): by level, table, name, paged (nextOffset); total: " +
+        "every level. Each row: level, owner, name, relation (its entity; not indexed: table, OWNER.NAME), enabled, " +
+        "deleteRule, references (OWNER.NAME; past level 1, a childKeys key a level up), columns in key order: name, " +
+        "column (its entity; left out when relation's key.name; notIndexed if none), references (the column at its " +
+        "position there; left out if same name), type (as find_column_places gives); childKeys: the row's table's " +
+        "primary or unique keys holding its columns, by name (kind, columns: its tables entry's keys; whole if not " +
+        "indexed), holds ALL, or PART with inside, those in it: it changes with the referenced one. tables: each " +
+        "row's table once: relation, keys, triggerEvents, byRole as get_entity gives them. depth (at most " +
+        "${AtlasIndex.REFERENCING_DEPTH_MAX}) goes from a table whose childKeys key holds the columns carrying the " +
+        "asked key (all; for a column, its referencing one) to that key's foreign keys, each table once. For a " +
+        "column, each row's referencing column follows its type and size. incomplete (TABLES_NOT_VISIBLE): the loader " +
+        "did not see every table's constraints. Only declared keys (not a unique index alone); for an undeclared key, " +
+        "search_entities with the column's name, exact true, kind COLUMN. $KEYS"
 
     const val FIND = "Occurrences across the code (definitions, calls, reads, writes) matching filters " +
         "ANDed: needs at least one filter; for the whole index, use group_occurrences. Rows in id order, " +
@@ -299,7 +297,9 @@ internal object McpToolTexts {
         "changed since indexing. Rows in file and line order, a page at a time (nextAfter); total counts every line " +
         "found. $PATHS"
 
-    const val SOURCE = "The text of an indexed file: needs path and line, or key, as another answer gives them. With key, an " +
+    const val SOURCE = "The text of an indexed file: needs path and line, or key, or name, as another answer gives them. With name (pack.proc, " +
+        "proc, as search_entities reads it), the routine, package, trigger or type it names, as with its key; several " +
+        "(overloads, two schemas) are refused, with their keys. With key, an " +
         "entity's definition: its body's when it has one (a routine's, a package's), else its only one (a table the sources " +
         "create: its CREATE); definitions lists each (path, line, endLine, unitKind; shown: the one read), the spec one " +
         "call away with path; an entity with nothing in the sources is refused. With path and end_line, the " +

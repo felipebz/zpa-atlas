@@ -52,3 +52,10 @@ internal fun CallToolResult.error(): String {
     assertThat(body.keys).describedAs(text()).containsExactly("error")
     return body.getValue("error").jsonPrimitive.content
 }
+
+/** A count object of a tool answer (`{"READ": 3}`) as `VALUE count` strings, in order. */
+internal fun JsonElement.countTexts(separator: String = " ") = jsonObject.map { (value, count) -> "$value$separator${count.jsonPrimitive.content}" }
+
+/** An entity's name as a tool answer gives it: its `name`, else the end of its key, which then ends with it. */
+internal fun JsonObject.entityName(): String = this["name"]?.jsonPrimitive?.content
+    ?: getValue("key").jsonPrimitive.content.removeSuffix("@BODY").substringBefore("(").split('.', '/').last()

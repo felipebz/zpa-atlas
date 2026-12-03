@@ -130,7 +130,7 @@ class McpKeyLookupsTest {
     ).joinToString(" ") + " | " + row.getValue("columns").jsonArray.joinToString(", ") { column ->
         val c = column.jsonObject
         listOfNotNull(
-            c.text("column"), c.text("comparedWith"), c["entity"]?.jsonObject?.text("name"),
+            c.text("column"), c.text("comparedWith"), c["entity"]?.jsonObject?.entityName(),
             "OR".takeIf { c["underOr"] != null }, "OPTIONAL".takeIf { c["optional"] != null }, c.text("functions")
         ).joinToString(" ")
     }
@@ -141,7 +141,7 @@ class McpKeyLookupsTest {
         assertThat(result.getValue("columns").jsonArray.map { it.jsonPrimitive.content }).containsExactly("YARD_ID", "DEPOT_NO")
         assertThat(result.text("columnsFrom")).isEqualTo("PRIMARY_KEY")
         val rows = result.getValue("rows").jsonArray.map { it.jsonObject }
-        assertThat(rows.map { it.getValue("routine").jsonObject.text("name") }.toSet()).containsExactly("CASES")
+        assertThat(rows.map { it.getValue("routine").jsonObject.entityName() }.toSet()).containsExactly("CASES")
         assertThat(rows.map(::brief)).containsExactly(
             "${line("into l_a")} RAISES TOP INTO - - | YARD_ID VARIABLE P_YARD, DEPOT_NO VARIABLE P_DEPOT",
             "${line("into l_b")} RAISES TOP INTO TOO_MANY_ROWS - | YARD_ID VARIABLE P_YARD, DEPOT_NO VARIABLE P_DEPOT",
@@ -161,7 +161,7 @@ class McpKeyLookupsTest {
             "${line("name is not null;")} PARTIAL_KEY TOP INTO - - | YARD_ID VARIABLE P_YARD, DEPOT_NO",
             "${line("from bin b where exists")} NO_EFFECT PREDICATE - - - | YARD_ID COLUMN YARD_ID, DEPOT_NO COLUMN DEPOT_NO"
         )
-        assertThat(result.getValue("byVerdict").jsonArray.map { "${it.jsonObject.text("value")}=${it.jsonObject.text("count")}" }).containsExactly(
+        assertThat(result.getValue("byVerdict").countTexts("=")).containsExactly(
             "RAISES=8", "AGGREGATE_CHANGES=1", "DOUBLES_ROWS=1", "MORE_ROWS=2", "CHANGES_ALL=1", "TAKES_ONE=2", "PARTIAL_KEY=1", "NO_EFFECT=1"
         )
     }

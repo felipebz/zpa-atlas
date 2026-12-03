@@ -63,7 +63,7 @@ class McpUsagesTest {
             .isEqualTo(JsonArray(listOf(JsonObject(mapOf("key" to JsonPrimitive(hidden), "reasons" to reasons)))))
         // The package lists it on each of its globals, not on its routine.
         val children = result("get_entity", "db:HR.PACK_SWITCH")["children"]!!.jsonArray.map { it.jsonObject }
-        assertThat(children.associate { it.getValue("entity").jsonObject.getValue("name").jsonPrimitive.content to (it["usesIncomplete"] != null) })
+        assertThat(children.associate { it.getValue("entity").jsonObject.entityName() to (it["usesIncomplete"] != null) })
             .isEqualTo(mapOf("G_LEVEL" to true, "G_QUIET" to true, "RUN" to false))
         // A body without a $IF: nothing.
         val complete = "db:HR.PACK_CHAINS.G_REC@BODY"

@@ -268,6 +268,11 @@ internal class McpSchemas(private val codes: Codes) {
         string("path", "A file path as an answer gives it (relative to the sources folder); with line.")
         integer("line", 1..Int.MAX_VALUE, null, "The line, from 1; the first of a range with end_line. With key: where to go on from (nextLine).")
         string("key", "In place of path and line: an entity key; the lines of its definition, its body's when it has one.")
+        string(
+            "name",
+            "In place of key: a routine's, package's, trigger's or type's name, as search_entities reads it (pack.proc, proc); " +
+                "refused, with their keys, when it names several (overloads, two schemas)."
+        )
         integer(
             "end_line",
             1..Int.MAX_VALUE,

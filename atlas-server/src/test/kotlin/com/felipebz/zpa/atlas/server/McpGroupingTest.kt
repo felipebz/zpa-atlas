@@ -94,7 +94,7 @@ class McpGroupingTest {
         assertThat(listOf(bin.text("count"), bin.text("writes"), bin.text("sure"), bin.text("verdict"))).containsExactly("2", "2", "true", "SMALLER")
         // A column with a sure row and a row with doubts is sure, as its rows say.
         val archive = all.filter { it.entityKey("column") == "db:YARD.ARCHIVE.CODE" }.map { it.text("sure") }
-        assertThat(archive).containsExactlyInAnyOrder("true", "false")
+        assertThat(archive).containsExactlyInAnyOrder("true", null)
         assertThat(byColumn.result().getValue("groups").jsonArray.single { it.jsonObject.getValue("values").jsonArray.single().entityKey("entity") == "db:YARD.ARCHIVE.CODE" }
             .text("sure")).isEqualTo("true")
         val byFile = client.answer("find_written_columns", args { put("key", code); put("group_by", strings("FILE")) })
@@ -108,7 +108,11 @@ class McpGroupingTest {
         val rows = client.answer("find_column_places", args { put("key", code) }).result().getValue("rows").jsonArray
         assertThat(rows.map { it.text("path") }).contains("desk_a_fmb.xml", "desk_b_fmb.xml")
         val target = client.answer("find_column_places", args { put("key", code); put("group_by", strings("TARGET")) })
-        assertThat(groups(target)).isEqualTo(rows.groupingBy { it.entityKey("target") ?: it.text("targetWritten")!! }.eachCount())
+        // A target inside its row's container comes without key: the container's key, a dot and its name.
+        fun targetKey(row: JsonElement) = row.jsonObject["target"]?.jsonObject?.let { t ->
+            t["key"]?.jsonPrimitive?.content ?: "${row.entityKey("container")}.${t.getValue("name").jsonPrimitive.content}"
+        } ?: row.text("targetWritten")!!
+        assertThat(groups(target)).isEqualTo(rows.groupingBy { targetKey(it) }.eachCount())
         assertThat(groups(target)).containsKeys("forms:DESK_A/CTRL/CODE", "forms:DESK_B/CTRL/CODE")
         val fileVerdict = client.answer("find_column_places", args { put("key", code); put("group_by", strings("FILE", "VERDICT")) })
         assertThat(groups(fileVerdict)).isEqualTo(rows.groupingBy { it.text("path") + "|" + it.text("verdict") }.eachCount())

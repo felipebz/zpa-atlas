@@ -5,6 +5,9 @@
 
 package com.felipebz.zpa.atlas.server
 
+import com.felipebz.zpa.atlas.query.PlaceVerdicts
+import com.felipebz.zpa.atlas.server.McpAnswers.compact
+import com.felipebz.zpa.atlas.server.McpAnswers.compactObject
 import kotlinx.serialization.json.*
 
 /**
@@ -30,32 +33,115 @@ internal object McpAnswers {
     inline fun <reified T> toolAnswer(answer: T): JsonObject = JsonObject(compact(ToolJson.encodeToJsonElement(answer)).jsonObject - "run")
 
     /**
-     * [element] with each `display` left out where it is the key without `db:`, and each call argument's `parameter`
-     * reduced to its name. A row's `entity` is the subprogram called, so its key plus `.` plus the name is the
-     * parameter's key; where it is not, the argument also carries `parameterKey`.
+     * [element] made smaller for an agent, every part kept or rebuilt from the rest:
+     * - an entity's `display` is left out where it is its key without `db:` or `forms:`, its `name` where its key ends
+     *   with it (after a dot or a slash, before a parameter list and `@BODY`), and `external` where false;
+     * - in the items of a list (rows, groups, columns), false flags and empty lists are left out;
+     * - in a row with a `container` (else a `routine`), an entity inside it is given by kind and name alone: its key is
+     *   the container's key, a dot and its name, its display likewise; a `code`, `shownCode` or `callCode` whose unit is
+     *   that container has its line alone;
+     * - a type whose length, unit and scale its datatype writes is that datatype alone;
+     * - a list of counts, each a value and its count, is an object of each value's count;
+     * - each call argument's `parameter` is reduced to its name: a row's `entity` is the subprogram called, so its key
+     *   plus `.` plus the name is the parameter's key; where it is not, the argument also carries `parameterKey`.
      */
-    fun compact(element: JsonElement): JsonElement = when (element) {
-        is JsonArray -> JsonArray(element.map { compact(it) })
-        is JsonObject -> compactObject(element)
+    fun compact(element: JsonElement): JsonElement = compact(element, null, false)
+
+    /** The entity a row's other entities may be inside: its key and display. */
+    private class Scope(val key: String, val display: String)
+
+    private fun compact(element: JsonElement, scope: Scope?, inItem: Boolean): JsonElement = when (element) {
+        is JsonArray -> countMap(element) ?: JsonArray(element.map { compact(it, scope, true) })
+        is JsonObject -> typeText(element) ?: compactObject(element, scope, inItem)
         else -> element
     }
 
-    private fun compactObject(value: JsonObject): JsonObject {
+    /** What [compactObject] reads of an object: its key, display and name as an entity, and whether it is one. */
+    private class Shape(value: JsonObject, outer: Scope?) {
         val key = (value["key"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val display = (value["display"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val name = (value["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val entity = key != null && value["kind"] is JsonPrimitive
+        val inside = entity && outer != null && name != null && key == "${outer.key}.$name"
+        val outerDisplay = outer?.display
+    }
+
+    private fun compactObject(value: JsonObject, outer: Scope?, inItem: Boolean): JsonObject {
+        val shape = Shape(value, outer)
         val rowEntity = (value["entity"] as? JsonObject)?.get("key")?.jsonPrimitive?.content
+        val scopeField = if (inItem) listOf("container", "routine").firstOrNull { (value[it] as? JsonObject)?.get("key") is JsonPrimitive } else null
+        val scope = scopeField?.let { scopeOf(value.getValue(it).jsonObject) }
+        val inner = scope ?: outer
         val out = LinkedHashMap<String, JsonElement>()
-        for ((name, field) in value) {
-            when {
-                name == "display" && key != null && display == key.removePrefix("db:") -> Unit
-                name == "arguments" && field is JsonArray -> out[name] = JsonArray(field.map { argument(it.jsonObject, rowEntity) })
-                else -> out[name] = compact(field)
+        for ((field, element) in value) {
+            val kept = when {
+                shape.entity && entityLeavesOut(shape, field, element) -> null
+                field == "arguments" && element is JsonArray -> JsonArray(element.map { argument(it.jsonObject, rowEntity, inner) })
+                field in CODE_FIELDS && element is JsonObject && element["key"]?.jsonPrimitive?.content == inner?.key -> JsonObject(element - "key")
+                field == scopeField -> compact(element, outer, inItem)
+                else -> compact(element, inner, inItem)
             }
+            if (kept != null && !(inItem && isEmptyOrFalse(kept))) out[field] = kept
         }
         return JsonObject(out)
     }
 
-    private fun argument(argument: JsonObject, called: String?): JsonObject {
+    private fun scopeOf(entity: JsonObject): Scope {
+        val key = entity.getValue("key").jsonPrimitive.content
+        return Scope(key, entity["display"]?.jsonPrimitive?.content ?: key.removePrefix("db:"))
+    }
+
+    /** Whether an entity ([shape]) leaves its [field] out: what its key, its container or a false flag already says. */
+    private fun entityLeavesOut(shape: Shape, field: String, element: JsonElement): Boolean {
+        val key = shape.key ?: return false
+        return when (field) {
+            "key" -> shape.inside
+            "display" -> shape.display == bare(key) || shape.inside && shape.display == "${shape.outerDisplay}.${shape.name}"
+            "name" -> !shape.inside && shape.name != null && endsWithName(key, shape.name)
+            "external" -> element == JsonPrimitive(false)
+            else -> false
+        }
+    }
+
+    private fun isEmptyOrFalse(element: JsonElement) = element == JsonPrimitive(false) || element is JsonArray && element.isEmpty()
+
+    private val CODE_FIELDS = setOf("code", "shownCode", "callCode")
+
+    /** A list of counts (`[{"value": "READ", "count": 3}]`) as an object of each value's count (`{"READ": 3}`). */
+    private fun countMap(list: JsonArray): JsonObject? {
+        if (list.isEmpty()) return null
+        val counts = LinkedHashMap<String, JsonElement>()
+        for (item in list) {
+            val count = item as? JsonObject ?: return null
+            if (count.size != 2) return null
+            val value = (count["value"] as? JsonPrimitive)?.takeIf { it.isString } ?: return null
+            counts[value.content] = count["count"] as? JsonPrimitive ?: return null
+        }
+        return JsonObject(counts).takeIf { it.size == list.size }
+    }
+
+    /** [key] without its `db:` or `forms:`. */
+    private fun bare(key: String) = key.removePrefix("db:").removePrefix("forms:")
+
+    /** Whether [key] ends with [name], after a dot or a slash, but for a parameter list and `@BODY` after it. */
+    private fun endsWithName(key: String, name: String): Boolean {
+        val end = key.removeSuffix("@BODY").let { k -> if (k.endsWith(")")) k.substringBefore("(") else k }
+        return end.endsWith(".$name") || end.endsWith("/$name")
+    }
+    private val TYPE_FIELDS = setOf("datatype", "length", "unit", "scale")
+
+    /** A column type ([com.felipebz.zpa.atlas.query.ColumnSize]) as its datatype alone, when the datatype writes its length, unit and scale. */
+    private fun typeText(value: JsonObject): JsonPrimitive? {
+        val datatype = (value["datatype"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+        if (!TYPE_FIELDS.containsAll(value.keys)) return null
+        val written = PlaceVerdicts.size(datatype, "BYTE")?.takeIf { it.unitWritten } ?: return null
+        fun int(field: String) = value[field]?.jsonPrimitive?.intOrNull
+        val same = written.length == int("length") && written.unit == value["unit"]?.jsonPrimitive?.contentOrNull &&
+            (written.scale ?: 0) == (int("scale") ?: 0)
+        return if (same) JsonPrimitive(datatype) else null
+    }
+
+    private fun argument(argument: JsonObject, called: String?, scope: Scope?): JsonObject {
         val out = LinkedHashMap<String, JsonElement>()
         for ((name, field) in argument) {
             val parameter = field as? JsonObject
@@ -65,7 +151,8 @@ internal object McpAnswers {
                 val parameterKey = parameter.getValue("key").jsonPrimitive.content
                 if (called == null || parameterKey != "$called.${parameterName.jsonPrimitive.content}") out["parameterKey"] = JsonPrimitive(parameterKey)
             } else {
-                out[name] = compact(field)
+                val kept = compact(field, scope, true)
+                if (!isEmptyOrFalse(kept)) out[name] = kept
             }
         }
         return JsonObject(out)

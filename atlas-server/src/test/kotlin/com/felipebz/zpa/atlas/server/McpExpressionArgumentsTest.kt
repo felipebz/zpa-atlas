@@ -98,7 +98,7 @@ class McpExpressionArgumentsTest {
     private suspend fun written(client: io.modelcontextprotocol.kotlin.sdk.client.Client, key: String): Pair<List<String>, List<String>> {
         val result = client.call("find_written_columns", args { put("key", key); put("hops", 3) }).json().jsonObject["result"]!!.jsonObject
         val rows = result["rows"]!!.jsonArray.map { it.jsonObject }.map { "${it["column"]!!.jsonObject["key"]!!.jsonPrimitive.content} ${it["via"]!!.jsonPrimitive.content}" }
-        val notFollowed = result["notFollowed"]!!.jsonArray.map { it.jsonObject }.map { "${it["value"]!!.jsonPrimitive.content}=${it["count"]!!.jsonPrimitive.content}" }
+        val notFollowed = result["notFollowed"]?.countTexts("=").orEmpty()
         return rows to notFollowed
     }
 

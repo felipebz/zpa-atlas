@@ -119,7 +119,7 @@ class McpKeysTest {
 
     /** A row as `level name -> references [childKeys]`, each child key as `NAME HOLDS` and, for PART, the columns inside. */
     private fun row(row: JsonObject): String {
-        val keys = row["childKeys"]!!.jsonArray.joinToString(", ") { key ->
+        val keys = row["childKeys"]?.jsonArray.orEmpty().joinToString(", ") { key ->
             val k = key.jsonObject
             val inside = k["inside"]?.jsonArray?.joinToString(",", " (", ")") { it.jsonPrimitive.content }.orEmpty()
             "${k["name"]!!.jsonPrimitive.content.substringAfter('.')} ${k["holds"]!!.jsonPrimitive.content}$inside"

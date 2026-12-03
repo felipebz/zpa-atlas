@@ -138,13 +138,76 @@ internal class AtlasMcpTools(
             args.int("depth", 1..AtlasIndex.REFERENCING_DEPTH_MAX) ?: 1
         )
         if (answer.result == null) throw unknownEntity(key)
+        val trimmed = withTableKeys(toolAnswer(answer).let { a -> a.withResult(ROWS, JsonArray(a.result().getValue(ROWS).jsonArray.map { referencingRow(it.jsonObject) })) })
         // The offset counts rows, so a cut page goes on right after its last row kept, and tells the tables of those rows only.
-        return fitResultList(args, toolAnswer(answer), ROWS) { a, rows ->
+        val ofKept: (JsonObject, JsonArray) -> JsonObject = { a, rows ->
             val kept = rows.mapNotNullTo(HashSet()) { it.jsonObject["relation"]?.jsonObject?.get("key")?.jsonPrimitive?.content }
             nextOffset(offset)(a, rows).withResult(TABLES, JsonArray(a.result()[TABLES]?.jsonArray.orEmpty().filter {
                 it.jsonObject.getValue("relation").jsonObject.getValue("key").jsonPrimitive.content in kept
             }))
         }
+        val fitted = fitResultList(args, trimmed, ROWS, ofKept)
+        val cut = fitted.result()["cutForSize"]?.jsonObject ?: return fitted
+        // The cut counts the tables of every row; those of the rows left out go too, which may leave room for more rows.
+        val all = trimmed.result().getValue(ROWS).jsonArray
+        var best = fitted
+        for (count in cut.getValue("kept").jsonPrimitive.int + 1 until all.size) {
+            val rows = JsonArray(all.take(count))
+            val next = McpAnswers.markCut(ofKept(trimmed.withResult(ROWS, rows), rows), JsonObject(mapOf("kept" to JsonPrimitive(count), "of" to JsonPrimitive(all.size))))
+            if (McpAnswers.length(next) > budget(args)) break
+            best = next
+        }
+        return best
+    }
+
+    /**
+     * A foreign key's [row] without what its relation gives: its `table` (the relation's key without `db:`) and each
+     * column's entity (the relation's key, a dot and the column's name), and its `references` where it is the column's
+     * own name; a column the index does not have is `notIndexed`.
+     */
+    private fun referencingRow(row: JsonObject): JsonObject {
+        val relation = row["relation"]?.jsonObject?.get("key")?.jsonPrimitive?.content
+        val columns = row["columns"]?.jsonArray?.map { item ->
+            val column = item.jsonObject
+            val name = column["name"]?.jsonPrimitive?.content
+            when (column["column"]?.jsonObject?.get("key")?.jsonPrimitive?.content) {
+                null -> JsonObject(column + ("notIndexed" to JsonPrimitive(true)))
+                "$relation.$name" -> JsonObject(column - "column")
+                else -> column
+            }.let { c -> if (c["references"]?.jsonPrimitive?.content == name) JsonObject(c - "references") else c }
+        }
+        val table = row["table"]?.jsonPrimitive?.content
+        val out = if (table != null && relation != null && relation == "db:$table") row - "table" else row
+        return JsonObject(if (columns == null) out else out + ("columns" to JsonArray(columns)))
+    }
+
+    /**
+     * [answer] with each table's primary and unique keys (name, kind, columns) once, as `keys` in its `tables` entry, and
+     * in a row of that table each `childKeys` item reduced to its name, holds and inside. A row of a table the index
+     * does not have keeps its childKeys whole.
+     */
+    private fun withTableKeys(answer: JsonObject): JsonObject {
+        val result = answer.result()
+        val keys = LinkedHashMap<String, LinkedHashMap<String, JsonObject>>()
+        val rows = result.getValue(ROWS).jsonArray.map { item ->
+            val row = item.jsonObject
+            val relation = row["relation"]?.jsonObject?.get("key")?.jsonPrimitive?.content
+            val childKeys = row["childKeys"]?.jsonArray
+            if (relation == null || childKeys == null) return@map row
+            val own = keys.getOrPut(relation) { LinkedHashMap() }
+            JsonObject(row + ("childKeys" to JsonArray(childKeys.map { child ->
+                val fields = child.jsonObject
+                own.getOrPut(fields.getValue("name").jsonPrimitive.content) { JsonObject(fields.filterKeys { it in KEY_FIELDS }) }
+                JsonObject(fields.filterKeys { it !in KEY_FIELDS || it == "name" })
+            })))
+        }
+        val tables = result[TABLES]?.jsonArray?.map { item ->
+            val table = item.jsonObject
+            val own = keys[table["relation"]?.jsonObject?.get("key")?.jsonPrimitive?.content]
+            if (own.isNullOrEmpty()) table else JsonObject(table + ("keys" to JsonArray(own.values.toList())))
+        }
+        val withRows = answer.withResult(ROWS, JsonArray(rows))
+        return if (tables == null) withRows else withRows.withResult(TABLES, JsonArray(tables))
     }
 
     private fun findColumnPlaces(args: Arguments): JsonElement {
@@ -174,10 +237,7 @@ internal class AtlasMcpTools(
         val page = answer.result ?: throw unknownEntity(key)
         // Each row's shown line by its number alone (and in Forms code, the code it is in): an agent reads the code with get_source.
         val lined = toolAnswer(answer).let { a ->
-            a.withResult(
-                ROWS,
-                JsonArray(a.result().getValue(ROWS).jsonArray.map(::shownFlattened))
-            )
+            a.withResult(ROWS, JsonArray(a.result().getValue(ROWS).jsonArray.map(::shownFlattened)))
         }
         // The offset counts rows, so a cut page goes on right after its last row kept.
         return fitResultList(args, together(otherPlaces(lined, concatenated, page.concatenatedCount), set), ROWS, nextOffset(offset))
@@ -262,8 +322,24 @@ internal class AtlasMcpTools(
         val page = read.result ?: throw unknownEntity(key)
         // The occurrence of each row is for a page, which shows its code line; an agent reads the lines with get_source.
         val answer = read.copy(result = page.copy(rows = page.rows.map { it.copy(occurrence = null, occurrenceLine = null, occurrenceCode = null) }))
+        // An equality leaves its operator out, and a column compared with a column the kind of its entity.
+        val trimmed = toolAnswer(answer).let { a ->
+            a.withResult(ROWS, JsonArray(a.result().getValue(ROWS).jsonArray.map { row ->
+                val columns = row.jsonObject["columns"]?.jsonArray ?: return@map row
+                JsonObject(row.jsonObject + ("columns" to JsonArray(columns.map { comparison(it.jsonObject) })))
+            }))
+        }
         // The rows are in a fixed order, so a cut page goes on right after its last row kept.
-        return fitResultList(args, toolAnswer(answer), ROWS, nextOffset(offset))
+        return fitResultList(args, trimmed, ROWS, nextOffset(offset))
+    }
+
+    private fun comparison(column: JsonObject): JsonObject {
+        var out = if (column["operator"] == JsonPrimitive("EQUAL")) column - "operator" else column.toMap()
+        val entity = column["entity"] as? JsonObject
+        if (entity != null && column["comparedWith"] == JsonPrimitive("COLUMN") && entity["kind"] == JsonPrimitive("COLUMN")) {
+            out = out + ("entity" to JsonObject(entity - "kind"))
+        }
+        return JsonObject(out)
     }
 
     private inline fun <reified E : Enum<E>> enumValue(value: String, argument: String): E =
@@ -401,7 +477,7 @@ internal class AtlasMcpTools(
             offset = offset,
             nodes = emptyList(),
             nextOffset = (offset + page.size).takeIf { it < kept.size })
-        val nodes = JsonArray(page.map { impact.node(it) })
+        val nodes = McpAnswers.compact(JsonArray(page.map { impact.node(it) })).jsonArray
         val full = toolAnswer(answer.copy(result = paged)).withResult(NODES, nodes)
         // The nodes are in a fixed order, so a cut page goes on at the offset after its last node kept.
         return fitResultList(args, full, NODES, nextOffset(offset))
@@ -475,6 +551,7 @@ internal class AtlasMcpTools(
 
     private fun getSource(args: Arguments): JsonElement {
         args.string("key")?.let { return entitySource(args, it) }
+        args.string("name")?.let { return entitySource(args, codeByName(it)) }
         val path = args.requiredString("path")
         val line = args.requiredInt("line")
         if (line < 1) throw InvalidQueryException("line must be at least 1")
@@ -483,6 +560,21 @@ internal class AtlasMcpTools(
         // A range is read as asked: no lines around it unless context is given, so going on from nextLine repeats none.
         val context = args.size("context", 0..McpLimits.SOURCE_CONTEXT_MAX, if (endLine != null) 0 else McpLimits.SOURCE_CONTEXT_DEFAULT)
         return sourceLines(args, path, line, endLine, context)
+    }
+
+    /**
+     * The key of the one routine, package, trigger or type [name] gives, as search_entities reads a name exactly (a spec
+     * and its body are one); refused, with their keys, when it gives none or several.
+     */
+    private fun codeByName(name: String): String {
+        val hits = index.searchEntities(name, exact = true, limit = 200).result.rows.filter { it.kind in CODE_KINDS }
+        val own = hits.filter { !it.external }.ifEmpty { hits }
+        val keys = own.groupBy { it.key.removeSuffix("@BODY") }.map { (spec, halves) -> halves.firstOrNull { it.key == spec }?.key ?: halves.first().key }
+        return when (keys.size) {
+            1 -> keys.single()
+            0 -> throw ToolException("No routine, package, trigger or type is named $name; search_entities finds an entity by name.")
+            else -> throw ToolException("$name names ${keys.size} routines; pass the key of one: ${keys.joinToString(", ")}")
+        }
     }
 
     /**
@@ -668,3 +760,9 @@ internal class AtlasMcpTools(
         private val VALUE_TEXT_KINDS = setOf("STRING", "NUMBER", "BOOLEAN", "NAME", "FIELD")
     }
 }
+
+/** The kinds get_source finds by name: those that are code. */
+private val CODE_KINDS = setOf("PROCEDURE", "FUNCTION", "PACKAGE", "TRIGGER", "TYPE", "FORMS_TRIGGER", "FORMS_PROGRAM_UNIT")
+
+/** The fields of a table's key that its `tables` entry gives once, not each row. */
+private val KEY_FIELDS = setOf("name", "kind", "columns")

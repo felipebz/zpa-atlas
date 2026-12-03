@@ -137,14 +137,15 @@ class McpChildTablesTest {
             "${o["trigger"]!!.jsonObject["key"]!!.jsonPrimitive.content} ${o["timing"]!!.jsonPrimitive.content} ${o["event"]!!.jsonPrimitive.content}" +
                 (o["column"]?.jsonObject?.get("key")?.jsonPrimitive?.content?.let { " $it" } ?: "")
         }
-        fun roles(name: String) = table(name)["byRole"]!!.jsonArray.map { "${it.jsonObject["value"]!!.jsonPrimitive.content}=${it.jsonObject["count"]!!.jsonPrimitive.content}" }
+        fun roles(name: String) = table(name)["byRole"]!!.countTexts("=")
         assertThat(events("ORDER_LINES")).containsExactly("db:SHOP.TRG_LINES_BI BEFORE INSERT")
         assertThat(events("ORDER_NOTES")).containsExactly("db:SHOP.TRG_NOTES_AU AFTER DELETE", "db:SHOP.TRG_NOTES_AU AFTER UPDATE db:SHOP.ORDER_NOTES.NOTE_TEXT")
         assertThat(roles("ORDER_NOTES")).contains("SQL_DELETE=1", "SQL_INSERT=1", "SQL_UPDATE=1")
-        assertThat(table("ORDER_LINKS")["triggerEvents"]!!.jsonArray).isEmpty()
+        // A table without triggers: the empty list left out.
+        assertThat(table("ORDER_LINKS")["triggerEvents"]).isNull()
         // A page cut by limit tells the tables of its rows only.
         val page = client.call("find_referencing_keys", args { put("key", "db:SHOP.ORDERS"); put("limit", 2) }).json().jsonObject.result()
-        assertThat(page["tables"]!!.jsonArray).hasSize(page["rows"]!!.jsonArray.map { it.jsonObject["table"] }.distinct().size)
+        assertThat(page["tables"]!!.jsonArray).hasSize(page["rows"]!!.jsonArray.map { it.jsonObject["relation"] }.distinct().size)
     }
 
     @Test
