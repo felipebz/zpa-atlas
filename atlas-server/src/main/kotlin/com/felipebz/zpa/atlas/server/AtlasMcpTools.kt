@@ -152,13 +152,17 @@ internal class AtlasMcpTools(
         val offset = args.int("offset", 0..Int.MAX_VALUE) ?: 0
         val concatenated = args.boolean("concatenated") ?: false
         val verdicts = args.list("verdicts").takeIf { it.isNotEmpty() }?.let(PlaceFilter::verdicts)
-        val filter = PlaceFilter(args.int("size", 1..Int.MAX_VALUE), verdicts, concatenated = concatenated, growing = args.list("growing").toSet())
+        val size = args.int("size", 1..Int.MAX_VALUE)
+        // With together, the set that grows with the column joins growing, read here rather than copied by the agent.
+        val set = if (args.boolean("together") == true) index.growSet(key, size).result ?: throw unknownEntity(key) else null
+        val growing = args.list("growing").toSet() + set?.members.orEmpty().map { it.column.key }
+        val filter = PlaceFilter(size, verdicts, concatenated = concatenated, growing = growing)
         if (args.has("group_by")) {
             val dimensions = args.requiredList("group_by").map { value -> enumValue<PlaceDimension>(value, "group_by") }
             val counted = index.columnPlaceCounts(key, filter, dimensions, offset, args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT))
             val counts = counted.result ?: throw unknownEntity(key)
             // The groups are in a fixed order, so a cut page goes on at the offset after its last group kept.
-            return fitResultList(args, otherPlaces(toolAnswer(counted), concatenated, counts.concatenatedCount), GROUPS, nextOffset(offset))
+            return fitResultList(args, together(otherPlaces(toolAnswer(counted), concatenated, counts.concatenatedCount), set), GROUPS, nextOffset(offset))
         }
         val answer = index.columnPlaces(
             key,
@@ -175,8 +179,15 @@ internal class AtlasMcpTools(
             )
         }
         // The offset counts rows, so a cut page goes on right after its last row kept.
-        return fitResultList(args, otherPlaces(lined, concatenated, page.concatenatedCount), ROWS, nextOffset(offset))
+        return fitResultList(args, together(otherPlaces(lined, concatenated, page.concatenatedCount), set), ROWS, nextOffset(offset))
     }
+
+    /** [answer] saying how big the [set] taken as growing is, and whether it stopped at its bound. */
+    private fun together(answer: JsonObject, set: GrowSet?) = if (set == null) answer else answer.withResult("together", buildJsonObject {
+        put("members", set.members.size)
+        put("rounds", set.rounds)
+        set.stopped?.let { put("stopped", it) }
+    })
 
     // The concatenated places are never left unsaid: thousands of them behind "3 places" would mislead.
     private fun otherPlaces(answer: JsonObject, concatenated: Boolean, count: Int) = if (concatenated || count == 0) answer else answer.withResult(
@@ -189,6 +200,7 @@ internal class AtlasMcpTools(
         val size = args.int("size", 1..Int.MAX_VALUE)
         val hops = args.int("hops", 1..McpLimits.WRITTEN_HOPS_MAX) ?: 1
         val growing = args.list("growing").toSet()
+        if (args.boolean("together") == true) return growSet(args, key, size, offset)
         if (args.has("group_by")) {
             val dimensions = args.requiredList("group_by").map { value -> enumValue<WrittenDimension>(value, "group_by") }
             val counted = index.writtenColumnGroups(key, size, hops, growing, dimensions, offset, args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT))
@@ -206,6 +218,22 @@ internal class AtlasMcpTools(
         }
         // The offset counts rows in a fixed order, so a cut page goes on right after its last row kept.
         return fitResultList(args, rows, ROWS, nextOffset(offset))
+    }
+
+    /** The set that grows with the column [key] to [size], its members [offset] on, a page at a time. */
+    private fun growSet(args: Arguments, key: String, size: Int?, offset: Int): JsonElement {
+        if (args.has("group_by") || args.has("hops") || args.list("growing").isNotEmpty()) {
+            throw InvalidQueryException("together takes neither group_by, hops nor growing: the set follows every link until none joins")
+        }
+        val limit = args.size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT)
+        val answer = index.growSet(key, size)
+        val set = answer.result ?: throw unknownEntity(key)
+        val page = set.members.drop(offset).take(limit)
+        val paged = toolAnswer(answer.copy(result = set.copy(members = page))).withResult("total", JsonPrimitive(set.members.size)).let { a ->
+            if (offset + page.size < set.members.size) a.withResult(NEXT_OFFSET, JsonPrimitive(offset + page.size)) else a
+        }
+        // The members are in a fixed order, so a cut page goes on right after its last member kept.
+        return fitResultList(args, paged, "members", nextOffset(offset))
     }
 
     private fun findKeyLookups(args: Arguments): JsonElement {

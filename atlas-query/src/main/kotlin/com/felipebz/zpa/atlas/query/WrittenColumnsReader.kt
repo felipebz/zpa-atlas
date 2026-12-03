@@ -25,7 +25,7 @@ internal class WrittenColumnsReader(
     private val optionUnit = connection.query("SELECT nls_length_semantics FROM run") { it.getString(1) }.single()
     private val formsCallers = FormsCallers(connection)
 
-    private fun entity(id: Long) = summaries.getOrPut(id) { summary(connection, id) }
+    fun entity(id: Long) = summaries.getOrPut(id) { summary(connection, id) }
 
     /**
      * The columns written from the column [key], [hops] links away at most, [limit] rows from [offset]; null when there
@@ -68,6 +68,33 @@ internal class WrittenColumnsReader(
         )
     }
 
+    /**
+     * The columns written with the value of the column [id], one link away, each with its id, [against] `S`; a column
+     * written with its own value is left out. [notFollowed] counts the writes not followed on.
+     */
+    fun linksFrom(id: Long, against: Against, notFollowed: MutableMap<String, Long>): List<Pair<Long, WrittenColumn>> {
+        val walk = Walk(id, Int.MAX_VALUE, against, emptySet())
+        walk.hop(1, listOf(id))
+        walk.notFollowed.forEach { (reason, count) -> notFollowed.merge(reason, count, Long::plus) }
+        return walk.columns.zip(walk.rows).filter { !it.second.again }
+    }
+
+    /** What a column of [datatype] makes of a value of size `S` ([against]), as a written column's row decides it. */
+    fun verdict(datatype: String?, against: Against): Decided {
+        val size = PlaceVerdicts.size(datatype, optionUnit)
+        return PlaceVerdicts.decide(placeClass(size, false), OwnSize(size?.length, size?.unit), null, against, false)
+    }
+
+    /** The type of a column of [datatype], as a row gives it. */
+    fun columnSize(datatype: String?): ColumnSize = PlaceVerdicts.size(datatype, optionUnit).let { ColumnSize(it?.datatype, it?.length, it?.unit, it?.scale) }
+
+    private fun placeClass(size: TypeSize?, grows: Boolean) = when {
+        grows -> "ANCHORED_TO_COLUMN"
+        size == null -> "UNKNOWN"
+        size.length != null -> "FIXED_SIZE"
+        else -> "NO_SIZE"
+    }
+
     /** The column [key]'s size and the walk of its links, [limit] rows at most; null when there is no such entity. */
     private fun walk(key: String, size: Int?, hops: Int, growing: Set<String>, limit: Int): Pair<TypeSize?, Walk>? {
         val (id, datatype) = connection.query(
@@ -91,6 +118,8 @@ internal class WrittenColumnsReader(
         val rows = ArrayList<WrittenColumn>()
         /** For each of [rows], its writes and the sure ones among them by the path of their file. */
         val writesAt = ArrayList<Map<String, WriteCount>>()
+        /** For each of [rows], the id of its column. */
+        val columns = ArrayList<Long>()
         val notFollowed = TreeMap<String, Long>()
         val full get() = rows.size >= limit
         private val reached = hashSetOf(start)
@@ -111,6 +140,7 @@ internal class WrittenColumnsReader(
                     val again = link.column in before
                     rows += row(link, hop, again, types[link.column], against, link.column in growing)
                     writesAt += link.files.mapKeys { (file, _) -> path(file) }
+                    columns += link.column
                     if (!again) next += link.column
                 }
             }
@@ -543,12 +573,7 @@ internal class WrittenColumnsReader(
      */
     private fun row(link: Link, hop: Int, again: Boolean, datatype: String?, against: Against, grows: Boolean): WrittenColumn {
         val size = PlaceVerdicts.size(datatype, optionUnit)
-        val placeClass = when {
-            grows -> "ANCHORED_TO_COLUMN"
-            size == null -> "UNKNOWN"
-            size.length != null -> "FIXED_SIZE"
-            else -> "NO_SIZE"
-        }
+        val placeClass = placeClass(size, grows)
         val limit = PlaceVerdicts.limit(link.kept, against.size, against.unit).takeIf { placeClass == "FIXED_SIZE" }
         val decided = PlaceVerdicts.decide(placeClass, OwnSize(size?.length, size?.unit), null, against.copy(limit = limit), link.concatenated)
         return WrittenColumn(

@@ -179,6 +179,18 @@ class AtlasIndex(
         }
     }
 
+    /**
+     * The columns that must grow with the column [key] to the size [size] (the column's when null), as [GrowSetReader]
+     * builds them. Null when there is no such entity.
+     */
+    fun growSet(key: String, size: Int? = null): Answer<GrowSet?> {
+        if (size != null && size < 1) throw InvalidQueryException("size must be at least 1")
+        return read(timed = true) { connection, stamp ->
+            val reach = { argumentReach?.takeIf { it.run == stamp }?.result ?: WrittenColumnsReader.argumentReach(connection).also { argumentReach = Answer(stamp, it) } }
+            GrowSetReader(connection, WrittenColumnsReader(connection, reach)).read(key, size)
+        }
+    }
+
     /** [WrittenColumnsReader.argumentReach] last read, with the run it was read from: it scans every argument of the index. */
     @Volatile
     private var argumentReach: Answer<Map<Long, Int>>? = null

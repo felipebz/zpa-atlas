@@ -75,6 +75,11 @@ internal class McpSchemas(private val codes: Codes) {
                 "of a concatenation (a message built from several columns) too, which a column may have thousands of."
         )
         stringArray("growing", GROWING_DESCRIPTION + " A place anchored to one of them (%TYPE) then has verdict FOLLOWS, as one anchored to this column.")
+        boolean(
+            "together",
+            "true: growing also takes every member of the set find_written_columns gives with together true at the same size, " +
+                "read here rather than copied; the answer's together gives its members, rounds and stopped."
+        )
     }
 
     fun findKeyLookups() = schema(listOf("key")) {
@@ -169,6 +174,17 @@ internal class McpSchemas(private val codes: Codes) {
         integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
         size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT, "Rows a page; with group_by, groups a page (at most ${McpLimits.GROUP_MAX}).")
         stringArray("growing", GROWING_DESCRIPTION + " A written column among them has verdict FOLLOWS: it needs no look of its own.")
+        boolean(
+            "together",
+            "true: instead of rows, the set of columns that must grow with this one to size S (size, else its own). Round " +
+                "after round, a column joins when a value of size S does not fit it and, for a column of the set, it is the " +
+                "column its foreign key references (PARENT) or one whose foreign key references it (CHILD), at the same " +
+                "position, or a column written with its value, surely (WRITTEN); a view's column follows its tables and never " +
+                "joins. leftOut: the linked columns that stay out, why FITS (holds S), DOUBTS (written with doubts, does not " +
+                "fit), UNKNOWN (fit not known). notFollowed: writes of the members' values not followed on. stopped: past " +
+                "${GROW_SET_BOUND} columns, or after ${GROW_SET_BUDGET_MILLIS / 1000} s following writes. offset and limit page the " +
+                "members; hops, growing and group_by do not go with it."
+        )
     }
 
     fun getValues() = schema(listOf("key")) {

@@ -13,32 +13,32 @@ import com.felipebz.zpa.atlas.query.AtlasIndex
  */
 internal object McpToolTexts {
     const val INSTRUCTIONS =
-        "zpa-atlas indexes the PL/SQL code of an Oracle database (packages, routines, triggers, " +
-            "tables, columns): who calls, reads or writes what, impact analysis, " +
+        "zpa-atlas indexes the PL/SQL code of an Oracle database (packages, routines, " +
+            "tables, columns): who calls, reads or writes what, impact, " +
             "values passed or written.\n" +
             "Tools:\n" +
             "- search_entities: an entity's key from its name (pack.proc, tab.col).\n" +
             "- get_entity: kind, definitions, members or columns, declaration, docs, views; a routine's " +
             "spec and bodies; a column's datatype, NOT NULL, keys. find_referencing_keys: all foreign keys to them.\n" +
-            "- find_column_places: each variable, parameter or field a column's value is read into, whether each " +
+            "- find_column_places: each variable, parameter or field a column's value is read into, whether it " +
             "holds a size (size, else today's); find_written_columns: " +
-            "the columns written with its value, which must grow too. A change across several columns: pass them " +
-            "as growing to both.\n" +
+            "the columns written with its value, which must grow too; together: all that must grow with it " +
+            "(keys, writes, rounds), which find_column_places together takes as growing.\n" +
             "- find_usages: who uses one entity, following spec, body, members and views; " +
-            "group_usages counts them by routine, file or view.\n" +
-            "- find_key_lookups: what breaks if a table's key is no longer unique: each lookup by it, a duplicate's effect.\n" +
-            "- find_occurrences, group_occurrences: across the code: writes in a package, calls by " +
+            "group_usages counts them by routine, file, view.\n" +
+            "- find_key_lookups: what breaks if a table's key is not unique: each lookup by it, a duplicate's effect.\n" +
+            "- find_occurrences, group_occurrences: across the code: a package's writes, calls by " +
             "name pattern, a CRUD matrix.\n" +
             "- get_values: the values a parameter is passed or a column is written with; then find_value_sites: " +
-            "where one comes from. A column's computation: its writes (group_usages, find_usages with write roles), " +
+            "where one comes from. A column's computation: its writes (group_usages, find_usages, write roles), " +
             "not get_values.\n" +
             "- get_source: lines of a file or an entity, only on the server, not on the local disk.\n" +
-            "- find_impact: callers of callers, up to the entry points.\n" +
+            "- find_impact: callers of callers, to the entry points.\n" +
             "- search_text: other text (XML tags, messages, comments, SQL in strings); scope it with container_name " +
-            "(the package or routine asked) or path.\n" +
+            "(package or routine) or path.\n" +
             "Usual order: a group_ tool, a find_ tool, get_source.\n" +
             "A row's file is path, its line span.startLine (a Forms use without code has none). " +
-            "Null fields are left out, and a display equal to the key. Markers, in result: cutForSize, an " +
+            "Null fields are left out, and a display equal to the key. Markers in result: cutForSize, an " +
             "answer over ${McpAnswers.MAX_CHARS} characters cut (go on from nextAfter, nextOffset or nextLine; a " +
             "lower list limit; lines shortened); capped, a size argument over its maximum answered at it. A refused " +
             "call has isError and {\"error\": message}."
@@ -112,48 +112,48 @@ internal object McpToolTexts {
         "it, writes, reads. $PATHS $KEYS"
 
     const val WRITTEN =
-        "The other columns written with a column's value, which must grow when it grows: needs a COLUMN key. Each row is " +
-            "a column, its type (datatype, length, unit, scale, as find_column_places gives a column's) and how the value " +
-            "gets there, via: SAME_STATEMENT (insert...select, update set b = a, merge), TRIGGER_ROW (:new.a), TARGET " +
-            "(a variable, field, Forms item or global read into, through; a block's own DML " +
-            "has no line), PARAMETER (through the target passed, parameter written; passedThrough: parameters passed on before it, in order), RECORD (a record written whole, " +
-            "its field at the column's position); written (as written); path, line of the first " +
-            "write's value. sure (one write surely carries it), or doubts: TARGET_WRITTEN_ELSEWHERE, " +
-            "TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED (functions, outer first, or a ||), " +
-            "EXPRESSION, TYPE_ONLY (a record's field, by its type alone: no column read into " +
-            "it). verdict: a value of size S (size, else the column's) " +
-            "against the column's type, as find_column_places does (number into text: chars S needs): FITS, SMALLER, UNKNOWN with verdictReason, FOLLOWS (in growing); " +
-            "room (concatenated). viaView: via a view column. parents: columns its foreign keys reference, " +
-            "with type (must grow too). The column itself is " +
-            "left out. notFollowed counts the writes of all rows not followed on: TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND (" +
-            "undecided overload, arguments not taken), CALL_NOT_RESOLVED (no routine), CALLERS_NOT_FOLLOWED (OUT parameter an unbound Forms call reaches), " +
-            "ROUTINE_NOT_INDEXED (no body indexed), FIELD_NOT_KNOWN (element field in an expression), READ_IN_EXPRESSION (argument reading it in one); Oracle's own " +
-            "calls are not counted. A short list is not all. " +
-            "hops 2 or 3 follow each column on (from, hop); again (true only): reached at an earlier hop, not followed " +
-            "again. Rows by hop, column followed on, sure first, a page at a time (nextOffset); total counts all rows. " +
-            "group_by COLUMN, FILE: counts all rows instead: count, writes, sure (as a row: one write is), verdict (worst), totalGroups."
+        "The columns written with a column's value, which must grow when it grows: needs a COLUMN key. Each row: " +
+            "column, type (datatype, length, unit, scale, as find_column_places gives a column's), via: SAME_STATEMENT " +
+            "(insert...select, update set b = a, merge), TRIGGER_ROW (:new.a), TARGET (read into a variable, field, Forms " +
+            "item, global: through; block DML: no line), PARAMETER (target passed, parameter written; passedThrough: " +
+            "earlier ones, in order), RECORD (a record written whole, field at the column's position); written (as " +
+            "written); path, line: first write's value. sure (a write surely carries it) or doubts: " +
+            "TARGET_WRITTEN_ELSEWHERE, TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED (functions, outer first, " +
+            "or ||), EXPRESSION, TYPE_ONLY (a field by type alone, nothing read into it). verdict of size S (size, else " +
+            "the column's), as find_column_places (number to text: chars S needs): FITS, SMALLER, UNKNOWN " +
+            "(verdictReason), FOLLOWS (growing); room (concatenated). viaView: via a view. parents: columns its foreign " +
+            "keys reference, type (grow too). The column itself is left out. notFollowed: all rows' writes not followed: " +
+            "TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND (undecided overload, arguments not taken), CALL_NOT_RESOLVED (no " +
+            "routine), CALLERS_NOT_FOLLOWED (OUT parameter an unbound Forms call reaches), ROUTINE_NOT_INDEXED (no body), " +
+            "FIELD_NOT_KNOWN (element field in expression), READ_IN_EXPRESSION (argument reading it in one); Oracle's " +
+            "calls not counted. A short list is not all. hops 2, 3 follow on (from, hop); again (true only): reached " +
+            "earlier, not followed on. Rows by hop, column followed, sure first, paged (nextOffset), total: all rows. " +
+            "group_by COLUMN, FILE counts instead: count, writes, sure (as a row), verdict (worst), totalGroups. " +
+            "together: the set to grow with it to S: members (column, type, round, reason PARENT|CHILD|WRITTEN, from, " +
+            "foreignKey, path, line), paged, total, rounds, byReason; leftOut (why FITS, DOUBTS, UNKNOWN; verdict, " +
+            "doubts), byWhy; notFollowed; stopped. find_column_places together: it as growing."
 
     const val PLACES =
-        "Where a column's value lands in PL/SQL: needs a COLUMN key. Each row: variable, parameter, field, Forms " +
-            "item, parameter or global it lands in: placeClass, verdict vs a size S (size, else the column's; a number's: " +
-            "digits before the point), and fitsUpTo, largest S it fits (none if S is moot). Rows by verdict, file, line; " +
-            "viaView: via a view; counts per verdict; fitsUpTo: places by largest S; parents: columns its foreign keys " +
-            "reference (type; grow too). group_by TARGET, FILE, VERDICT, COLUMN (read): groups (values, count) of the " +
-            "listed places, totalGroups. placeClass (its verdicts): FIXED_SIZE (length, precision, PLS_INTEGER; Forms " +
-            "number item: Maximum Length): SMALLER, MASKED, FITS, UNKNOWN, OWN_SIZE without S; ANCHORED_ELSEWHERE " +
-            "(another column's %TYPE, typeSource): its size vs S (none: FITS), FOLLOWS in growing; NO_SIZE (NUMBER, CLOB, " +
-            "DATE): FITS; ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor record): FOLLOWS; CALLER_DECIDES (OUT, IN OUT " +
-            "parameter: callers' arguments: rows; callersNotFollowed FORMS_CODE: a call binds none; find_usages on its " +
-            "container): CALLER_DECIDES; UNKNOWN (reason): UNKNOWN. verdict: SMALLER (< S; number into text, Forms number " +
-            "item: < chars S needs, + point, scale; Maximum Length counts no negative sign), MASKED (fits; mask shows " +
-            "maskDigits < S), FITS (>= S, or SUBSTR keeps fit), UNKNOWN, verdictReason UNIT_MISMATCH (< 4 bytes/CHAR), " +
-            "OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (text to number). source: SELECT_INTO, FETCH, RETURNING, " +
-            "ASSIGNMENT, OUT_ARGUMENT, IN_ARGUMENT (argumentOf, routine; callCount, one at callPath:callLine), RETURNED " +
-            "(callCount), BLOCK_QUERY (Forms item; no line). line (where it lands), shownLine (argument, column, target), " +
-            "code, shownCode (their Forms unit, line). declaredType, length, unit (BYTE, CHAR, DIGITS), unitSource " +
+        "Where a column's value lands in PL/SQL: needs a COLUMN key. Each row: variable, parameter, field, Forms item " +
+            "or global it lands in: placeClass, verdict vs size S (size, else the column's; number: digits before the " +
+            "point), and fitsUpTo, largest S it fits (none if S is moot). Rows by verdict, file, line; viaView: via a " +
+            "view; counts per verdict; fitsUpTo: places by largest S; parents: columns its foreign keys reference (type; " +
+            "grow too). group_by TARGET, FILE, VERDICT, COLUMN (read): groups (values, count), totalGroups. placeClass " +
+            "(its verdicts): FIXED_SIZE (length, precision, PLS_INTEGER; Forms number item: Maximum Length): SMALLER, " +
+            "MASKED, FITS, UNKNOWN, OWN_SIZE without S; ANCHORED_ELSEWHERE (another column's %TYPE, typeSource): its size " +
+            "vs S (none: FITS), FOLLOWS in growing (together adds find_written_columns' set; together: its size); NO_SIZE " +
+            "(NUMBER, CLOB, DATE): FITS; ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor record): FOLLOWS; CALLER_DECIDES " +
+            "(OUT, IN OUT parameter: callers' arguments: rows; callersNotFollowed FORMS_CODE: a call binds none; " +
+            "find_usages on its container): CALLER_DECIDES; UNKNOWN (reason): UNKNOWN. verdict: SMALLER (< S; number into " +
+            "text, Forms number item: < chars S needs (+ point, scale; a negative's sign not counted)), MASKED (fits; " +
+            "mask: maskDigits < S), FITS (>= S, or SUBSTR keeps fit), UNKNOWN, verdictReason UNIT_MISMATCH (< 4 " +
+            "bytes/CHAR), OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (text to number). source: SELECT_INTO, FETCH, " +
+            "RETURNING, ASSIGNMENT, OUT_ARGUMENT, IN_ARGUMENT (argumentOf, routine; callCount, one at callPath:callLine), " +
+            "RETURNED (callCount), BLOCK_QUERY (Forms item; no line). line (where it lands), shownLine (argument, column, " +
+            "target), code, shownCode (Forms unit, line). declaredType, length, unit (BYTE, CHAR, DIGITS), unitSource " +
             "(WRITTEN; COMPILED: unitCompiledIn; OPTION: unwritten, optionUnit), comparedSize, comparedUnit, functions " +
-            "(outer first; SUBSTR: kept in keptUnit), concatenated (in a ||; room left). optionUnit (text: bare length's " +
-            "unit), optionSized (places it sizes)."
+            "(outer first; SUBSTR: kept in keptUnit), concatenated (in ||; room left). optionUnit (a bare length's unit), " +
+            "optionSized (places it sizes)."
 
     const val KEY_LOOKUPS =
         "What breaks if a table's key stops being unique: needs the key of a TABLE or VIEW; columns, K, default to its " +
