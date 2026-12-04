@@ -39,7 +39,9 @@ data class UsageFilter(
     val statuses: Set<String>? = null,
     val scope: Set<Scope> = setOf(Scope.SELF),
     val includeCandidates: Boolean = true,
-    val via: UsagePath? = null
+    val via: UsagePath? = null,
+    /** The files whose occurrences are listed ([PathFilter]). */
+    val paths: PathFilter = PathFilter()
 )
 
 /** The container whose uses a page of "who uses" lists: the entity [key], or no container at all (code in no routine) when null. */
@@ -55,7 +57,9 @@ data class ImpactOptions(
     val statuses: Set<String>? = null,
     val include: List<Scope>? = null,
     val maxDepth: Int = 10,
-    val followTriggers: Boolean = true
+    val followTriggers: Boolean = true,
+    /** The files whose uses the walk follows ([PathFilter]): a use in a file left out is no hop. */
+    val paths: PathFilter = PathFilter()
 )
 
 /**

@@ -147,7 +147,7 @@ class McpUsagesTest {
             val refused = client.call("find_occurrences", arguments)
             assertThat(refused.isError).describedAs(arguments.toString()).isTrue()
             assertThat(refused.error()).startsWith("find_occurrences needs at least one filter: entity, entity_kinds, name,")
-                .contains("limit and after are not filters", "group_occurrences")
+                .contains("exclude_paths alone are not filters", "group_occurrences")
         }
         // One filter answers as before.
         assertThat(client.call("find_occurrences", args { put("name", "st_active") }).json())

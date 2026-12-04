@@ -7,6 +7,7 @@ package com.felipebz.zpa.atlas.server
 
 import com.felipebz.zpa.atlas.query.InvalidQueryException
 import com.felipebz.zpa.atlas.query.OccurrenceQuery
+import com.felipebz.zpa.atlas.query.PathFilter
 import kotlinx.serialization.json.*
 
 /**
@@ -81,6 +82,14 @@ internal class Arguments(tool: String, accepted: Set<String>, arguments: JsonObj
 /** A refused call: its message is the error result the agent reads. */
 internal class ToolException(message: String) : RuntimeException(message)
 
+/** The files a tool that lists code keeps (paths) and leaves out (exclude_paths); an empty pattern is refused. */
+internal fun Arguments.paths(): PathFilter {
+    val keep = list("paths")
+    val leaveOut = list("exclude_paths")
+    if ((keep + leaveOut).any { it.isEmpty() }) throw InvalidQueryException("paths and exclude_paths take no empty pattern")
+    return PathFilter(keep, leaveOut)
+}
+
 /** The occurrence filters of find_occurrences and group_occurrences. */
 internal fun Arguments.occurrenceQuery() = OccurrenceQuery(
     entity = string("entity"),
@@ -94,6 +103,7 @@ internal fun Arguments.occurrenceQuery() = OccurrenceQuery(
     containerInside = boolean("container_inside") ?: true,
     unitKinds = list("unit_kinds").toSet(),
     path = string("path"),
+    paths = paths(),
     roles = list("roles").toSet(),
     statuses = list("statuses").toSet(),
     reasons = list("reasons").toSet(),

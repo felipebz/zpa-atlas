@@ -39,7 +39,7 @@ internal class KeyLookupReader(private val connection: Connection) {
     /** The lookups of [key] by [columns] (its primary key when empty) under [filter]; null when there is no such entity. */
     fun page(key: String, columns: List<String>, filter: KeyLookupFilter, offset: Int, limit: Int): KeyLookupPage? {
         val asked = key(key, columns) ?: return null
-        val all = lookups(asked).filter { it.row.coverage in filter.coverage.map { c -> c.name } }
+        val all = kept(asked, filter)
         val byVerdict = LookupVerdict.entries.mapNotNull { v -> all.count { it.verdict == v }.takeIf { it > 0 }?.let { Count(v.name, it.toLong()) } }
         val kept = all.filter { filter.verdicts == null || it.verdict in filter.verdicts }
         val page = kept.drop(offset).take(limit)
@@ -55,7 +55,7 @@ internal class KeyLookupReader(private val connection: Connection) {
     /** The lookups [page] lists for the same arguments, counted by [dimensions]; null when there is no such entity. */
     fun groups(key: String, columns: List<String>, filter: KeyLookupFilter, dimensions: List<LookupDimension>, offset: Int, limit: Int): GroupPage? {
         val asked = key(key, columns) ?: return null
-        val kept = lookups(asked).filter { it.row.coverage in filter.coverage.map { c -> c.name } && (filter.verdicts == null || it.verdict in filter.verdicts) }
+        val kept = kept(asked, filter).filter { filter.verdicts == null || it.verdict in filter.verdicts }
         return groupPage(dimensions.map { it.name }, kept, offset, limit) { lookup ->
             dimensions.map { dimension ->
                 when (dimension) {
@@ -66,6 +66,13 @@ internal class KeyLookupReader(private val connection: Connection) {
                 }
             }
         }
+    }
+
+    /** The lookups of [asked] of the coverages and in the files [filter] keeps, of every verdict. */
+    private fun kept(asked: Key, filter: KeyLookupFilter): List<Lookup> {
+        val paths = filter.paths.paths(connection)
+        val coverage = filter.coverage.map { it.name }
+        return lookups(asked).filter { it.row.coverage in coverage && (paths == null || it.row.path in paths) }
     }
 
     /** The table [key] and `K`: [columns] by name or key, else its primary key. */

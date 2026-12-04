@@ -39,7 +39,12 @@ enum class LookupDimension { VERDICT, ROUTINE, FILE, CAUGHT_BY }
 const val NOT_CAUGHT = "NONE"
 
 /** The lookups to keep: of these [coverage]s, and of these [verdicts] (all when null). */
-data class KeyLookupFilter(val coverage: Set<LookupCoverage> = setOf(LookupCoverage.FULL), val verdicts: Set<LookupVerdict>? = null)
+data class KeyLookupFilter(
+    val coverage: Set<LookupCoverage> = setOf(LookupCoverage.FULL),
+    val verdicts: Set<LookupVerdict>? = null,
+    /** The files whose lookups are listed and counted ([PathFilter]). */
+    val paths: PathFilter = PathFilter()
+)
 
 /**
  * How one column of `K` is compared by the lookup: [comparedWith] (`VARIABLE`, `CURSOR_PARAMETER`, `COLUMN`, `LITERAL`,

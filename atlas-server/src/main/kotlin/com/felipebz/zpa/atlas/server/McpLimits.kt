@@ -32,6 +32,8 @@ internal object McpLimits {
     const val WRITTEN_HOPS_MAX = 3
     /** Members of a together set whose places find_column_places lists with the column's, at most, in the set's order. */
     const val TOGETHER_PLACES_MAX = 300
+    const val DEPENDENCIES_DEFAULT = 50
+    const val DEPENDENCIES_MAX = 200
     const val LOOKUPS_DEFAULT = 50
     const val LOOKUPS_MAX = 200
     const val SOURCE_CONTEXT_DEFAULT = 3

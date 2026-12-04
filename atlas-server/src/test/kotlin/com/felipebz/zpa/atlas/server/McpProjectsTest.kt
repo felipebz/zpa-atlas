@@ -94,6 +94,7 @@ class McpProjectsTest {
         "get_entity" to args { put("key", "db:HR.COMPANY") },
         "find_occurrences" to args { put("container", "db:HR.PACK_PROCESS"); put("limit", 5) },
         "find_usages" to args { put("key", "db:HR.COMPANY") },
+        "find_dependencies" to args { put("key", "db:HR.PACK_PROCESS") },
         "group_usages" to args { put("key", "db:HR.COMPANY"); putJsonArray("group_by") { add(JsonPrimitive("ROLE")) } },
         "group_occurrences" to args { putJsonArray("group_by") { add(JsonPrimitive("ROLE")) }; put("path", "hr/") },
         "get_source" to args { put("path", "hr/pack_process.pkb"); put("line", 10) },
@@ -108,6 +109,7 @@ class McpProjectsTest {
         "get_entity" to args { put("key", "db:BILLING.INVOICE") },
         "find_occurrences" to args { put("entity", "db:BILLING.INVOICE.STATUS") },
         "find_usages" to args { put("key", "db:BILLING.INVOICE") },
+        "find_dependencies" to args { put("key", "db:BILLING.CLOSE_INVOICE(P_ID IN NUMBER)") },
         "group_usages" to args { put("key", "db:BILLING.INVOICE"); putJsonArray("group_by") { add(JsonPrimitive("ROLE")) } },
         "group_occurrences" to args { putJsonArray("group_by") { add(JsonPrimitive("ROLE")) }; put("path", "invoices") },
         "get_source" to args { put("path", "invoices.sql"); put("line", 4) },
@@ -131,7 +133,7 @@ class McpProjectsTest {
             val tools = client.listTools().tools
             assertThat(tools.map { it.name }).containsExactly(
                 "search_entities", "get_entity", "find_referencing_keys", "find_column_places", "find_written_columns", "find_key_lookups", "find_occurrences", "find_usages",
-                "group_usages", "group_occurrences", "get_source",
+                "find_dependencies", "group_usages", "group_occurrences", "get_source",
                 "search_text", "get_values", "find_value_sites", "find_impact", "list_projects"
             )
             for (tool in tools.filter { it.name != "list_projects" }) {

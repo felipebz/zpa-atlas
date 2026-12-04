@@ -257,6 +257,10 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
         val answer = index.keyLookups(call.required("key"), call.list("columns").orEmpty(), filter, call.int("offset") ?: 0, call.int("limit") ?: 100)
         call.respondEntityAnswer(answer)
     }
+    get("/dependencies") {
+        val filter = DependencyFilter(call.list("roles").orEmpty().toSet(), call.list("kinds").orEmpty().toSet())
+        call.respondEntityAnswer(index.dependencies(call.required("key"), filter, call.int("offset") ?: 0, call.int("limit") ?: 100))
+    }
     get("/written-columns") {
         val answer = index.writtenColumns(call.required("key"), call.int("size"), call.int("hops") ?: 1, call.int("offset") ?: 0, call.int("limit") ?: 100,
             call.list("growing")?.toSet().orEmpty())
@@ -275,7 +279,7 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
         call.respondJson(index.occurrenceLines(ids, colors = call.optional("colors")?.toBooleanStrictOrNull() ?: false))
     }
     get("/text") {
-        call.respondJson(index.searchText(call.required("text"), call.optional("path"), call.optional("container"),
+        call.respondJson(index.searchText(call.required("text"), PathFilter(path = call.optional("path")), call.optional("container"),
             call.optional("containerName"), call.long("after"), call.int("limit") ?: 100,
             colors = call.optional("colors")?.toBooleanStrictOrNull() ?: false))
     }

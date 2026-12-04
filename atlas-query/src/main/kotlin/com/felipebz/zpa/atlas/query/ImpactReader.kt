@@ -26,7 +26,9 @@ internal class ImpactReader(private val connection: Connection) {
         offset: Int,
         limit: Int
     ): ImpactGraph? {
-        val (_, statuses, include, maxDepth, followTriggers) = options
+        val (_, statuses, include, maxDepth, followTriggers, paths) = options
+        val files = paths.paths(connection)
+        fun kept(uses: List<Use>) = if (files == null) uses else uses.filter { it.path in files }
         val (rootId, root) = connection.query("SELECT id, key, kind, display, external, name FROM entity WHERE key = ?", listOf(key)) {
             it.getLong(1) to EntitySummary(it.getString(2), it.getString(3), it.getString(4), it.getInt(5) == 1, it.getString(6))
         }.singleOrNull() ?: return null
@@ -54,12 +56,12 @@ internal class ImpactReader(private val connection: Connection) {
         } else {
             emptyList()
         }
-        val first = firstUses + firing
+        val first = kept(firstUses + firing)
         var frontier = walk.reach(first, 1, resolve(first))
 
         for (depth in 1 until maxDepth) {
             if (frontier.isEmpty()) break
-            val uses = usesOf(frontier)
+            val uses = kept(usesOf(frontier))
             for (node in frontier) node.read = true
             frontier = walk.reach(uses, depth + 1, resolve(uses))
         }

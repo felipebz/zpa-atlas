@@ -35,7 +35,7 @@ class TextSearchTest {
     }
 
     private fun search(text: String, path: String? = null, container: String? = null, containerName: String? = null, after: Long? = null, limit: Int = 100) =
-        index.searchText(text, path, container, containerName, after, limit).result
+        index.searchText(text, PathFilter(path = path), container, containerName, after, limit).result
 
     private fun TextPage.lines() = rows.map { "${it.path}:${it.line} ${it.entity?.key ?: "-"}" }
 

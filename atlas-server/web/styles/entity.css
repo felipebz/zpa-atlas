@@ -291,3 +291,18 @@ ul.cols li { break-inside: avoid; }
 .lk-cols li { overflow-wrap: anywhere; }
 .lk-code { margin-top: 2px; min-width: 0; }
 @media (max-width: 640px) { .lk-where { flex-basis: 100%; } }
+.dep-kinds, .dep-roles { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: var(--fs-s); }
+.dep-kinds { margin-bottom: 10px; }
+.dep-kinds .count, .dep-roles .count, .dep-count { font-variant-numeric: tabular-nums; font-weight: 600; }
+.dep-undecided { margin-bottom: 10px; font-size: var(--fs-s); }
+.dep-undecided p { margin: 0 0 2px; color: var(--muted); }
+.dep-undecided ul { list-style: none; margin: 0; padding: 0; }
+.dep-names { overflow-wrap: anywhere; }
+.dep-rows { list-style: none; margin: 0; padding: 0; }
+.dep-row { padding: 6px 0; border-top: 1px solid var(--border); }
+.dep-head { overflow-wrap: anywhere; }
+.dep-members { list-style: none; margin: 4px 0 0; padding: 0 0 0 16px; font-size: var(--fs-s); }
+.dep-members > li { padding: 2px 0; overflow-wrap: anywhere; }
+.dep-members .dep-roles { display: inline-flex; margin: 0 0 0 8px; vertical-align: baseline; }
+@media (max-width: 640px) { .dep-members .dep-roles { display: flex; margin-left: 0; } }
+.dep-builtins { margin: 0 0 10px; font-size: var(--fs-s); }

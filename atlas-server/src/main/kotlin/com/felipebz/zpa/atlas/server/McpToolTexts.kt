@@ -13,34 +13,33 @@ import com.felipebz.zpa.atlas.query.AtlasIndex
  */
 internal object McpToolTexts {
     const val INSTRUCTIONS =
-        "zpa-atlas indexes Oracle PL/SQL (packages, routines, tables, columns): who calls, reads, writes what, " +
-            "with what values.\n" +
-            "- search_entities: a key from a name (pack.proc, tab.col).\n" +
-            "- get_entity: kind, definitions (a routine's spec and bodies), members, columns, declaration, docs, " +
-            "views; a column's datatype, NOT NULL, keys. find_referencing_keys: foreign keys to them.\n" +
+        "zpa-atlas indexes Oracle PL/SQL (packages, routines, tables, columns): who calls, reads, writes " +
+            "what, with what values.\n" +
+            "- search_entities: key from name (pack.proc, tab.col).\n" +
+            "- get_entity: kind, definitions (routine spec, bodies), members, columns, declaration, docs, views; " +
+            "a column's datatype, NOT NULL, keys. find_referencing_keys: foreign keys to them.\n" +
             "- find_column_places: where a column's value lands, whether each holds a size (size, else today's); " +
-            "find_written_columns: columns written with it (grow too); together: all that grows with it (keys, writes, " +
-            "rounds), whose places find_column_places together lists.\n" +
-            "- find_usages: who uses an entity (spec, body, members, views); group_usages: counts by routine, file, " +
-            "view.\n" +
+            "find_written_columns: columns written with it (grow too); together: all growing with it (keys, " +
+            "writes, rounds), their places: find_column_places together.\n" +
+            "- find_usages: who uses an entity (spec, body, members, views); group_usages: counts by routine, " +
+            "file, view; find_dependencies: what it uses. find_impact: callers' callers to entry points.\n" +
             "- find_key_lookups: each lookup by a table's key, a duplicate's effect.\n" +
-            "- find_occurrences, group_occurrences: across the code (a package's writes, calls by name pattern, CRUD " +
+            "- find_occurrences, group_occurrences: across code (a package's writes, calls by name pattern, CRUD " +
             "matrix).\n" +
             "- get_values: values a parameter or column gets; find_value_sites: where one comes from. A column's " +
             "computation: its writes (group_usages, find_usages with write roles), not get_values.\n" +
-            "- get_source: lines of a file, an entity (key) or a routine (name), only on the server, not on the local " +
+            "- get_source: lines of a file, entity (key) or routine (name), only on the server, not on the local " +
             "disk.\n" +
-            "- find_impact: callers' callers to entry points.\n" +
-            "- search_text: other text (XML tags, messages, comments, SQL strings), scoped by container_name (package " +
-            "or routine) or path.\n" +
+            "- search_text: other text (XML tags, messages, comments, SQL strings), scoped by container_name " +
+            "(package, routine), path.\n" +
+            "- paths keeps, exclude_paths drops files (tests) in code lists; uncounted.\n" +
             "Order: group_ tool, find_ tool, get_source.\n" +
-            "A row's file: path; its line: span.startLine (none for Forms use without code). Left out: nulls; false " +
-            "and [] in list items; an entity's display if key minus db:/forms:, name if its key ends so, external " +
-            "false. An entity without key is in the row's container (else routine): key = that key.name; a code " +
-            "without key is in that unit. A type may be its datatype; counts are {value: count}. Result: cutForSize, " +
-            "an answer cut at ${McpAnswers.MAX_CHARS} chars (go on: nextAfter, nextOffset, nextLine; lower list limit; " +
-            "lines shortened); capped: a size argument answered at its maximum. A refused call: isError, {\"error\": " +
-            "message}."
+            "Row file: path, line: span.startLine (none: Forms use, no code). Left out: nulls; false, [] in list " +
+            "items; an entity's display if key minus db:/forms:, name if key ends so, external false. Keyless " +
+            "entity: in the row's container (else routine), key = that key.name; keyless code: in that unit. A " +
+            "type may be its datatype; counts: {value: count}. Result: cutForSize: cut at ${McpAnswers.MAX_CHARS} " +
+            "chars (go on: nextAfter/nextOffset/nextLine; lower list limit; lines cut); capped: a size argument " +
+            "at its maximum. Refused: isError, {\"error\": message}."
 
     const val NARROW = "The whole index was searched: pass the package or routine name as container_name, or a " +
         "file or folder as path, to search only there."
@@ -49,6 +48,10 @@ internal object McpToolTexts {
     private const val NOT_ANSWERED =
         "Not indexed: reports, Forms menus and object libraries, and code outside the indexed sources; dynamic SQL is partial. " +
             "A status other than RESOLVED means the index is not sure: say so in the answer."
+
+    private const val PATH_FILTER =
+        "paths keeps some files, exclude_paths leaves some out (tests), each path prefixes or * patterns; what they " +
+            "leave out is not counted."
 
     private const val PATHS =
         "Its paths are on the server, relative to its sources folder: read the text with get_source, not from a local disk."
@@ -222,12 +225,33 @@ internal object McpToolTexts {
         "it calls back, so only outside code can; for a trigger, nothing writes its table), TRIGGER (a system trigger, " +
         "or follow_triggers=false; trigger gives table and events), PACKAGE_LEVEL (package initialization or " +
         "declarations, not followed), DEPTH_LIMIT, NO_CONTAINER (a script file). levels counts nodes per depth and " +
-        "stops per reason. A page at a time (nextOffset). $PATHS"
+        "stops per reason. A page at a time (nextOffset). $PATHS $PATH_FILTER A use in a file left out is no hop."
 
     private const val GROUP_VALUES =
         "Each group's values, one per dimension: entity (ENTITY, CONTAINER), unit and path (UNIT), path (FILE), " +
             "valueKind and text (VALUE), text otherwise. A STATEMENT_KIND without text: in no SQL statement; with a " +
             "SQL_ role, a Forms block's own query or DML (origin FORMS_IMPLICIT)."
+
+    const val DEPENDENCIES =
+        "What one entity uses, the other way round from find_usages: needs its key (a package, routine, type, " +
+            "trigger, view, cursor, Forms module or object). Only what is outside it: a use of itself, its spec " +
+            "or body, its members, locals and parameters, and its own definitions are left out (find_occurrences " +
+            "with container lists those too). undecided: uses UNRESOLVED, AMBIGUOUS or DYNAMIC (dynamic SQL not " +
+            "read, or read with gaps), or with no entity, by status, with reasons {reason: count} and names " +
+            "(written, count, an AMBIGUOUS one's candidates; nameCount counts all): what it uses may be more. A " +
+            "dynamic statement whose text was read whole is not counted: what it uses is in the rows. Each row: " +
+            "entity used, count (its uses and its members'), roles {role: count}, statuses and origins other than " +
+            "RESOLVED and STATIC (DYNAMIC_LITERAL: read from the text of dynamic SQL), members: what it contains " +
+            "that is used, each with count and roles (a table's columns, a package's routines; a package holding " +
+            "this entity lists none: its members are rows). Rows by count, a page at a time (nextOffset); total " +
+            "counts rows, uses every use counted, byStatus and byOrigin those uses, byKind the entities listed " +
+            "(rows and members). builtIns: calls of Oracle built-ins and supplied packages the sources do not " +
+            "declare (reason ORACLE_BUILT_IN), count and names. usesIncomplete: its entities whose uses may be " +
+            "incomplete (key, reasons): names their code hides are not counted either. container: where its code " +
+            "is (a routine's body); the lines behind a row: find_occurrences with that container, entity the " +
+            "row's key, inside true, statuses RESOLVED, UNVERIFIED, EXTERNAL and PARTIAL_SOURCE, roles as wanted " +
+            "(a member: its key, inside false). A table, column, variable or other kind without code is refused. " +
+            "$PATHS"
 
     const val GROUP_USAGES = "Counts who uses one entity, by routine, file or view: needs key and group_by (one to three " +
         "dimensions, as in group_occurrences). The rows find_usages lists for the same arguments, grouped; ENTITY is " +
@@ -235,7 +259,7 @@ internal object McpToolTexts {
         "table through views, by view and routine, in one call: key the table, include [VIEWS], via THROUGH_VIEWS, " +
         "group_by ENTITY, CONTAINER. For a table, CHILDREN with VIEWS also follows the view columns computed from its " +
         "columns. include defaults by kind as in find_usages; the answer's included lists what was followed. A page at a " +
-        "time (nextOffset). $GROUP_VALUES"
+        "time (nextOffset). $GROUP_VALUES $PATH_FILTER"
 
     private const val VALUE_WHY =
         "Use it, not the value_kind and value filters of find_occurrences, for one parameter or column: those " +
@@ -275,7 +299,7 @@ internal object McpToolTexts {
         "arguments keeps only the argument bound to that parameter (or to its spec or body twin): the call's other " +
         "arguments are left out. A column's row is whole, with the values written. An argument or value that is a " +
         "NAME or FIELD carries entity, field, column and columnReason as get_values groups do. " +
-        "Any other kind of entity is refused. $PATHS"
+        "Any other kind of entity is refused. $PATHS $PATH_FILTER"
 
     const val GROUP = "Counts occurrences across the code, by routine, entity, role, file, status or value: needs group_by " +
         "(one to three dimensions); takes the filters of find_occurrences, and without any it counts the whole index " +
@@ -283,7 +307,7 @@ internal object McpToolTexts {
         "SQL_SELECT, SQL_INSERT, SQL_UPDATE, SQL_DELETE, group_by CONTAINER, ENTITY, ROLE. ROLE counts an occurrence " +
         "once per role. A group value without entity is an occurrence tied to no entity; add STATUS to group_by to " +
         "tell proven occurrences from the others. To follow an entity's spec or body, contents or views, use " +
-        "group_usages. $GROUP_VALUES $STATUSES $NOT_ANSWERED"
+        "group_usages. $GROUP_VALUES $PATH_FILTER $STATUSES $NOT_ANSWERED"
 
     const val TEXT = "Lines of the indexed sources that contain a piece of text, without case: needs text. For text that is " +
         "not an entity or a value: an XML tag ('<vFixTag>' or XMLElement(\"vFixTag\")), a message, a comment, SQL inside " +
@@ -295,7 +319,7 @@ internal object McpToolTexts {
         "combine with AND, a container with its contents. Each row: path, line, text, and entity, the innermost " +
         "package, routine, trigger, view, type or cursor the line is in, when known; stale is true when the file " +
         "changed since indexing. Rows in file and line order, a page at a time (nextAfter); total counts every line " +
-        "found. $PATHS"
+        "found. $PATHS $PATH_FILTER"
 
     const val SOURCE = "The text of an indexed file: needs path and line, or key, or name, as another answer gives them. With name (pack.proc, " +
         "proc, as search_entities reads it), the routine, package, trigger or type it names, as with its key; several " +

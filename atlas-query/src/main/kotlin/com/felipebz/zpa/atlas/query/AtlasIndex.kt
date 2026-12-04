@@ -364,6 +364,24 @@ class AtlasIndex(
         }
     }
 
+    /**
+     * What the entity [key] uses: the entities outside it that its code names, the other way round from [occurrences].
+     * Its code is that of the entity and its body (a routine's spec has none of its own), with everything they contain;
+     * a use there of its own entities (itself, its spec or body, its members, locals and parameters) is left out, a use
+     * no entity was decided for is counted in [DependencyPage.undecided]. A column is listed under its table or view, a
+     * member under its package or type. Rows by count, [offset] and [limit] paging them; null when there is no such
+     * entity.
+     *
+     * @throws InvalidQueryException for an entity that holds no code (a table, a column, a variable), which uses nothing
+     */
+    fun dependencies(key: String, filter: DependencyFilter = DependencyFilter(), offset: Int = 0, limit: Int = 100): Answer<DependencyPage?> {
+        checkOffset(offset)
+        if (limit !in 1..1000) throw InvalidQueryException("limit must be between 1 and 1000")
+        filter.roles.firstOrNull { it !in ROLES }?.let { throw InvalidQueryException("Unknown role: $it") }
+        filter.kinds.firstOrNull { it !in ENTITY_KINDS }?.let { throw InvalidQueryException("Unknown kind: $it") }
+        return read(timed = true) { connection, _ -> DependencyReader(connection).dependencies(key, filter, offset, limit) }
+    }
+
     /** The roles a usage filter keeps: [roles], else every usage role; an unknown role or status is an error. */
     private fun usageRoles(roles: Set<String>?, statuses: Set<String>?): Set<String> {
         roles?.firstOrNull { it !in ROLES }?.let { throw InvalidQueryException("Unknown role: $it") }
@@ -390,7 +408,7 @@ class AtlasIndex(
      * a `NAME` is grouped by what it names (the entity, the field, the column a row record's field stands for) as well as
      * by the name as written. Empty for any other kind; null when there is no such entity.
      */
-    fun values(key: String): Answer<List<ValueGroup>?> = read { connection, _ -> UsageReader(connection).values(key) }
+    fun values(key: String, paths: PathFilter = PathFilter()): Answer<List<ValueGroup>?> = read { connection, _ -> UsageReader(connection).values(key, paths) }
 
     /**
      * The calls or writes that give [key] the value [value] (of [valueKind]; ignored for `NULL`, `BIND`, `EXPRESSION` and
@@ -399,14 +417,15 @@ class AtlasIndex(
      * names nothing lists none of the values of the same name that name something. Null when there is no such entity.
      */
     fun valueSites(
-        key: String, valueKind: String, value: String?, after: Long? = null, limit: Int = 100, name: NameGroup = NameGroup()
+        key: String, valueKind: String, value: String?, after: Long? = null, limit: Int = 100, name: NameGroup = NameGroup(),
+        paths: PathFilter = PathFilter()
     ): Answer<OccurrencePage?> {
         if (limit !in 1..500) throw InvalidQueryException(LIMIT_UP_TO_500)
         if (valueKind !in VALUE_KINDS) throw InvalidQueryException("Unknown value kind: $valueKind")
         val anyValue = valueKind in VALUES_UNSHOWN
         if (!anyValue && value == null) throw InvalidQueryException("Missing parameter: value")
         val match = UsageReader.ValueMatch(valueKind, value, anyValue, name)
-        return read { connection, _ -> UsageReader(connection).valueSites(key, match, after, limit) }
+        return read { connection, _ -> UsageReader(connection).valueSites(key, match, after, limit, paths) }
     }
 
     /** The units lines [line] to [endLine] of [path] are in ([SourceReader.lineUnits]): empty for a file not indexed. */
@@ -471,7 +490,7 @@ class AtlasIndex(
      * The lines of the indexed files that contain [text], a literal piece of text compared without case (`*` and every
      * other character stand for themselves), in file and line order. The text is the one the indexer decoded, whole
      * files with comments, strings and inactive conditional branches; one line at a time, so a text that spans a line
-     * break is never found. [path] (a prefix, or a pattern with `*`), [container] (a key) and [containerName] (a dotted
+     * break is never found. [paths] (the files kept), [container] (a key) and [containerName] (a dotted
      * name) narrow it, a container with its contents; [TextPage.wholeIndex] says none was given. With [colors], each
      * row carries its line's colors ([TextHit.colors]); none when there is no colorer.
      *
@@ -479,7 +498,7 @@ class AtlasIndex(
      */
     fun searchText(
         text: String,
-        path: String? = null,
+        paths: PathFilter = PathFilter(),
         container: String? = null,
         containerName: String? = null,
         after: Long? = null,
@@ -493,7 +512,7 @@ class AtlasIndex(
             throw InvalidQueryException("containerName has more than ${OccurrenceQuerySql.MAX_SEGMENTS} segments")
         }
         return read(timed = true) { connection, _ ->
-            TextSearchReader(connection, sourcesRoot, moduleTexts).search(text, path, container, containerName, after, limit, colorer.takeIf { colors })
+            TextSearchReader(connection, sourcesRoot, moduleTexts).search(text, paths, container, containerName, after, limit, colorer.takeIf { colors })
         }
     }
 

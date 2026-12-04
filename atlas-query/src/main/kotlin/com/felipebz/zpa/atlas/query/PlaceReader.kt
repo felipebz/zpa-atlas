@@ -233,7 +233,8 @@ internal class PlaceReader(private val connection: Connection) {
             listOf(read, read)
         ) { rs -> row(rs, optionUnit, size, column, growing) }.let(::shared)
         val words = filter.text?.lowercase(Locale.ROOT)?.split(WHITESPACE)?.filter { it.isNotEmpty() }.orEmpty()
-        val matching = rows.filter { matches(it, filter, words) }
+        val files = filter.paths.paths(connection)
+        val matching = rows.filter { (files == null || it.place.path in files) && matches(it, filter, words) }
         val filtered = if (filter.concatenated) matching else matching.filter { !it.place.concatenated }
         val byVerdict = filtered.groupingBy { it.place.verdict }.eachCount()
         // OWN_SIZE only without a size to compare with; MASKED, of Forms numeric items with a mask, only when a place has it.

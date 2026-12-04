@@ -108,9 +108,9 @@ internal class OccurrenceQuerySql(query: OccurrenceQuery, entityId: Long?, conta
             conditions += "o.unit_id IN (SELECT id FROM unit WHERE kind IN (${marks(query.unitKinds.size)}))"
             conditionParameters.addAll(query.unitKinds.sorted())
         }
-        if (query.path != null) {
-            conditions += "o.file_id IN (SELECT id FROM source_file WHERE path LIKE ? ESCAPE '\\')"
-            conditionParameters += if ('*' in query.path) pattern(query.path) else escapeLike(query.path) + "%"
+        query.paths.copy(path = query.path).fileCondition("o.file_id")?.let { (condition, parameters) ->
+            conditions += condition
+            conditionParameters.addAll(parameters)
         }
         if (query.roles.isNotEmpty()) {
             conditions += query.roles.sorted().joinToString(" OR ", "(", ")") { "(',' || o.roles || ',') LIKE ?" }

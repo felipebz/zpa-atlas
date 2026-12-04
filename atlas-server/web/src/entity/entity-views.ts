@@ -3,9 +3,9 @@ import {withParams} from "../shared/url-state";
 // The views of an entity's page, one question each, without the page: which ones an entity has, which one opens
 // first, and the address that names the one shown.
 
-export type EntityView = "overview" | "uses" | "code" | "reads" | "flow" | "size" | "lookups" | "impact";
+export type EntityView = "overview" | "uses" | "depends" | "code" | "reads" | "flow" | "size" | "lookups" | "impact";
 
-export const VIEWS: EntityView[] = ["overview", "uses", "code", "reads", "flow", "size", "lookups", "impact"];
+export const VIEWS: EntityView[] = ["overview", "uses", "depends", "code", "reads", "flow", "size", "lookups", "impact"];
 
 /** The kinds a statement looks up by their columns: their page lists those lookups. */
 export const LOOKED_UP_KINDS = new Set(["TABLE", "VIEW", "MATERIALIZED_VIEW", "OBJECT_TABLE"]);

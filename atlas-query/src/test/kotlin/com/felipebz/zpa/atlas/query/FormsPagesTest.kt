@@ -171,7 +171,7 @@ class FormsPagesTest {
             CodeAt("forms:DEMO0002/BL_EMPLOYEES", 1, "PACKAGE"), CodeAt("forms:DEMO0002/BL_EMPLOYEES", 1, "PACKAGE_BODY")
         )
         // The text search says it too.
-        val hit = index.searchText("BL_EMPLOYEES", path = "demo0002_fmb.xml").result.rows.first { it.code?.key == "forms:DEMO0002/BL_EMPLOYEES" }
+        val hit = index.searchText("BL_EMPLOYEES", PathFilter(path = "demo0002_fmb.xml")).result.rows.first { it.code?.key == "forms:DEMO0002/BL_EMPLOYEES" }
         assertThat(lineOf(hit.code!!)).containsIgnoringCase("BL_EMPLOYEES")
     }
 

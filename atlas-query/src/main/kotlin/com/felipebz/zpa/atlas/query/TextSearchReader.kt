@@ -16,14 +16,16 @@ import java.sql.Connection
 internal class TextSearchReader(private val connection: Connection, private val sourcesRoot: Path?, private val moduleTexts: ModuleTexts? = null) {
 
     /** [AtlasIndex.searchText] after its checks; with [colorer], each row's colors. */
-    fun search(text: String, path: String?, container: String?, containerName: String?, after: Long?, limit: Int, colorer: CodeColorer?): TextPage {
+    fun search(
+        text: String, paths: PathFilter, container: String?, containerName: String?, after: Long?, limit: Int, colorer: CodeColorer?
+    ): TextPage {
         val ctes = ArrayList<String>()
         val cteParameters = ArrayList<Any?>()
         val conditions = arrayListOf("source_line MATCH ?")
         val parameters = arrayListOf<Any?>("\"" + text.replace("\"", "\"\"") + "\"")
-        if (path != null) {
-            conditions += "file_id IN (SELECT id FROM source_file WHERE path LIKE ? ESCAPE '\\')"
-            parameters += if ('*' in path) OccurrenceQuerySql.pattern(path) else OccurrenceQuerySql.escapeLike(path) + "%"
+        paths.fileCondition("file_id")?.let { (condition, values) ->
+            conditions += condition
+            parameters.addAll(values)
         }
         if (container != null) {
             val id = connection.query("SELECT id FROM entity WHERE key = ?", listOf(container)) { it.getLong(1) }.singleOrNull()
@@ -68,7 +70,7 @@ internal class TextSearchReader(private val connection: Connection, private val 
             page.map { hit -> hit.copy(stale = served.getValue(hit.path)?.stale, colors = colors?.get(hit.id)) },
             if (found.size > limit) page.last().id else null,
             total,
-            wholeIndex = path == null && container == null && containerName == null,
+            wholeIndex = paths.isEmpty && container == null && containerName == null,
             files = files,
             fileLines = fileLines
         )

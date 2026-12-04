@@ -78,7 +78,8 @@ internal class UsageReader(private val connection: Connection) {
      * [roleFilter] (its roles, checked) and its statuses; null when there is no such entity.
      */
     internal fun usageHits(key: String, roleFilter: Set<String>, filter: UsageFilter): Pair<List<Hit>, List<Hit>>? {
-        val (_, statuses, scope, includeCandidates, via) = filter
+        val (_, statuses, scope, includeCandidates, via, paths) = filter
+        val files = paths.fileCondition("o.file_id")
         if (connection.query("SELECT 1 FROM entity WHERE key = ?", listOf(key)) { 1 }.isEmpty()) return null
         // UNION, not UNION ALL, in the recursive CTEs: an entity already in the set is not followed again (no cycles).
         val hits = connection.query(
@@ -106,9 +107,10 @@ internal class UsageReader(private val connection: Connection) {
                SELECT h.oid, h.matched, h.via_candidate, h.matched NOT IN (SELECT id FROM scope), o.roles, o.status,
                       u.entity_id IS NOT NULL AND u.entity_id IN (SELECT id FROM self), o.container_entity_id
                FROM hits h JOIN occurrence o ON o.id = h.oid LEFT JOIN unit u ON u.id = o.unit_id
+               ${files?.let { "WHERE ${it.first}" } ?: ""}
                ORDER BY h.oid""",
             listOf(key, Scope.IMPLEMENTATIONS in scope, Scope.IMPLEMENTATIONS in scope, Scope.IMPLEMENTATIONS in scope, Scope.CHILDREN in scope,
-                Scope.VIEWS in scope, Scope.VIEWS in scope, includeCandidates)
+                Scope.VIEWS in scope, Scope.VIEWS in scope, includeCandidates) + files?.second.orEmpty()
         ) { Hit(it.getLong(1), it.getLong(2), it.getInt(3) == 1, it.getInt(4) == 1, roles(it.getString(5)), it.getString(6), it.getInt(7) == 1, longOrNull(it, 8)) }
             .groupBy { it.id }.values.map { it.minWith(hitPreference) }
             .filter { via == null || it.viaView == (via == UsagePath.THROUGH_VIEWS) }
@@ -116,8 +118,8 @@ internal class UsageReader(private val connection: Connection) {
         return hits to filtered
     }
 
-    fun values(key: String): List<ValueGroup>? {
-        val source = valueSource(key) ?: return null
+    fun values(key: String, paths: PathFilter = PathFilter()): List<ValueGroup>? {
+        val source = valueSource(key, paths) ?: return null
         val summaries = HashMap<Long, EntitySummary>()
         fun entityOf(id: Long?): EntitySummary? = id?.let { summaries.getOrPut(it) { summary(connection, it) } }
         return connection.query(
@@ -135,8 +137,8 @@ internal class UsageReader(private val connection: Connection) {
     class ValueMatch(val valueKind: String, val value: String?, val anyValue: Boolean, val name: NameGroup)
 
     /** [AtlasIndex.valueSites] after its checks. */
-    fun valueSites(key: String, match: ValueMatch, after: Long?, limit: Int): OccurrencePage? {
-        val source = valueSource(key) ?: return null
+    fun valueSites(key: String, match: ValueMatch, after: Long?, limit: Int, paths: PathFilter = PathFilter()): OccurrencePage? {
+        val source = valueSource(key, paths) ?: return null
         val hits = connection.query(
             """SELECT DISTINCT o.id, o.entity_id, o.roles, o.status FROM (${source.sql}) v JOIN occurrence o ON o.id = v.occurrence_id
                WHERE v.value_kind = ? AND (? OR v.value = ?)
@@ -204,7 +206,12 @@ internal class UsageReader(private val connection: Connection) {
     /** The rows `(occurrence_id, value_kind, value, entity_id, field, column_id, column_reason)` of the values [values] reads for an entity. */
     private class ValueSource(val sql: String, val parameters: List<Any?>)
 
-    /** The values of the entity [key] by its kind; null when there is no such entity. */
+    /** The values of the entity [key] by its kind, in the files [paths] keeps; null when there is no such entity. */
+    private fun valueSource(key: String, paths: PathFilter): ValueSource? = valueSource(key)?.let { source ->
+        val (condition, parameters) = paths.fileCondition("o.file_id") ?: return@let source
+        ValueSource("SELECT v.* FROM (${source.sql}) v JOIN occurrence o ON o.id = v.occurrence_id WHERE $condition", source.parameters + parameters)
+    }
+
     private fun valueSource(key: String): ValueSource? {
         val (id, kind) = connection.query("SELECT id, kind FROM entity WHERE key = ?", listOf(key)) { it.getLong(1) to it.getString(2) }.singleOrNull() ?: return null
         return when (kind) {

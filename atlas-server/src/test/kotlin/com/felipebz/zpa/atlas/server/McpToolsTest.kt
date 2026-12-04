@@ -31,11 +31,11 @@ class McpToolsTest {
         assertThat(client.serverVersion!!.version).matches("\\d+\\.\\d+\\.\\d+.*")
         val tools = client.listTools().tools.associateBy { it.name }
         assertThat(tools.keys).containsExactlyInAnyOrder("search_entities", "get_entity", "find_referencing_keys", "find_column_places", "find_written_columns", "find_key_lookups", "find_occurrences",
-            "find_usages", "group_occurrences", "group_usages", "get_source", "get_values", "find_value_sites", "find_impact", "search_text")
+            "find_usages", "find_dependencies", "group_occurrences", "group_usages", "get_source", "get_values", "find_value_sites", "find_impact", "search_text")
         assertThat(tools.mapValues { it.value.inputSchema.required.orEmpty() }).isEqualTo(mapOf(
             "search_entities" to listOf("name"), "get_entity" to listOf("key"), "find_referencing_keys" to listOf("key"), "find_column_places" to listOf("key"), "find_written_columns" to listOf("key"),
             "find_key_lookups" to listOf("key"), "find_occurrences" to emptyList(),
-            "find_usages" to listOf("key"), "group_occurrences" to listOf("group_by"), "group_usages" to listOf("key", "group_by"), "get_source" to emptyList(),
+            "find_usages" to listOf("key"), "find_dependencies" to listOf("key"), "group_occurrences" to listOf("group_by"), "group_usages" to listOf("key", "group_by"), "get_source" to emptyList(),
             "get_values" to listOf("key"), "find_value_sites" to listOf("key", "value_kind"), "find_impact" to listOf("key"), "search_text" to listOf("text")
         ))
         assertThat(tools.values).allMatch { it.annotations?.readOnlyHint == true }
@@ -84,7 +84,7 @@ class McpToolsTest {
     fun `the instructions and the tools that give paths say the sources are read on the server with get_source`() = mcp { client ->
         assertThat(client.serverInstructions!!).contains("get_source", "only on the server", "not on the local disk")
         val tools = client.listTools().tools.associateBy { it.name }
-        for (name in listOf("get_entity", "find_occurrences", "find_usages", "find_value_sites", "find_impact")) {
+        for (name in listOf("get_entity", "find_occurrences", "find_usages", "find_dependencies", "find_value_sites", "find_impact")) {
             assertThat(tools.getValue(name).description).describedAs(name).contains("on the server", "get_source", "not from a local disk")
         }
         assertThat(tools.getValue("get_source").description).contains("on the server, not on the local disk")

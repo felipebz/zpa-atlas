@@ -159,7 +159,9 @@ data class PlaceFilter(
     val concatenated: Boolean = false,
     val growing: Set<String> = emptySet(),
     /** Keys of other columns whose places are listed with the column's, each compared with the same size. */
-    val alsoRead: Set<String> = emptySet()
+    val alsoRead: Set<String> = emptySet(),
+    /** The files whose places are listed and counted ([PathFilter]). */
+    val paths: PathFilter = PathFilter()
 ) {
     val listed: Set<Verdict> get() = verdicts ?: (Verdict.entries.toSet() - Verdict.FOLLOWS)
 

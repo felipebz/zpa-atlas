@@ -39,6 +39,8 @@ import {loadValues} from "./entity-values";
 import {loadWritten} from "./entity-written";
 import {setupPlaces} from "./entity-places";
 import {openLookups, setupLookups} from "./entity-lookups";
+import {setupDependencies} from "./entity-dependencies";
+import {DEPENDENCY_KINDS} from "./dependencies-view";
 
 setupUseRows();
 
@@ -104,6 +106,14 @@ function renderEntity(entity: EntityDetail) {
     counts.uses = count;
     renderTabs();
   });
+  // What its code uses outside it, for an entity that holds code: counted on its tab by the entities listed.
+  const depends = DEPENDENCY_KINDS.has(entity.kind);
+  if (depends) {
+    setupDependencies(count => {
+      counts.depends = count;
+      renderTabs();
+    });
+  }
 
   // What a parameter is passed and what a column is written: the same groups, from different rows.
   const valuesTitle = entity.kind === "PARAMETER" ? "values.title.passed" : entity.kind === "COLUMN" ? "values.title.written" : null;
@@ -127,6 +137,7 @@ function renderEntity(entity: EntityDetail) {
   offered = [
     ...(overview || tree ? ["overview" as const] : []),
     "uses",
+    ...(depends ? ["depends" as const] : []),
     ...(codeHalves(entity).length > 0 ? ["code" as const] : []),
     ...(READ_WRITTEN_KINDS.has(entity.kind) || valuesTitle ? ["reads" as const] : []),
     ...(entity.kind === "COLUMN" ? ["flow" as const] : []),

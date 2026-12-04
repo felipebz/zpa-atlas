@@ -859,6 +859,60 @@ export interface KeyLookupRow {
   occurrenceCode: CodeAt | null;
 }
 
+/**
+ * What an entity uses: the entities outside it its code names, a page of [rows] by count. [container] is where its
+ * code is (a routine's body): the lines behind a row are the uses inside it of the row's entity and what it contains.
+ */
+export interface DependencyPage {
+  entity: EntitySummary;
+  container: EntitySummary;
+  rows: UsedEntity[];
+  total: number;
+  uses: number;
+  byKind: Count[];
+  byStatus: Count[];
+  byOrigin: Count[];
+  undecided: UndecidedUses[];
+  /** The calls of Oracle's built-ins and supplied packages the sources do not declare. */
+  builtIns: { count: number; names: UndecidedName[]; nameCount: number } | null;
+  offset: number;
+  nextOffset: number | null;
+  usesIncomplete: { key: string; reasons: string[] }[] | null;
+}
+
+/** An entity used, its uses and those of the [members] it contains; [statuses] and [origins] other than RESOLVED and STATIC. */
+export interface UsedEntity {
+  entity: EntitySummary;
+  count: number;
+  roles: Count[];
+  statuses: Count[];
+  origins: Count[];
+  members: UsedEntity[];
+}
+
+/** The uses of one [status] no entity was decided for, by [reasons], with the first [names] of [nameCount]. */
+export interface UndecidedUses {
+  status: string;
+  count: number;
+  reasons: Count[];
+  names: UndecidedName[];
+  nameCount: number;
+}
+
+/** A name as written that no entity stands for, its uses, and an ambiguous one's first candidates. */
+export interface UndecidedName {
+  written: string;
+  count: number;
+  roles: Count[];
+  origins: Count[];
+  candidates: EntitySummary[];
+}
+
+/** A page of what [key] uses. */
+export async function dependencies(key: string, offset: number, limit: number): Promise<DependencyPage | null> {
+  return (await api<Answer<DependencyPage | null>>("api/dependencies", { key, offset, limit })).result;
+}
+
 /** The lookups of a table by [columns] (its primary key, or those asked for: [columnsFrom]), counted [byVerdict]. */
 export interface KeyLookupPage {
   table: EntitySummary;

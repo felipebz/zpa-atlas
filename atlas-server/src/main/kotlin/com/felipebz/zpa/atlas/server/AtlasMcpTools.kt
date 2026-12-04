@@ -42,6 +42,7 @@ internal class AtlasMcpTools(
         tool("find_key_lookups", McpToolTexts.KEY_LOOKUPS, schemas.findKeyLookups(), ::findKeyLookups),
         tool("find_occurrences", McpToolTexts.FIND, schemas.findOccurrences(), ::findOccurrences),
         tool("find_usages", McpToolTexts.USAGES, schemas.findUsages(), ::findUsages),
+        tool("find_dependencies", McpToolTexts.DEPENDENCIES, schemas.findDependencies(), ::findDependencies),
         tool("group_usages", McpToolTexts.GROUP_USAGES, schemas.groupUsages(), ::groupUsages),
         tool("group_occurrences", McpToolTexts.GROUP, schemas.groupOccurrences(), ::groupOccurrences),
         tool("get_source", McpToolTexts.SOURCE, schemas.getSource(), ::getSource),
@@ -126,6 +127,16 @@ internal class AtlasMcpTools(
             if (fits(middle)) low = middle else high = middle - 1
         }
         return marked(low)
+    }
+
+    private fun findDependencies(args: Arguments): JsonElement {
+        val key = args.requiredString("key")
+        val offset = args.int("offset", 0..Int.MAX_VALUE) ?: 0
+        val filter = DependencyFilter(args.list("roles").toSet(), args.list("kinds").toSet(), args.paths())
+        val answer = index.dependencies(key, filter, offset, args.size("limit", 1..McpLimits.DEPENDENCIES_MAX, McpLimits.DEPENDENCIES_DEFAULT))
+        if (answer.result == null) throw unknownEntity(key)
+        // The offset counts rows, so a cut page goes on right after its last row kept.
+        return fitResultList(args, toolAnswer(answer), ROWS, nextOffset(offset))
     }
 
     private fun findReferencingKeys(args: Arguments): JsonElement {
@@ -220,7 +231,7 @@ internal class AtlasMcpTools(
         val set = if (args.boolean("together") == true) index.growSet(key, size).result ?: throw unknownEntity(key) else null
         val members = set?.members.orEmpty().map { it.column.key }
         val covered = members.take(McpLimits.TOGETHER_PLACES_MAX).toSet()
-        val filter = PlaceFilter(size, verdicts, concatenated = concatenated, growing = args.list("growing").toSet() + members, alsoRead = covered)
+        val filter = PlaceFilter(size, verdicts, concatenated = concatenated, growing = args.list("growing").toSet() + members, alsoRead = covered, paths = args.paths())
         if (args.has("group_by")) {
             val dimensions = args.requiredList("group_by").map { value -> enumValue<PlaceDimension>(value, "group_by") }
             val counted = index.columnPlaceCounts(key, filter, dimensions, offset, args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT))
@@ -309,7 +320,7 @@ internal class AtlasMcpTools(
         val columns = args.list("columns")
         val coverage = args.list("coverage").map { value -> enumValue<LookupCoverage>(value, "coverage") }.toSet().ifEmpty { setOf(LookupCoverage.FULL) }
         val verdicts = args.list("verdicts").map { value -> enumValue<LookupVerdict>(value, "verdicts") }.toSet().ifEmpty { null }
-        val filter = KeyLookupFilter(coverage, verdicts)
+        val filter = KeyLookupFilter(coverage, verdicts, args.paths())
         if (args.has("group_by")) {
             val dimensions = args.requiredList("group_by").map { value -> enumValue<LookupDimension>(value, "group_by") }
             val limit = args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT)
@@ -354,7 +365,7 @@ internal class AtlasMcpTools(
         if (!filtered(query)) {
             throw InvalidQueryException(
                 "find_occurrences needs at least one filter: ${QUERY_FILTERS.joinToString(", ")} " +
-                    "(limit and after are not filters; for counts over the whole index, use group_occurrences)"
+                    "(limit, after and exclude_paths alone are not filters; for counts over the whole index, use group_occurrences)"
             )
         }
         val answer = index.queryOccurrences(query, after, limit, summary = true)
@@ -406,7 +417,8 @@ internal class AtlasMcpTools(
         args.list("statuses").toSet().ifEmpty { null },
         (include + Scope.SELF).toSet(),
         args.boolean("candidates") ?: true,
-        via(args)
+        via(args),
+        args.paths()
     )
 
     private fun via(args: Arguments) = args.string("via")?.let { value ->
@@ -440,14 +452,14 @@ internal class AtlasMcpTools(
             offset
         )
         // Without a filter the groups are the whole index's: said in the answer, for an agent that thought it sent one.
-        val answered =
-            toolAnswer(answer).let { if (filtered(query)) it else JsonObject(it + ("wholeIndex" to JsonPrimitive(true))) }
+        val whole = !filtered(query) && query.paths.isEmpty
+        val answered = toolAnswer(answer).let { if (whole) JsonObject(it + ("wholeIndex" to JsonPrimitive(true))) else it }
         return fitResultList(args, answered, GROUPS, nextOffset(offset))
     }
 
     /** Whether [query] narrows the occurrences: a modifier alone (inside, container_inside, candidates) does not. */
     private fun filtered(query: OccurrenceQuery) =
-        query.copy(inside = false, containerInside = true, candidates = true) != OccurrenceQuery()
+        query.copy(inside = false, containerInside = true, candidates = true, paths = PathFilter(query.paths.keep)) != OccurrenceQuery()
 
     private fun findImpact(args: Arguments): JsonElement {
         val key = args.requiredString("key")
@@ -465,7 +477,7 @@ internal class AtlasMcpTools(
             key,
             ImpactOptions(
                 args.list("roles").toSet(), args.list("statuses").toSet().ifEmpty { null }, include,
-                args.size("max_depth", 1..McpLimits.IMPACT_DEPTH_MAX, McpLimits.IMPACT_DEPTH_DEFAULT), followTriggers
+                args.size("max_depth", 1..McpLimits.IMPACT_DEPTH_MAX, McpLimits.IMPACT_DEPTH_DEFAULT), followTriggers, args.paths()
             )
         )
         val graph = answer.result ?: throw unknownEntity(key)
@@ -487,7 +499,7 @@ internal class AtlasMcpTools(
         val key = args.requiredString("key")
         val limit = args.size("limit", 1..McpLimits.VALUES_MAX, McpLimits.VALUES_DEFAULT)
         requireValueEntity(key, "get_values")
-        val answer = index.values(key)
+        val answer = index.values(key, args.paths())
         if (answer.result == null) throw unknownEntity(key)
         val full = toolAnswer(answer)
         val groups = full.getValue(RESULT).jsonArray
@@ -505,7 +517,7 @@ internal class AtlasMcpTools(
         val limit = args.size("limit", 1..McpLimits.FIND_MAX, McpLimits.FIND_DEFAULT)
         val entity = requireValueEntity(key, "find_value_sites")
         val name = NameGroup(args.string("entity"), args.string("field"), args.string("column"), args.string("column_reason"))
-        val answer = index.valueSites(key, valueKind, value, after, limit, name)
+        val answer = index.valueSites(key, valueKind, value, after, limit, name, args.paths())
         val page = answer.result ?: throw unknownEntity(key)
         // A call's other arguments say nothing about this parameter, and with long signatures they are most of a row.
         val kept = if (entity.kind != "PARAMETER") answer else boundKeys(entity).let { keys ->
@@ -537,7 +549,7 @@ internal class AtlasMcpTools(
 
     private fun searchText(args: Arguments): JsonElement {
         val answer = index.searchText(
-            args.requiredString("text"), args.string("path"), args.string("container"), args.string("container_name"),
+            args.requiredString("text"), args.paths().copy(path = args.string("path")), args.string("container"), args.string("container_name"),
             args.long("after"), args.size("limit", 1..McpLimits.TEXT_MAX, McpLimits.TEXT_DEFAULT)
         )
         // A scoped search leaves wholeIndex out, as group_occurrences does; an unscoped one says how to narrow it.
@@ -727,7 +739,7 @@ internal class AtlasMcpTools(
         /** The arguments of find_occurrences and group_occurrences that narrow the occurrences. */
         private val QUERY_FILTERS = listOf(
             "entity", "entity_kinds", "name", "schema", "external", "container", "container_name",
-            "unit_kinds", "path", "roles", "statuses", "reasons", "origins", "statement_kinds", "value_kind", "value"
+            "unit_kinds", "path", "paths", "roles", "statuses", "reasons", "origins", "statement_kinds", "value_kind", "value"
         )
 
         /** Every tool only reads the index. */

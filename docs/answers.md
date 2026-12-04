@@ -20,6 +20,16 @@ under **Reads and writes**: how many `UPDATE`s write it, how many queries read i
 The **Uses** page takes the same list further, across the whole index: the uses of an object filtered by role and
 status, or grouped by program.
 
+## What an object uses
+
+The other way round: what a package, a routine, a trigger, a view or a Forms module uses outside itself. Its page has a
+**Depends on** tab, beside **Used by**, that lists the tables it reads and writes with their columns, the routines it
+calls under their package, the sequences, types and other objects its code names, each with how many times and how
+(called, read, written, updated…). What belongs to the object itself, its own routines, variables and parameters, is
+not listed. The names Atlas could not decide are counted apart, so a short list does not read as a complete one. Each
+count opens the lines behind it on the **Uses** page. Before changing a table or a routine an object depends on, this
+list says which of them to look at.
+
 ## What a change reaches
 
 An object's **Impact** starts from it and walks up the code: who uses it, who uses those, and so on, up to the *entry

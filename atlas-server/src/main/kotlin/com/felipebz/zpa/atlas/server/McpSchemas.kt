@@ -45,6 +45,18 @@ internal class McpSchemas(private val codes: Codes) {
         )
     }
 
+    fun findDependencies() = schema(listOf("key")) {
+        string("key", "The key of a package, routine, type, trigger, view, cursor or Forms object, as search_entities or another answer gives it.")
+        enumArray("roles", producedCodes(codes.roles), "Only the uses with any of these roles (SQL_UPDATE, CALL…); all by default.")
+        enumArray(
+            "kinds", producedCodes(codes.entityKinds), "Only the uses of entities of these kinds (TABLE and COLUMN, SEQUENCE…); all by " +
+                "default. A use with no entity has no kind: it is then left out."
+        )
+        pathFilters("Rows, total, uses, byKind, byStatus, byOrigin and undecided count those files only; usesIncomplete does not change.")
+        integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
+        size("limit", 1..McpLimits.DEPENDENCIES_MAX, McpLimits.DEPENDENCIES_DEFAULT)
+    }
+
     fun findColumnPlaces() = schema(listOf("key")) {
         string("key", "A COLUMN key (a table's or a view's), as search_entities or another answer gives it.")
         enumArray(
@@ -84,6 +96,7 @@ internal class McpSchemas(private val codes: Codes) {
                 "rows. The answer's together gives members, rounds, stopped, and past the first ${McpLimits.TOGETHER_PLACES_MAX} members " +
                 "notCovered and notice: their places are not listed."
         )
+        pathFilters("Rows, counts, fitsUpTo, totals and groups count those files only; the together set and growing do not change.")
     }
 
     fun findKeyLookups() = schema(listOf("key")) {
@@ -98,6 +111,7 @@ internal class McpSchemas(private val codes: Codes) {
             minItems = 1,
             maxItems = 3
         )
+        pathFilters("Rows, byVerdict, total and groups count those files only; K does not change.")
         integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
         size("limit", 1..McpLimits.LOOKUPS_MAX, McpLimits.LOOKUPS_DEFAULT, "Rows a page; with group_by, groups a page (at most ${McpLimits.GROUP_MAX}).")
     }
@@ -161,6 +175,7 @@ internal class McpSchemas(private val codes: Codes) {
             "follow_triggers",
             "Default true: a DML trigger node is followed through the writes that fire it. False: every trigger stops with TRIGGER, as calls alone reach code."
         )
+        pathFilters("A use in a file left out is no hop, at every depth: its container is no node unless another use reaches it.")
     }
 
     fun findWrittenColumns() = schema(listOf("key")) {
@@ -194,6 +209,7 @@ internal class McpSchemas(private val codes: Codes) {
     fun getValues() = schema(listOf("key")) {
         string("key", "A PARAMETER or COLUMN key, as search_entities or another answer gives it.")
         size("limit", 1..McpLimits.VALUES_MAX, McpLimits.VALUES_DEFAULT, GROUP_LIMIT_DESCRIPTION)
+        pathFilters("Groups, counts and totalGroups count the values written or passed in those files only.")
     }
 
     fun findValueSites() = schema(listOf("key", "value_kind")) {
@@ -207,6 +223,7 @@ internal class McpSchemas(private val codes: Codes) {
         string("field", "The group's field; left out when the group has none.")
         string("column", "The key of the group's column; left out when the group has none.")
         string("column_reason", "The group's columnReason; left out when the group has none.")
+        pathFilters("Rows and total count those files only.")
         integer("after", null, null, AFTER_DESCRIPTION)
         size("limit", 1..McpLimits.FIND_MAX, McpLimits.FIND_DEFAULT)
     }
@@ -230,6 +247,7 @@ internal class McpSchemas(private val codes: Codes) {
         )
         enumArray("statuses", producedCodes(codes.statuses), "The occurrence has one of these statuses.")
         boolean("candidates", "Include AMBIGUOUS occurrences where one of the entities is a candidate. Default true.")
+        pathFilters("Rows, total, facets and groups count those files only; included and usesIncomplete do not change.")
         enumString(
             "via", UsagePath.entries.map { it.name }, "DIRECT: only rows on the entity, its spec or body, or its " +
                 "contents; THROUGH_VIEWS: only rows reached through a view (viaView). Default both."
@@ -255,6 +273,7 @@ internal class McpSchemas(private val codes: Codes) {
             "A literal piece of text, 3 characters or more, compared without case; * is a character like any other."
         )
         string("path", "Only files whose path starts with this, or with * a pattern of the whole path.")
+        pathFilters("With path, a file matches both; rows, total and files count those files only.")
         string("container", "Only lines inside this entity key (a package, a subprogram), its contents included.")
         string(
             "container_name",
@@ -302,6 +321,7 @@ internal class McpSchemas(private val codes: Codes) {
         boolean("container_inside", "container and container_name include their contents. Default true.")
         enumArray("unit_kinds", producedCodes(codes.unitKinds), "The occurrence is in a unit of one of these kinds.")
         string("path", "The file path: a prefix, or with * a pattern of the whole path.")
+        pathFilters("With path, a file matches both; rows, total, facets and groups count those files only.")
         enumArray(
             "roles",
             producedCodes(codes.roles),
@@ -399,6 +419,12 @@ private class SchemaBuilder {
             if (maxItems != null) put("maxItems", maxItems)
             put("description", description)
         }
+    }
+
+    /** The path filter every tool that lists code takes, as [Arguments.paths] reads it. */
+    fun pathFilters(effect: String) {
+        stringArray("paths", "Only files one of these matches: a path prefix (src/app/), or with * a pattern of the whole path. $effect")
+        stringArray("exclude_paths", "Leave out files one of these matches, as paths (src/test/): leaves tests out. With paths, both apply.")
     }
 
     fun stringArray(name: String, description: String) {

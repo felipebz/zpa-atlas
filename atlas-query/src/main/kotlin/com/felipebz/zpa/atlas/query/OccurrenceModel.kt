@@ -170,6 +170,8 @@ data class OccurrenceQuery(
     val unitKinds: Set<String> = emptySet(),
     /** The file path: a prefix, or with `*` a pattern of the whole path. */
     val path: String? = null,
+    /** The files kept and left out ([PathFilter]), besides [path]. */
+    val paths: PathFilter = PathFilter(),
     /** The occurrence has any of these roles; empty matches every role, definitions and declarations included. */
     val roles: Set<String> = emptySet(),
     val statuses: Set<String> = emptySet(),

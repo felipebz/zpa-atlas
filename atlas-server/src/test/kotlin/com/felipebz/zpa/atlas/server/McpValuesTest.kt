@@ -27,6 +27,7 @@ class McpValuesTest {
             "find_occurrences" to args { put("container", "db:HR.PACK_PROCESS") },
             "group_occurrences" to args { put("group_by", strings("ROLE")) },
             "find_usages" to args { put("key", "db:HR.COMPANY") },
+            "find_dependencies" to args { put("key", "db:HR.PACK_PROCESS") },
             "group_usages" to args { put("key", "db:HR.COMPANY"); put("group_by", strings("ROLE")) },
             "find_impact" to args { put("key", "db:HR.PACK_IMP_A.LEAF(P_N IN NUMBER)") },
             "find_referencing_keys" to args { put("key", "db:HR.KY_ORDERS") },
@@ -132,7 +133,7 @@ class McpValuesTest {
         assertThat(client.call("find_value_sites", args { put("key", stActive); put("value_kind", "COLOR") }).error()).isEqualTo("Unknown value kind: COLOR")
         assertThat(client.call("find_value_sites", args { put("key", stActive); put("value_kind", "STRING") }).error()).isEqualTo("Missing argument: value")
         assertThat(client.call("find_value_sites", args { put("key", stActive); put("kind", "STRING") }).error())
-            .isEqualTo("Unknown argument: kind. find_value_sites takes: key, value_kind, value, entity, field, column, column_reason, after, limit")
+            .isEqualTo("Unknown argument: kind. find_value_sites takes: key, value_kind, value, entity, field, column, column_reason, paths, exclude_paths, after, limit")
         assertThat(client.call("get_values", args { put("key", stActive); put("limit", 0) }).error()).isEqualTo("limit must be at least 1")
     }
 }
