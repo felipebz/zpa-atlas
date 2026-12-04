@@ -36,7 +36,8 @@ class McpGrowSetTest {
      * reference too. The code is written surely into ORDER_LOG, which writes it back (a loop), and changed by a function
      * into NOTE; SHIPMENT's code is written into SHIP_LOG. A procedure reads the code into a variable of SHIP_LOG's type,
  * DEPOT's and ORDER_LOG's into variables of their own, and ORDERS' and DEPOT's, through NVL, into one variable; ORDERS'
- * and ORDERS_V's (a view over it) into one statement's variable, and ORDERS' and DEPOT's by two assignments on one line.
+ * and ORDERS_V's (a view over it) into one statement's variable, and ORDERS' and DEPOT's by two assignments on one line;
+ * DEPOT's into a variable of ORDERS' code's type and into one of SHIPMENT's.
      */
     private fun yard(): AtlasIndex {
         val folder = temp.resolve("yard-grow")
@@ -53,6 +54,8 @@ class McpGrowSetTest {
               v_both varchar2(6);
               v_vv varchar2(6);
               v1 varchar2(6);
+              v_anch orders.depot_code%type;
+              v_other shipment.depot_code%type;
             begin
               insert into order_log (code) select depot_code from orders;
               insert into orders (depot_code) select code from order_log;
@@ -66,6 +69,8 @@ class McpGrowSetTest {
               for r in (select o.depot_code, d.code from orders o, depot d) loop
                 v1 := r.depot_code; v1 := r.code;
               end loop;
+              select code into v_anch from depot where rownum = 1;
+              select code into v_other from depot where rownum = 1;
             end;
             /
         """.trimIndent() + "\n")
@@ -160,13 +165,27 @@ class McpGrowSetTest {
     }
 
     @Test
+    fun `with together a member read into a variable anchored to the column asked about follows it, as one anchored to a member`() = mcp(yard()) { client ->
+        val result = client.call("find_column_places", args {
+            put("key", code); put("size", 10); put("together", true); put("verdicts", strings("SMALLER", "FOLLOWS"))
+        }).json().jsonObject.result()
+        val rows = result.getValue("rows").jsonArray.associateBy { it.text("targetWritten") }
+        for (target in listOf("v_anch", "v_other")) {
+            val row = rows.getValue(target)
+            assertThat(listOf(row.entityKey("read"), row.text("placeClass"), row.text("verdict"), row.text("fitsUpTo")))
+                .describedAs(target).containsExactly("db:YARD.DEPOT.CODE", "ANCHORED_ELSEWHERE", "FOLLOWS", null)
+        }
+        assertThat(rows.getValue("v_anch").entityKey("typeSource")).isEqualTo(code)
+    }
+
+    @Test
     fun `the places take the set as growing with together, and the set refuses what does not go with it`() = mcp(yard()) { client ->
         fun verdict(answer: JsonObject) = answer.result().getValue("rows").jsonArray.single { it.text("targetWritten") == "v_code" }.text("verdict")
         assertThat(verdict(client.call("find_column_places", args { put("key", code); put("size", 10) }).json().jsonObject)).isEqualTo("SMALLER")
         val together = client.call("find_column_places", args { put("key", code); put("size", 10); put("together", true) }).json().jsonObject
         // The variable follows the set now: counted as FOLLOWS, no longer listed.
         assertThat(together.result().getValue("rows").jsonArray.map { it.text("targetWritten") }).doesNotContain("v_code")
-        assertThat(together.result().getValue("counts").jsonArray.single { it.text("name") == "FOLLOWS" }.text("count")).isEqualTo("1")
+        assertThat(together.result().getValue("counts").jsonArray.single { it.text("name") == "FOLLOWS" }.text("count")).isEqualTo("3")
         assertThat(together.result().getValue("together").jsonObject.text("members")).isEqualTo("4")
         assertThat(client.call("find_written_columns", args { put("key", code); put("together", true); put("hops", 2) }).error())
             .isEqualTo("together takes neither group_by, hops nor growing: the set follows every link until none joins")

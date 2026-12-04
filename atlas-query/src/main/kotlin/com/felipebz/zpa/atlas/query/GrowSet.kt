@@ -22,14 +22,14 @@ enum class GrowReason { PARENT, CHILD, WRITTEN }
 enum class GrowLeftOutWhy { FITS, DOUBTS, UNKNOWN }
 
 /**
- * A column of the set: [column] with its [type] today, the [round] it joined in (1 for those linked to the column
+ * A column of the set: [column] with its [type] today (null when the index does not know it), the [round] it joined in (1 for those linked to the column
  * asked about), [reason] ([GrowReason]) and the column it joined [from]; [foreignKey] the key (`OWNER.NAME`) for
  * [GrowReason.PARENT] and [GrowReason.CHILD]; [path] and [line] the first write for [GrowReason.WRITTEN].
  */
 @Serializable
 data class GrowMember(
     val column: EntitySummary,
-    val type: ColumnSize,
+    val type: ColumnSize?,
     val round: Int,
     val reason: String,
     val from: EntitySummary,
@@ -39,13 +39,13 @@ data class GrowMember(
 )
 
 /**
- * A column linked to a column of the set as a member would be, left out [why] ([GrowLeftOutWhy]): the [verdict] of a
+ * A column linked to a column of the set as a member would be, with its [type] (null when not known), left out [why] ([GrowLeftOutWhy]): the [verdict] of a
  * value of size `S` in it (with [verdictReason]), the [doubts] of a written one.
  */
 @Serializable
 data class GrowLeftOut(
     val column: EntitySummary,
-    val type: ColumnSize,
+    val type: ColumnSize?,
     val round: Int,
     val reason: String,
     val from: EntitySummary,
@@ -114,13 +114,7 @@ internal class GrowSetReader(
         while (frontier.isNotEmpty() && members.size <= bound && unwalked == 0) {
             round++
             val links = ArrayList(keyLinks(frontier))
-            for ((i, from) in frontier.withIndex()) {
-                if (clock() >= deadline) {
-                    unwalked = frontier.size - i
-                    break
-                }
-                follow(from, against, notFollowed).mapTo(links) { (column, row) -> Link(column, GrowReason.WRITTEN, from, row = row) }
-            }
+            unwalked = followWritten(frontier, against, notFollowed, deadline, links)
             val candidates = links.filter { it.column !in inSet }
             val types = types(candidates.map { it.column }.toSet())
             val views = viewColumns(candidates.map { it.column }.toSet())
@@ -139,13 +133,7 @@ internal class GrowSetReader(
             }
             frontier = next
         }
-        val stopped = when {
-            unwalked > 0 -> "Following the written columns took over ${budgetMillis / 1000} s: those of $unwalked column(s) of round " +
-                "$round were not followed, nor anything past that round; ask again from one of the last columns."
-            frontier.isNotEmpty() -> "The set passed $bound columns at round $round and stopped there: the columns that joined " +
-                "in that round were not followed on; ask again from one of them."
-            else -> null
-        }
+        val stopped = stoppedText(unwalked, frontier.isNotEmpty(), round)
         val out = leftOut.values.sortedWith(compareBy({ GrowLeftOutWhy.valueOf(it.why).ordinal }, { it.round }, { it.column.key }))
         return GrowSet(
             own, compared, size != null, members.maxOfOrNull { it.round } ?: 0, members,
@@ -155,13 +143,37 @@ internal class GrowSetReader(
         )
     }
 
+    /**
+     * Adds to [links] the written columns of each column of [frontier], in order, until [deadline]; returns how many
+     * columns were not followed in time.
+     */
+    private fun followWritten(frontier: List<Long>, against: Against, notFollowed: MutableMap<String, Long>, deadline: Long, links: MutableList<Link>): Int {
+        for ((i, from) in frontier.withIndex()) {
+            if (clock() >= deadline) return frontier.size - i
+            follow(from, against, notFollowed).mapTo(links) { (column, row) -> Link(column, GrowReason.WRITTEN, from, row = row) }
+        }
+        return 0
+    }
+
+    /**
+     * Why the set stopped before no more columns joined, if it did: [unwalked] columns of [round] not followed in time,
+     * or the bound passed while [more] columns were to follow.
+     */
+    private fun stoppedText(unwalked: Int, more: Boolean, round: Int): String? = when {
+        unwalked > 0 -> "Following the written columns took over ${budgetMillis / 1000} s: those of $unwalked column(s) of round " +
+            "$round were not followed, nor anything past that round; ask again from one of the last columns."
+        more -> "The set passed $bound columns at round $round and stopped there: the columns that joined " +
+            "in that round were not followed on; ask again from one of them."
+        else -> null
+    }
+
     /** [link] at [round] as a member, when a value of size `S` ([against]) surely does not fit its column of [datatype]; else as left out. */
     private fun judge(link: Link, round: Int, datatype: String?, against: Against): Pair<GrowMember?, GrowLeftOut?> {
         val decided = written.verdict(datatype, against)
         val verdict = link.row?.verdict ?: decided.verdict.name
         val sure = link.row?.sure ?: true
         val column = written.entity(link.column)
-        val type = written.columnSize(datatype)
+        val type = datatype?.let(written::columnSize)
         val from = written.entity(link.from)
         if (verdict == Verdict.SMALLER.name && sure) {
             return GrowMember(column, type, round, link.reason.name, from, link.foreignKey, link.row?.path, link.row?.line) to null

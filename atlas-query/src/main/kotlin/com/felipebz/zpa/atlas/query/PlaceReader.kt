@@ -208,8 +208,10 @@ internal class PlaceReader(private val connection: Connection) {
         val own = PlaceVerdicts.size(datatype, optionUnit)
         val column = ColumnSize(own?.datatype, own?.length, own?.unit, own?.scale)
         val size = filter.size ?: own?.length
-        val growing = growingColumns(connection, filter.growing)
-        val read = (listOf(id) + growingColumns(connection, filter.alsoRead)).distinct().joinToString(",", "[", "]")
+        val others = growingColumns(connection, filter.alsoRead)
+        // With other columns read, a place of one of them anchored to the column asked about follows it, as one anchored to a member does.
+        val growing = growingColumns(connection, filter.growing) + (if (others.isEmpty()) emptySet() else setOf(id))
+        val read = (listOf(id) + others).distinct().joinToString(",", "[", "]")
         val rows = connection.query(
             """$SCOPE_ALL SELECT r.key, r.kind, r.display, r.external, r.name, p.column_id NOT IN (SELECT value FROM json_each(?)), p.source, p.bulk, f.path, p.start_line, p.start_col,
                       c.key, c.kind, c.display, c.external, c.name, p.target_written,
