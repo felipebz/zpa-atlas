@@ -619,7 +619,7 @@ export default {
   "usage.inStatement.LOCK": "in a LOCK TABLE statement",
   "usage.inStatement.DYNAMIC": "in dynamic SQL",
   "usage.inStatement.DDL": "in a DDL statement",
-  "statusReason.UNRESOLVED.LOCAL_SUBPROGRAM": "local subprogram, not indexed",
+  "statusReason.UNRESOLVED.LOCAL_SUBPROGRAM": "local subprogram, not decided",
   "usage.moreArguments": { one: "{count} more argument", other: "{count} more arguments" },
   "usage.side": "Where the uses are",
   "usage.side.outside": "From outside ({count})",

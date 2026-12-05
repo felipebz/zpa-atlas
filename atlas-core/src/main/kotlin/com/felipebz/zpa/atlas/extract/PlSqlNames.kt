@@ -11,6 +11,7 @@ import com.felipebz.zpa.api.PlSqlGrammar
 import com.felipebz.zpa.api.PlSqlPunctuator
 import com.felipebz.zpa.api.project.ProjectCallKind
 import com.felipebz.zpa.api.project.SequenceReferenceResolution
+import com.felipebz.zpa.api.semantics.ValueCategory
 import com.felipebz.zpa.api.squid.SemanticAstNode
 import com.felipebz.zpa.api.symbols.Symbol
 import com.felipebz.zpa.atlas.model.*
@@ -38,12 +39,15 @@ internal class PlSqlNames(
     private val forms: FormsNames?,
     /** The names a Forms module's code gives its own objects; null outside a Forms module. */
     private val formsReferences: FormsReferences?,
+    /** The category of the value a name denotes, as zpa's local analysis decides it. */
+    private val valueCategory: (AstNode) -> ValueCategory,
     /** What zpa's project analysis says of a name that may be a sequence pseudocolumn. */
     sequenceResolution: (AstNode) -> SequenceReferenceResolution,
     /** What zpa's local analysis decided for the call whose callee is the name. */
     private val callEvidence: (AstNode) -> CallEvidence
 ) {
     private val ownNames = OwnNames(typeMembers)
+    private val nested = NestedCalls(bound, typeMembers)
     private val segmentValues = SegmentValues(calls, values, state, catalog, runSchemas)
     private val roles = NameRoles(state)
     private val remoteNames = RemoteNames(state, scopes, roles)
@@ -63,8 +67,8 @@ internal class PlSqlNames(
 
     /**
      * One `CALL` occurrence for a `METHOD_CALL` or a `CALL_STATEMENT` without arguments ([node] is then the name).
-     * Names the legacy symbol table binds to a local value or type are not calls; a nested subprogram is
-     * `LOCAL_SUBPROGRAM` (local subprograms are not entities).
+     * Names the legacy symbol table binds to a local value or type are not calls; a call of a nested subprogram or a
+     * method ([NestedCalls]) not resolved is `LOCAL_SUBPROGRAM`.
      */
     fun callSite(node: AstNode, context: Context, statementId: Int?, methodColumn: ((AstNode, List<String>) -> Boolean)? = null) {
         val isMethodCall = node.type == PlSqlGrammar.METHOD_CALL
@@ -100,19 +104,25 @@ internal class PlSqlNames(
             val named = children.size >= 3 && children[1].tokenValue == "=>"
             Triple(if (named) children[0].tokenOriginalValue else null, if (named) children.last() else argument, argument)
         }
+        val written = arguments.map { WrittenArgument(it.first) }
+        val own = OwnCall(callee, segments, kind, written, context) {
+            arguments.map { ActualKind.of(it.second, ExpressionValues.of(it.second, context::hasHoles).kind, valueCategory) }
+        }
         // A name resolved below may add external entities; a method of an SQL value takes them back.
         val entityMark = state.entities.size
         val relationMark = state.relations.size
+        // `self.m(...)` in a type body, whose `SELF` the legacy symbol table may bind to a parameter.
+        val selfCall = own.throughSelf()
         val resolved = when {
+            selfCall != null -> selfCall
             // A type of the package specification is a constructor; local values, cursors and types are not calls, a
             // variable or cursor of the package specification (in its own file) is a member.
             symbol != null && symbol.kind in NOT_CALLABLE && (isLocalDeclaration(symbol) || symbol.kind == Symbol.Kind.PARAMETER) -> return
             symbol != null && (symbol.kind == Symbol.Kind.PROCEDURE || symbol.kind == Symbol.Kind.FUNCTION) && isLocalSubprogram(symbol) ->
-                CallOutcome.Call(Status.UNRESOLVED, null, "LOCAL_SUBPROGRAM")
+                own.outcome()
             // In a Forms module, after the code's own declarations: its program units, then the Forms built-ins (nothing).
             forms != null && formsCall(forms, callee, segments, arguments.map { it.first to it.second }, context, statementId) -> return
-            else -> calls.resolve(segments, kind, arguments.map { WrittenArgument(it.first) }, context.schema, context.enclosingPackage,
-                evidence = callEvidence(callee))
+            else -> calls.resolve(segments, kind, written, context.schema, context.enclosingPackage, evidence = callEvidence(callee))
         }
         var outcome = resolved
         if (isExternalGuess(outcome)) {
@@ -123,9 +133,12 @@ internal class PlSqlNames(
                 }
                 OwnName.SUBPROGRAM -> {
                     state.rollBack(entityMark, relationMark)
-                    outcome = CallOutcome.Call(Status.UNRESOLVED, null, "LOCAL_SUBPROGRAM")
+                    outcome = own.outcome()
                 }
-                null -> Unit
+                null -> own.static()?.let {
+                    state.rollBack(entityMark, relationMark)
+                    outcome = it
+                }
             }
         }
         if (outcome is CallOutcome.Value) {
@@ -218,7 +231,7 @@ internal class PlSqlNames(
         if (symbol != null) {
             when (symbol.kind) {
                 Symbol.Kind.PROCEDURE, Symbol.Kind.FUNCTION -> if (isLocalSubprogram(symbol)) {
-                    if (segments.size == 1) callOccurrence(name, context, statementId, CallOutcome.Call(Status.UNRESOLVED, null, "LOCAL_SUBPROGRAM"))
+                    if (segments.size == 1) callOccurrence(name, context, statementId, ownValue(name, segments, context).outcome())
                     return
                 }
                 Symbol.Kind.PACKAGE, Symbol.Kind.TRIGGER -> Unit
@@ -248,7 +261,7 @@ internal class PlSqlNames(
         val relationMark = state.relations.size
         // A name before `%` is never a call.
         val value = segmentValues.segmentValue(segments, context, packageName, valueReadable, callable, callAllowed = !attribute)
-        if ((value is SegmentValue.Member && value.status == Status.UNRESOLVED && value.reason in GUESSED_REASONS) || value == SegmentValue.NotInProject) {
+        if (mayBeOwn(value, context)) {
             when (ownNames.ownName(name, segments, context)) {
                 OwnName.VALUE -> {
                     state.rollBack(entityMark, relationMark)
@@ -257,10 +270,14 @@ internal class PlSqlNames(
                 OwnName.SUBPROGRAM -> {
                     state.rollBack(entityMark, relationMark)
                     // Only a guess of the project's package was ever a call; a name nothing declares stays out.
-                    if (value != SegmentValue.NotInProject) callOccurrence(name, context, statementId, CallOutcome.Call(Status.UNRESOLVED, null, "LOCAL_SUBPROGRAM"))
+                    ownValueCall(name, segments, context, attribute, value is SegmentValue.Member)?.let { callOccurrence(name, context, statementId, it) }
                     return
                 }
-                null -> Unit
+                null -> ownValue(name, segments, context).takeUnless { attribute }?.static()?.let {
+                    state.rollBack(entityMark, relationMark)
+                    callOccurrence(name, context, statementId, it)
+                    return
+                }
             }
         }
         when (value) {
@@ -365,6 +382,47 @@ internal class PlSqlNames(
     fun callOccurrence(name: AstNode, context: Context, statementId: Int?, outcome: CallOutcome.Call) = state.callOccurrence(name, context, statementId, outcome)
 
     /**
+     * A call of a subprogram the code declares itself ([NestedCalls]): [callee] written as [segments], of [kind], with
+     * [arguments] whose kinds [actuals] gives when asked; a name without parentheses (no [evidence]) is a function's.
+     */
+    private inner class OwnCall(
+        private val callee: AstNode, private val segments: List<String>, private val kind: ProjectCallKind, private val arguments: List<WrittenArgument>,
+        private val context: Context, private val withEvidence: Boolean = true, private val actuals: () -> List<ActualKind?>
+    ) {
+        /** The nested subprogram or method called, or null. */
+        fun resolved(): CallOutcome.Call? = nested.call(callee, segments, kind, arguments, actuals, if (withEvidence) callEvidence(callee) else null, context)
+
+        /** The method called through `SELF` (`self.m`), or null for a call written otherwise or that reaches none. */
+        fun throughSelf(): CallOutcome.Call? = if (segments.size == 2 && normalizeIdentifier(segments[0]) == "SELF") resolved() else null
+
+        /** The nested subprogram or method called, else a `LOCAL_SUBPROGRAM` call. */
+        fun outcome(): CallOutcome.Call = resolved() ?: LOCAL_SUBPROGRAM_CALL
+
+        /** The static method of an object type called through the type, or null. */
+        fun static(): CallOutcome.Call? = nested.staticCall(segments, kind, arguments, actuals, context)
+    }
+
+    /** The call [name] of a function written without arguments, the code's own ([OwnCall]). */
+    private fun ownValue(name: AstNode, segments: List<String>, context: Context) =
+        OwnCall(name, segments, ProjectCallKind.FUNCTION, emptyList(), context, withEvidence = false) { emptyList() }
+
+    /**
+     * The call [name] makes of a subprogram the code declares itself, written without arguments and not before `%`
+     * ([attribute]): the one [NestedCalls] finds, else, when the project's answer was only a [guessed] member of its
+     * package, a `LOCAL_SUBPROGRAM` call; null for none.
+     */
+    private fun ownValueCall(name: AstNode, segments: List<String>, context: Context, attribute: Boolean, guessed: Boolean): CallOutcome.Call? =
+        ownValue(name, segments, context).takeUnless { attribute }?.resolved() ?: LOCAL_SUBPROGRAM_CALL.takeIf { guessed }
+
+    /**
+     * Whether the name whose project value is [value] may be the code's own: a guess of the project, nothing, or, in a
+     * type body, no answer at all (a method of the type, called without arguments).
+     */
+    private fun mayBeOwn(value: SegmentValue?, context: Context): Boolean =
+        (value is SegmentValue.Member && value.status == Status.UNRESOLVED && value.reason in GUESSED_REASONS) || value == SegmentValue.NotInProject ||
+            (value == null && context.objectType != null)
+
+    /**
      * The roles of a value: `WRITE` for an assignment target, an `INTO` target, an actual bound to an `OUT`
      * formal of a resolved call or a modifying collection method; `READ` and `WRITE` for an `IN OUT` formal; else `READ`.
      */
@@ -391,6 +449,8 @@ internal class PlSqlNames(
 private val NOT_CALLABLE = setOf(Symbol.Kind.VARIABLE, Symbol.Kind.PARAMETER, Symbol.Kind.CURSOR, Symbol.Kind.TYPE)
 
 private val CURSOR_ATTRIBUTES = setOf("ISOPEN", "FOUND", "NOTFOUND", "ROWCOUNT", "BULK_ROWCOUNT", "BULK_EXCEPTIONS")
+
+private val LOCAL_SUBPROGRAM_CALL = CallOutcome.Call(Status.UNRESOLVED, null, "LOCAL_SUBPROGRAM")
 
 /** The reasons of a name the project did not find: an external guess or a missing member of a project package. */
 private val GUESSED_REASONS = setOf("NOT_IN_PROJECT", "UNKNOWN_MEMBER")

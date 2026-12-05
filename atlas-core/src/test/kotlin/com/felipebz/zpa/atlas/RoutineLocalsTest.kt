@@ -82,8 +82,9 @@ class RoutineLocalsTest {
             "db:~.PK_CC.UNDECIDED()@BODY.L_U LOCAL_VARIABLE db:~.PK_CC.UNDECIDED()@BODY",
             "$run.C_MAX LOCAL_CONSTANT $run",
             "$run.G_N LOCAL_VARIABLE $run",
-            // A nested subprogram has no entity: its local hangs on the routine, its key names the subprogram.
-            "$run.HELPER().L_H LOCAL_VARIABLE $run",
+            // A nested subprogram is a child of the routine, its local a child of it.
+            "$run.HELPER() PROCEDURE $run",
+            "$run.HELPER().L_H LOCAL_VARIABLE $run.HELPER()",
             "$run.L_PAIR LOCAL_VARIABLE $run",
             "$run.L_TOTAL LOCAL_VARIABLE $run",
             // The same name in an inner block.
@@ -112,6 +113,7 @@ class RoutineLocalsTest {
             "16:11 a $run.T_PAIR.A WRITE RESOLVED",
             "17:4 g_n $run.G_N WRITE RESOLVED",
             "21:6 l_total $run.L_TOTAL#2 WRITE RESOLVED",
+            "24:4 helper $run.HELPER() CALL RESOLVED",
             "28:4 g_n db:~.PK_LOC.G_N@BODY WRITE RESOLVED"
         )
     }

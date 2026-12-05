@@ -8,12 +8,14 @@ package com.felipebz.zpa.atlas.query
 import java.sql.Connection
 
 /**
- * A `CONTAINS` edge `r` that does not lead into a routine's own declarations: its local variables and constants, and the
- * types it declares (a type whose parent is not a package), with their fields. A package's or type's members are its
- * spec's and body's, never what its routines declare inside them: those stay out of "who uses" and "Impact".
+ * A `CONTAINS` edge `r` that does not lead into a routine's own declarations: its local variables and constants, the
+ * types it declares (a type whose parent is not a package), with their fields, and the subprograms nested in it. A
+ * package's or type's members are its spec's and body's, never what its routines declare inside them: those stay out of
+ * "who uses" and "Impact".
  */
 private const val NOT_ROUTINE_OWN = """AND NOT EXISTS (SELECT 1 FROM entity c JOIN entity p ON p.id = r.from_id WHERE c.id = r.to_id
-        AND (c.kind IN ('LOCAL_VARIABLE', 'LOCAL_CONSTANT') OR c.kind = 'TYPE' AND p.kind <> 'PACKAGE'))"""
+        AND (c.kind IN ('LOCAL_VARIABLE', 'LOCAL_CONSTANT') OR c.kind = 'TYPE' AND p.kind <> 'PACKAGE'
+          OR c.kind IN ('PROCEDURE', 'FUNCTION') AND p.kind IN ('PROCEDURE', 'FUNCTION', 'TRIGGER', 'FORMS_TRIGGER', 'FORMS_PROGRAM_UNIT')))"""
 
 /** "Who uses" an entity and the values it receives, over one open connection. */
 internal class UsageReader(private val connection: Connection) {

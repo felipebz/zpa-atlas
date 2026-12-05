@@ -99,8 +99,8 @@ internal class IntoTargets(
         val declaration = local(name, shapes)
             ?: return IntoTarget.of(span, written, null, element, "TARGET_UNDECIDED")
         val shape = shapes.of(declaration, null) ?: TypeShape.Unknown("DECLARATION_UNKNOWN")
-        // A nested subprogram's parameter, whose calls this file binds; not an object type method's, whose calls the
-        // index does not record.
+        // A nested subprogram's parameter, whose calls this file binds; not an object type method's, whose calls bind
+        // no parameter.
         val localKey =
             declaration.takeIf { it.type == PlSqlGrammar.PARAMETER_DECLARATION && !it.hasAncestor(PlSqlGrammar.CREATE_TYPE_BODY) }
                 ?.let(::localKey)

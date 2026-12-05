@@ -146,7 +146,7 @@ internal class FormsUnits(
     private fun declarations(node: AstNode, key: String, index: Int) {
         when (node.type) {
             PlSqlGrammar.PROCEDURE_DECLARATION, PlSqlGrammar.FUNCTION_DECLARATION -> routine(node, key, key, index)
-            PlSqlGrammar.ANONYMOUS_BLOCK -> bodyGlobals.declareRoutine(node, key, key, null, index, false) { false }
+            PlSqlGrammar.ANONYMOUS_BLOCK -> bodyGlobals.declareRoutine(node, BodyGlobals.RoutineKeys(key, key), null, index, false) { false }
             PlSqlGrammar.CREATE_PACKAGE -> bodyGlobals.declare(node, key, null, index, false, suffix = "")
             PlSqlGrammar.CREATE_PACKAGE_BODY -> {
                 bodyGlobals.declare(node, key, null, index, false)
@@ -187,7 +187,7 @@ internal class FormsUnits(
             bound.add(NameDeclarationKind.PARAMETER, name.token.line, name.token.column, key)
             parameters += Parameter(key, parentKey, parameter, name, index)
         }
-        bodyGlobals.declareRoutine(routine, parentKey, keyBase, null, index, false, taken::contains)
+        bodyGlobals.declareRoutine(routine, BodyGlobals.RoutineKeys(parentKey, keyBase), null, index, false, taken::contains)
     }
 
     /**

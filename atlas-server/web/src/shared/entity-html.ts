@@ -113,7 +113,8 @@ export const statusHint = (status: string) => storedHint("status", status);
 /**
  * A status in words, colored by its meaning, with its reason in words unless it repeats the status; the codes are
  * the tooltip. A status and reason that together mean something else than the status alone read as one phrase, with
- * the neutral color: a call to a local subprogram is `UNRESOLVED` only because the index does not list it.
+ * the neutral color: a call to a local subprogram is `UNRESOLVED` when the index cannot tell which one it calls, or the
+ * block declaring it has no entity.
  */
 export function statusBadge(status: string, reason?: string | null) {
   const withReason = reason && reason !== status;

@@ -14,7 +14,7 @@ internal enum class OwnName {
     /** A local or private value, a type attribute: nothing to index. */
     VALUE,
 
-    /** A local subprogram or a method of the type: a `LOCAL_SUBPROGRAM` call. */
+    /** A local subprogram or a method of the type: a call of it ([NestedCalls]), else a `LOCAL_SUBPROGRAM` call. */
     SUBPROGRAM
 }
 

@@ -136,12 +136,12 @@ class IndexSchemaPathsTest {
 
         index()
         assertThat(query(uses)).containsExactly(
-            "shape_t db:~.SHAPE_T RESOLVED -", "self.draw - UNRESOLVED LOCAL_SUBPROGRAM", "draw - UNRESOLVED LOCAL_SUBPROGRAM", "id db:~.SHAPE_T.ID RESOLVED -"
+            "shape_t db:~.SHAPE_T RESOLVED -", "self.draw db:~.SHAPE_T.DRAW() RESOLVED -", "draw - UNRESOLVED LOCAL_SUBPROGRAM", "id db:~.SHAPE_T.ID RESOLVED -"
         )
 
         index("--schema-paths", "types/**=APP_A,shapes/**=APP_B")
         assertThat(query(uses)).containsExactly(
-            "shape_t db:APP_A.SHAPE_T RESOLVED -", "self.draw - UNRESOLVED LOCAL_SUBPROGRAM", "draw - UNRESOLVED LOCAL_SUBPROGRAM",
+            "shape_t db:APP_A.SHAPE_T RESOLVED -", "self.draw db:APP_A.SHAPE_T.DRAW() RESOLVED -", "draw - UNRESOLVED LOCAL_SUBPROGRAM",
             "id db:APP_A.SHAPE_T.ID RESOLVED -"
         )
     }

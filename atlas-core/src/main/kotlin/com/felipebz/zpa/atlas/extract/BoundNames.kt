@@ -8,6 +8,7 @@ package com.felipebz.zpa.atlas.extract
 import com.felipebz.flr.api.AstNode
 import com.felipebz.zpa.api.PlSqlGrammar
 import com.felipebz.zpa.api.semantics.NameBinding
+import com.felipebz.zpa.api.semantics.NameDeclaration
 import com.felipebz.zpa.api.semantics.NameDeclarationKind
 
 /**
@@ -18,11 +19,37 @@ import com.felipebz.zpa.api.semantics.NameDeclarationKind
 internal class BoundNames(private val nameBinding: (AstNode) -> NameBinding, private val typeBinding: (AstNode) -> NameBinding) {
     private val keys = HashMap<Long, String>()
     private val kinds = HashMap<Long, NameDeclarationKind>()
+    private val subprograms = HashMap<Long, String>()
+    private val subprogramKeys = HashSet<String>()
 
     /** Registers [key] as the entity of the declaration of [kind] whose name is at [line] (1-based) and [column] (0-based). */
     fun add(kind: NameDeclarationKind, line: Int, column: Int, key: String) {
         val at = position(line, column)
         if (keys.putIfAbsent(at, key) == null) kinds[at] = kind
+    }
+
+    /**
+     * Registers [key] as the entity of the subprogram (nested in a routine, or a method of a type body) whose name is at
+     * [line] (1-based) and [column] (0-based); false when one was there already. Its calls are not uses of a value.
+     */
+    fun addSubprogram(line: Int, column: Int, key: String): Boolean {
+        subprogramKeys += key
+        return subprograms.putIfAbsent(position(line, column), key) == null
+    }
+
+    /** Whether [key] is the entity of a subprogram registered by [addSubprogram]. */
+    fun isSubprogram(key: String): Boolean = key in subprogramKeys
+
+    /** The subprogram entity registered for [declaration], a declaration of this file, or null. */
+    fun subprogramAt(declaration: NameDeclaration): String? =
+        if (declaration.fileId == null) subprograms[position(declaration.line, declaration.column)] else null
+
+    /** The subprogram entity [name], written without arguments, calls as zpa binds it; null for anything else. */
+    fun subprogramOf(name: AstNode, context: Context): String? {
+        if (subprograms.isEmpty() || context.dynamic != null) return null
+        val declaration = (nameBinding(name) as? NameBinding.Local)?.declaration ?: return null
+        if (declaration.kind != NameDeclarationKind.FUNCTION && declaration.kind != NameDeclarationKind.PROCEDURE) return null
+        return subprogramAt(declaration)
     }
 
     /** The entity registered for the declaration whose name is at [line] (1-based) and [column] (0-based), or null. */

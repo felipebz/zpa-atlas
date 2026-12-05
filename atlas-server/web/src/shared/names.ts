@@ -105,7 +105,8 @@ export function parameterParts(item: string) {
  * - `qualifier`: before the name (`HR.PACK_PROCESS.`); `shortQualifier`: the same with parameter names only and
  *   without `@BODY` (`HR.PACK_PROCESS.RUN_JOB(P_A, P_B).`), `qualifierBody` telling whether it had one;
  * - `text`: the name with its signature (`RUN_JOB(P_A IN NUMBER, …)`, a key collision's `#2` kept);
- * - `base`: the name without its parameter list (`RUN_JOB#2`);
+ * - `base`: the name without its parameter list and a function's ` RETURN` type, which the key of a nested function
+ *   or a method writes after it (`RUN_JOB#2`);
  * - `params`: the parameters (`{ name, mode, type }`), or null without a parameter list;
  * - `body`: whether it ends with `@BODY`, which is dropped from the text.
  * The name is looked for at a segment boundary only (a remote link may hold dots); without one, the whole display is
@@ -135,7 +136,7 @@ export function displayParts(display: string, name?: string) {
   if (open >= 0) {
     const close = matchingParenthesis(text, open);
     const inside = text.slice(open + 1, close);
-    base = text.slice(0, open) + text.slice(close + 1);
+    base = text.slice(0, open) + text.slice(close + 1).replace(/^ RETURN .*?(?=#\d+$|$)/, "");
     params = inside.trim() === "" ? [] : splitTopLevel(inside).map(parameterParts);
   }
   const qualifierBody = /@BODY(?=[#.]|$)/.test(qualifier);

@@ -33,12 +33,14 @@ class OwnNamesTest {
     private fun body(line: Int) = line("hr/pack_scoped.pkb", line)
 
     @Test
-    fun `a local subprogram qualified by its enclosing units is a local subprogram`() {
-        assertThat(body(9)).containsExactly("add_entry - CALL LOCAL_SUBPROGRAM")
-        assertThat(body(10)).containsExactly("check_items.add_entry - CALL LOCAL_SUBPROGRAM")
-        assertThat(body(11)).containsExactly("pack_scoped.check_items.add_entry - CALL LOCAL_SUBPROGRAM")
+    fun `a local subprogram qualified by its enclosing units is a call of the nested subprogram`() {
+        val addEntry = "db:HR.PACK_SCOPED.CHECK_ITEMS(O OUT NUMBER)@BODY.ADD_ENTRY(P IN NUMBER)"
+        assertThat(body(9)).containsExactly("add_entry $addEntry CALL -")
+        assertThat(body(10)).containsExactly("check_items.add_entry $addEntry CALL -")
+        assertThat(body(11)).containsExactly("pack_scoped.check_items.add_entry $addEntry CALL -")
+        // Qualified by the schema too, zpa binds it to no declaration: still the unit's own, not decided.
         assertThat(body(12)).containsExactly("hr.pack_scoped.check_items.add_entry - CALL LOCAL_SUBPROGRAM")
-        assertThat(body(19)).containsExactly("pack_scoped.recheck.add_reason - CALL LOCAL_SUBPROGRAM")
+        assertThat(body(19)).containsExactly("pack_scoped.recheck.add_reason db:HR.PACK_SCOPED.RECHECK()@BODY.ADD_REASON(P IN NUMBER) CALL -")
     }
 
     @Test
@@ -63,14 +65,14 @@ class OwnNamesTest {
     }
 
     @Test
-    fun `in a type body SELF and the type's attributes are the object, its methods local subprograms`() {
+    fun `in a type body SELF and the type's attributes are the object, its methods called`() {
         fun typeBody(line: Int) = line("hr/ty_bag.tpb", line)
         // `entries.next(i)` reads the attribute through the implicit SELF, `entries.trim(1)` writes it; neither is a call.
         assertThat(typeBody(6)).containsExactly("entries db:HR.TY_BAG.ENTRIES READ -")
         assertThat(typeBody(7)).containsExactly("entries db:HR.TY_BAG.ENTRIES WRITE -")
         assertThat(typeBody(11)).containsExactly("entries db:HR.TY_BAG.ENTRIES READ -", "entries db:HR.TY_BAG.ENTRIES READ -")
-        assertThat(typeBody(8)).containsExactly("g - CALL LOCAL_SUBPROGRAM")
-        assertThat(typeBody(9)).containsExactly("self.g - CALL LOCAL_SUBPROGRAM")
+        assertThat(typeBody(8)).containsExactly("g db:HR.TY_BAG.G(N IN NUMBER) RETURN NUMBER CALL -")
+        assertThat(typeBody(9)).containsExactly("self.g db:HR.TY_BAG.G(N IN NUMBER) RETURN NUMBER CALL -")
         // A project function in the arguments of an attribute still resolves.
         assertThat(typeBody(10)).containsExactly("entries db:HR.TY_BAG.ENTRIES READ -", "pack_methods.f_x db:HR.PACK_METHODS.F_X(P IN NUMBER) CALL -")
         assertThat(Fixture.query(db, "SELECT key FROM entity WHERE key LIKE 'db:~.SELF%' OR key LIKE 'db:~.ENTRIES%'")).isEmpty()

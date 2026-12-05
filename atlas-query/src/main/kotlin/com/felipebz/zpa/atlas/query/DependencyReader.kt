@@ -20,9 +20,11 @@ internal class DependencyReader(private val connection: Connection) {
 
     /**
      * The entity [id] and its code: [holder], where its code is, and the entities inside it, with every entity that is
-     * the entity's own (itself, its spec or body, what they contain), as common table expressions `code` and `own`.
+     * the entity's own (itself, its spec or body, what they contain), as common table expressions `code` and `own`. The
+     * code of a subprogram nested in a routine or of a type's method, which no use has as container (they have the
+     * routine or the type), is what lies inside its definition: [byDefinition].
      */
-    private class Scope(id: Long, holder: Long) {
+    private class Scope(id: Long, holder: Long, val byDefinition: Boolean) {
         val ctes = """WITH RECURSIVE
             code(id) AS (SELECT ? UNION ${OccurrenceQuerySql.contained("code")}),
             seed(id) AS (SELECT ? UNION SELECT ?
@@ -41,7 +43,9 @@ internal class DependencyReader(private val connection: Connection) {
         val holder = connection.query(
             "SELECT from_id FROM relation WHERE kind = 'IMPLEMENTS' AND to_id = ? ORDER BY from_id", listOf(id)
         ) { it.getLong(1) }.firstOrNull() ?: id
-        val scope = Scope(id, holder)
+        val byDefinition = entity.kind in SUBPROGRAM_KINDS &&
+            connection.query("SELECT 1 FROM occurrence WHERE container_entity_id = ? LIMIT 1", listOf(holder)) { true }.isEmpty()
+        val scope = Scope(id, holder, byDefinition)
         val uses = uses(scope, filter)
         val named = named(uses.mapNotNullTo(HashSet()) { it.entity }, ancestors(listOf(id, holder)).values.flatten().mapTo(HashSet()) { it.id })
         val kept = if (filter.kinds.isEmpty()) uses else uses.filter { use -> use.entity?.let { named.getValue(it).summary.kind in filter.kinds } == true }
@@ -69,10 +73,17 @@ internal class DependencyReader(private val connection: Connection) {
     /** The uses inside the code of [scope] whose entity is not its own, or was not decided, as [filter] keeps them. */
     private fun uses(scope: Scope, filter: DependencyFilter): List<Use> {
         val files = filter.paths.fileCondition("o.file_id")
+        val inCode = if (scope.byDefinition) {
+            """FROM occurrence d JOIN occurrence o ON o.file_id = d.file_id AND o.start_line BETWEEN d.start_line AND d.end_line
+               WHERE d.entity_id IN (SELECT id FROM code) AND d.roles = 'DEFINITION'
+                 AND (o.start_line > d.start_line OR o.start_col >= d.start_col)
+                 AND (o.end_line < d.end_line OR o.end_line = d.end_line AND o.end_col <= d.end_col)"""
+        } else {
+            "FROM occurrence o WHERE o.container_entity_id IN (SELECT id FROM code)"
+        }
         return connection.query(
             """${scope.ctes}
-               SELECT o.id, o.entity_id, o.roles, o.status, o.origin, o.written, o.reason FROM occurrence o
-               WHERE o.container_entity_id IN (SELECT id FROM code)
+               SELECT DISTINCT o.id, o.entity_id, o.roles, o.status, o.origin, o.written, o.reason $inCode
                  AND (o.entity_id IS NULL OR o.entity_id NOT IN (SELECT id FROM own))
                  ${files?.let { "AND ${it.first}" } ?: ""}
                ORDER BY o.id""",
@@ -165,6 +176,8 @@ internal class DependencyReader(private val connection: Connection) {
     ) { UsesGap(it.getString(1), it.getString(2).split(',')) }.ifEmpty { null }
 
     companion object {
+        private val SUBPROGRAM_KINDS = setOf("PROCEDURE", "FUNCTION")
+
         /** The kinds whose code the index holds: a package or type with its body, a routine, a trigger, a view, a cursor, a Forms object. */
         val CODE_KINDS = setOf(
             "PACKAGE", "PROCEDURE", "FUNCTION", "TYPE", "TRIGGER", "VIEW", "MATERIALIZED_VIEW", "CURSOR", "FORMS_MODULE", "FORMS_BLOCK",

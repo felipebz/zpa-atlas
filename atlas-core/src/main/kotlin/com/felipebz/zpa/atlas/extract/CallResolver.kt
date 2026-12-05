@@ -37,9 +37,12 @@ data class WrittenArgument(val label: String?)
 
 /**
  * What zpa's local analysis decided for a call ([binding]), with [subprogramAt], the package or standalone subprogram
- * a declaration of the file's own subprograms reaches when called (null for one without entity, a nested subprogram).
+ * a declaration of the file's own subprograms reaches when called (null for a nested subprogram or a method), and
+ * [nestedAt], the entity of a nested subprogram or method a declaration of the file is (null for any other).
  */
-class CallEvidence(val binding: CallBinding, val subprogramAt: (NameDeclaration) -> ProjectSubprogramView?)
+class CallEvidence(
+    val binding: CallBinding, val nestedAt: (NameDeclaration) -> String? = { null }, val subprogramAt: (NameDeclaration) -> ProjectSubprogramView?
+)
 
 /**
  * How one call site resolves: [Value] for a package value, exception or cursor

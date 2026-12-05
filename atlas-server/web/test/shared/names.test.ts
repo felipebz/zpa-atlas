@@ -60,6 +60,17 @@ describe("displayParts", () => {
       body: true
     });
   });
+  it("a function nested in a body routine, whose key writes its RETURN type", () => {
+    expect(displayParts("SHOP.SHOP_PKG.RUN_ALL()@BODY.PRICE(P IN NUMBER) RETURN NUMBER", "PRICE")).toEqual({
+      qualifier: "SHOP.SHOP_PKG.RUN_ALL()@BODY.",
+      shortQualifier: "SHOP.SHOP_PKG.RUN_ALL().",
+      qualifierBody: true,
+      text: "PRICE(P IN NUMBER) RETURN NUMBER",
+      base: "PRICE",
+      params: [{ name: "P", mode: "IN", type: "NUMBER" }],
+      body: false
+    });
+  });
   it("a body with @BODY#2 (by hand, the body of the collided overload)", () => {
     expect(displayParts(COLLIDED_BODY, "P_MIX")).toEqual({
       qualifier: "HR.PACK_CALLS.",

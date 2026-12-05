@@ -57,7 +57,9 @@ class ServerFilesTest {
             "  PROCEDURE P_MIX 10", "  PROCEDURE P_PUB 12", "  PROCEDURE P_PUB 13", "  FUNCTION F_PUB 15", "  PROCEDURE P_MIX 20")
         assertThat(body).noneMatch { it.contains("LOCAL_P") }
         // A type and a type body, each its own object; the index has no entities for a type's attributes and methods.
-        assertThat(objects("hr/ty_shapes.typ")).containsExactly("TYPE db:HR.TY_SHAPE 1", "TYPE db:HR.TY_CIRCLE 3", "TYPE_BODY db:HR.TY_CIRCLE 5")
+        assertThat(objects("hr/ty_shapes.typ")).containsExactly(
+            "TYPE db:HR.TY_SHAPE 1", "TYPE db:HR.TY_CIRCLE 3", "  FUNCTION AREA 3", "TYPE_BODY db:HR.TY_CIRCLE 5", "  FUNCTION AREA 6"
+        )
         assertThat(json(client.get("/api/file") { parameter("path", "hr/pack_calls.pks") }.bodyAsText())["result"]!!.jsonObject["parseStatus"]!!.jsonPrimitive.content)
             .isEqualTo("OK")
     }

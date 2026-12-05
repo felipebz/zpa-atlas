@@ -52,8 +52,8 @@ class CallBindingsTest {
             "24 q RESOLVED - PK_USE.Q(A IN NUMBER)@BODY",
             "25 q RESOLVED - PK_USE.Q(A IN DATE)@BODY",
             // A nested subprogram has no entity.
-            "26 z UNRESOLVED LOCAL_SUBPROGRAM -",
-            "27 z UNRESOLVED LOCAL_SUBPROGRAM -",
+            "26 z RESOLVED - PK_USE.RUN(P_ID IN NUMBER)@BODY.Z(A IN NUMBER)",
+            "27 z RESOLVED - PK_USE.RUN(P_ID IN NUMBER)@BODY.Z(A IN DATE)",
             "29 pk_ov.put RESOLVED - PK_OV.PUT(P_V IN VARCHAR2)"
         )
     }

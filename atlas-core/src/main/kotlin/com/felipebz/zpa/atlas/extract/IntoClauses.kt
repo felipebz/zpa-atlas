@@ -37,7 +37,9 @@ internal class IntoClauses(
     private val columnReads: ColumnReads,
     private val lineage: ViewLineage,
     private val nameBinding: (AstNode) -> NameBinding,
-    isNotTextName: (AstNode) -> Boolean
+    isNotTextName: (AstNode) -> Boolean,
+    private val isMethod: (String) -> Boolean = { false },
+    private val isOwnSubprogram: (String) -> Boolean = { false }
 ) {
     private val expressions = ExpressionShapes(plsql, state, nameBinding, isNotTextName)
     private val queryItems = SelectItems(plsql, columnReads, lineage, nameBinding, expressions)
@@ -371,8 +373,8 @@ internal class IntoClauses(
      */
     fun call(node: AstNode, before: Int, context: Context) {
         if (node.type != PlSqlGrammar.METHOD_CALL) return
-        val calls = state.occurrences.subList(before, state.occurrences.size).filter { Role.CALL in it.roles }
-        // A subprogram nested in the routine has no entity: its call is bound here, in the file that declares both.
+        val calls = state.occurrences.subList(before, state.occurrences.size).filter { Role.CALL in it.roles }.map(::asUndecided)
+        // A subprogram nested in the routine has no parameter entities: its call is bound here, in the file that declares both.
         if (calls.none { it.entityKey != null } && calls.any { it.reason == LOCAL_SUBPROGRAM }) {
             localCall(node, context)
             return
@@ -436,6 +438,19 @@ internal class IntoClauses(
             flows += if (reason == null && parameter != null) Flow(name, spanOf(argument), context, passedTo = parameter, functions = functions, call = call)
                 else Flow(name, spanOf(argument), context, shape = reason ?: ARGUMENT_NOT_TIED)
         }
+    }
+
+    /**
+     * A call of a subprogram nested in a routine or of a method, whose parameters have no entity, as the call of a name
+     * the index does not decide: a local subprogram's, bound here when nested ([localCall]), or a static method's
+     * through its type, whose arguments go outside; [call] itself for any other.
+     */
+    private fun asUndecided(call: OccurrenceFact): OccurrenceFact {
+        val keys = listOfNotNull(call.entityKey) + call.candidateKeys
+        if (keys.isEmpty() || !keys.all(isOwnSubprogram)) return call
+        val static = keys.all(isMethod) && '.' in call.written && !call.written.startsWith("self.", ignoreCase = true)
+        return call.copy(entityKey = null, status = Status.UNRESOLVED, reason = if (static) Reason.UNKNOWN_MEMBER.name else LOCAL_SUBPROGRAM,
+            candidateKeys = emptyList())
     }
 
     /**

@@ -120,7 +120,7 @@ class ImplicitSelfTest {
     }
 
     @Test
-    fun `a method of the type called through self or alone is a local subprogram, with or without a schema`() {
+    fun `a method of the type called through self or alone is a call of the method, with or without a schema`() {
         val sources = Files.createDirectories(temp.resolve("box"))
         Files.writeString(sources.resolve("ty_box.typ"), """
             create or replace type ty_box as object (
@@ -167,11 +167,11 @@ class ImplicitSelfTest {
         }
         val local = rows(null)
         assertThat(local).containsExactly(
-            "5 self.show - CALL UNRESOLVED LOCAL_SUBPROGRAM",
-            "6 self.show - CALL UNRESOLVED LOCAL_SUBPROGRAM",
-            "7 show - CALL UNRESOLVED LOCAL_SUBPROGRAM",
-            "8 self.label - CALL UNRESOLVED LOCAL_SUBPROGRAM"
-            // Line 9, `label` without parentheses: no row in either mode.
+            "5 self.show db:S.TY_BOX.SHOW() CALL RESOLVED -",
+            "6 self.show db:S.TY_BOX.SHOW() CALL RESOLVED -",
+            "7 show db:S.TY_BOX.SHOW() CALL RESOLVED -",
+            "8 self.label db:S.TY_BOX.LABEL() RETURN VARCHAR2 CALL RESOLVED -",
+            "9 label db:S.TY_BOX.LABEL() RETURN VARCHAR2 CALL RESOLVED -"
         )
         assertThat(rows("HR")).isEqualTo(local)
     }

@@ -165,14 +165,16 @@ class FileExtractor internal constructor(
         val formsNames = formsUnits?.names(node)
         val subprograms by lazy(LazyThreadSafetyMode.NONE) { subprogramsByName(node) }
         plsql = PlSqlNames(state, scopes, catalog, calls, values, synonyms, typeMembers, runSchemas, jsonBuiltIn, bound, fields, formsNames, formsReferences,
-            { sequenceResolutions[it] ?: sequences.resolveSequenceReference(it) }) { callee ->
-            CallEvidence(context.callBinding(callee)) { declaration -> subprograms[declaration.line to declaration.column]?.takeIf { declaration.fileId == null } }
+            context::valueCategory, { sequenceResolutions[it] ?: sequences.resolveSequenceReference(it) }) { callee ->
+            CallEvidence(context.callBinding(callee), bound::subprogramAt) { declaration -> subprograms[declaration.line to declaration.column]?.takeIf { declaration.fileId == null } }
         }
         triggers = Triggers(state, resolver, plsql)
         typeReferences = TypeReferences(state, types, resolver, calls, plsql, bound, fields, jsonBuiltIn, formsNames)
         val columnReads = ColumnReads(state, resolver, scopes, plsql, context::columnBinding, context::nameBinding)
         lineage = ViewLineage(state, scopes, columnReads, plsql)
-        places = IntoClauses(state, plsql, columnReads, lineage, context::nameBinding, ::isNotTextName)
+        places = IntoClauses(state, plsql, columnReads, lineage, context::nameBinding, ::isNotTextName, typeMembers::isMethod) {
+            bound.isSubprogram(it) || typeMembers.isMethod(it)
+        }
         val blocks = QueryBlocks(state, context::nameBinding, context::cursorBinding, catalog::declaredKind)
         sql = SqlStatements(state, resolver, scopes, plsql, typeReferences, triggers, columnReads, places, blocks)
         ddl = DdlTargets(path, state, dictionary, resolver, values, catalog, plsql, synonyms)
@@ -442,12 +444,43 @@ class FileExtractor internal constructor(
             UnitKind.PACKAGE_BODY -> packageBodyRoutines(node)
             UnitKind.PROCEDURE, UnitKind.FUNCTION, UnitKind.TRIGGER -> listOfNotNull(entityKey?.let { Triple(node, it, it) })
             UnitKind.TYPE_BODY -> if (entityKey != null) typeBodyRoutines(node, entityKey) else emptyList()
+            UnitKind.TYPE -> {
+                if (entityKey != null) typeSpecMethods(node, entityKey, written, index, partial)
+                emptyList()
+            }
             else -> emptyList()
         }
         if (routines.isEmpty()) return
         val schema = catalog.schemaAndName(path, written).first
         for ((routine, parentKey, keyBase) in routines) {
-            bodyGlobals.declareRoutine(routine, parentKey, keyBase, schema, index, partial, catalog::isDeclared)
+            // A method of a type body is an entity of its own, under the type, keyed as its specification declares it:
+            // its declarations are its children.
+            val owner = if (kind == UnitKind.TYPE_BODY) {
+                (typeMembers.specifiedKey(parentKey, routine) ?: keyBase).also { bodyGlobals.declareMethod(routine, it, parentKey, schema, index, partial) }
+            } else {
+                parentKey
+            }
+            bodyGlobals.declareRoutine(routine, BodyGlobals.RoutineKeys(parentKey, keyBase, owner), schema, index, partial, catalog::isDeclared)
+        }
+    }
+
+    /**
+     * The methods the object type specification [node] of [typeKey] declares: each an entity under the type, keyed with its
+     * name and signature as its type body keys it, declared where the specification writes it.
+     */
+    private fun typeSpecMethods(node: AstNode, typeKey: String, written: List<String>, index: Int, partial: Boolean) {
+        val definition = node.getFirstChildOrNull(PlSqlGrammar.OBJECT_TYPE_DEFINITION) ?: return
+        val schema = catalog.schemaAndName(path, written).first
+        for (member in definition.getDescendants(PlSqlGrammar.TYPE_SUBPROGRAM, PlSqlGrammar.MAP_ORDER_FUNCTION, PlSqlGrammar.TYPE_CONSTRUCTOR)) {
+            val method = ObjectTypeMembers.methodOf(member) ?: continue
+            val name = method.getFirstChildOrNull(PlSqlGrammar.IDENTIFIER_NAME) ?: continue
+            val key = "$typeKey.${normalizeIdentifier(name.tokenOriginalValue)}${BodyGlobals.signature(method)}"
+            val kind = if (method.type == PlSqlGrammar.PROCEDURE_DECLARATION) EntityKind.PROCEDURE else EntityKind.FUNCTION
+            state.entities += EntityFact(key, kind, schema, normalizeIdentifier(name.tokenOriginalValue), typeKey, displayOf(key), external = false,
+                precedence = Precedence.DECLARED)
+            state.relations += RelationFact(typeKey, RelationKind.CONTAINS, key)
+            state.occurrences += OccurrenceFact(index, typeKey, null, spanOf(method), name.tokenOriginalValue, key, setOf(Role.DECLARATION),
+                status(Status.RESOLVED, partial), Origin.STATIC, null, nameSpan = spanOf(name))
         }
     }
 
@@ -461,24 +494,16 @@ class FileExtractor internal constructor(
         return routines
     }
 
-    /** The routines of the type body [node] of the type [typeKey]: its methods, under the type, keyed with their name and signature. */
+    /** The routines of the type body [node] of the type [typeKey]: its methods, each an entity under the type, keyed with its name and signature. */
     private fun typeBodyRoutines(node: AstNode, typeKey: String): List<Triple<AstNode, String, String>> {
         val routines = ArrayList<Triple<AstNode, String, String>>()
         for (member in node.children) {
-            val method = typeMethod(member) ?: continue
+            val method = ObjectTypeMembers.methodOf(member) ?: continue
             val name = method.getFirstChildOrNull(PlSqlGrammar.IDENTIFIER_NAME)?.let { normalizeIdentifier(it.tokenOriginalValue) } ?: continue
             // The method's signature tells its overloads apart: `TY.PATH_PUT(ELEM IN PLJSON_ELEMENT,…)`.
             routines += Triple(method, typeKey, "$typeKey.$name${BodyGlobals.signature(method)}")
         }
         return routines
-    }
-
-    /** The declaration of the method a member of a type body defines, or null when the member is no method. */
-    private fun typeMethod(member: AstNode): AstNode? = when (member.type) {
-        PlSqlGrammar.TYPE_SUBPROGRAM, PlSqlGrammar.MAP_ORDER_FUNCTION ->
-            member.children.firstOrNull { it.type == PlSqlGrammar.PROCEDURE_DECLARATION || it.type == PlSqlGrammar.FUNCTION_DECLARATION }
-        PlSqlGrammar.TYPE_CONSTRUCTOR -> member
-        else -> null
     }
 
     /**
@@ -738,6 +763,7 @@ class FileExtractor internal constructor(
         bodyGlobalFacts(docs)
         formsParameterFacts(formsParameters, docs)
         bodyTypeFacts(docs)
+        subprogramFacts(docs)
         for (declaration in declarations) declarationFacts(declaration, found, names, docs)
     }
 
@@ -776,6 +802,16 @@ class FileExtractor internal constructor(
             declaredShape(parameter.key, parameter.node)
             docs?.of(parameter.key, span, false, null)?.let { docComments += it }
             ParameterGaps.of(parameter.key, parameter.node, context::usageEvidence, context::regionUncertainty)?.let { parameterGaps += it }
+        }
+    }
+
+    /** The subprograms nested in routines and the methods of type bodies: their definition and their documentation. */
+    private fun subprogramFacts(docs: DocComments?) {
+        for (subprogram in if (::bodyGlobals.isInitialized) bodyGlobals.subprograms else emptyList()) {
+            val span = spanOf(subprogram.node)
+            state.occurrences += OccurrenceFact(subprogram.unitIndex, subprogram.container, null, span, subprogram.name.tokenOriginalValue, subprogram.key,
+                setOf(Role.DEFINITION), status(Status.RESOLVED, subprogram.partial), Origin.STATIC, null, nameSpan = spanOf(subprogram.name))
+            docs?.of(subprogram.key, span, true, subprogram.node.takeIf { it.type in DocComments.NODE_TYPES })?.let { docComments += it }
         }
     }
 
