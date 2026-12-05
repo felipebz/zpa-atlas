@@ -320,7 +320,7 @@ class FileExtractor internal constructor(
             statements = state.statements,
             queryBlocks = state.queryBlocks,
             predicates = state.predicates,
-            occurrences = state.occurrences,
+            occurrences = state.occurrences + state.missingMembers,
             entities = LinkedHashSet(state.entities).toList(),
             relations = LinkedHashSet(state.relations).toList(),
             coverage = state.coverage,

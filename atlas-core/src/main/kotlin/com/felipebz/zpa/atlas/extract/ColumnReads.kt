@@ -133,7 +133,8 @@ internal class ColumnReads(
             return
         }
         val before = state.occurrences.size
-        plsql.valueReference(name, statement.context, statement.id, sql = false)
+        // A missing package's member is no evidence against the column: the name stays as undecided as zpa left it.
+        plsql.valueReference(name, statement.context, statement.id, sql = false, missingMembers = false)
         val added = state.occurrences.subList(before, state.occurrences.size)
         if (added.isNotEmpty() && added.all { it.entityKey != null || it.candidateKeys.isNotEmpty() }) {
             for (index in added.indices) {

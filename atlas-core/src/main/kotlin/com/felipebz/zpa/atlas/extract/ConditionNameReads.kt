@@ -7,20 +7,18 @@ package com.felipebz.zpa.atlas.extract
 
 import com.felipebz.flr.api.Token
 import com.felipebz.zpa.api.PlSqlTokenType
-import com.felipebz.zpa.atlas.model.*
+import com.felipebz.zpa.atlas.model.CoverageFact
+import com.felipebz.zpa.atlas.model.Role
+import com.felipebz.zpa.atlas.model.SourceSpan
+import com.felipebz.zpa.atlas.model.Status
 
 /** The `READ`s of the names written in conditional compilation conditions; [ConditionNames] parses their texts. */
-internal class ConditionNameReads(
-    private val state: FileState,
-    private val catalog: DeclarationCatalog,
-    private val segmentValues: SegmentValues,
-    private val runSchemas: Set<String>
-) {
+internal class ConditionNameReads(private val state: FileState, private val segmentValues: SegmentValues) {
     /**
      * The names written in the conditional compilation conditions Oracle evaluated, from the skipped-text trivia of
      * [token] ([ConditionNames]): one `READ` per name, resolved by [SegmentValues.segmentValue], at the name's own position, without
      * statement. A condition name is always a package constant, never a local value: one the project and the
-     * synonyms do not know is a read of its external package ([externalOwner]). Closing texts and `$ERROR` give
+     * synonyms do not know is a read of its external package ([SegmentValues.externalOwner]). Closing texts and `$ERROR` give
      * nothing; a text that cannot be read gives a `CONDITION_UNREADABLE` note.
      */
     fun conditionNames(token: Token, context: Context) {
@@ -47,28 +45,12 @@ internal class ConditionNameReads(
                     is SegmentValue.Member -> state.valueOccurrence(span, written, context, null, value.status, value.entityKey, value.reason, value.candidates, setOf(Role.READ))
                     is SegmentValue.Call -> state.valueOccurrence(span, written, context, null, value.outcome.status, value.outcome.entityKey, value.outcome.reason,
                         value.outcome.candidateKeys, setOf(Role.READ))
-                    null -> externalOwner(name.segments, context)?.let {
+                    SegmentValue.NotInProject, null -> segmentValues.externalOwner(name.segments, context)?.let {
                         state.valueOccurrence(span, written, context, null, Status.UNRESOLVED, it, "NOT_IN_PROJECT", emptyList(), setOf(Role.READ))
                     }
                 }
             }
         }
-    }
-
-    /**
-     * The external package that owns a condition name the project does not know: `db:S.PKG` for `S.PKG.C` when `S` is
-     * a schema of the run, else `db:~.PKG` (as [ExternalNames] keys the owner of an unknown name). Null when that
-     * package is a project declaration (the member is then simply missing).
-     */
-    private fun externalOwner(segments: List<String>, context: Context): String? {
-        val names = segments.map { normalizeIdentifier(it) }
-        val schemaQualified = names.size == 3 && names[0] in runSchemas
-        val schema = if (schemaQualified) names[0] else null
-        val name = if (schemaQualified) names[1] else names[0]
-        if (catalog.isDeclared(dbKey(schema ?: context.schema ?: UNKNOWN_SCHEMA, name))) return null
-        val key = dbKey(schema ?: UNKNOWN_SCHEMA, name)
-        state.entities += EntityFact(key, EntityKind.PACKAGE, schema, name, null, key.removePrefix("db:"), external = true, precedence = Precedence.MENTIONED)
-        return key
     }
 }
 

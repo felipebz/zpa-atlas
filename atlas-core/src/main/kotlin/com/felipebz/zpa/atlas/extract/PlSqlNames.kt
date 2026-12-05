@@ -44,11 +44,11 @@ internal class PlSqlNames(
     private val callEvidence: (AstNode) -> CallEvidence
 ) {
     private val ownNames = OwnNames(typeMembers)
-    private val segmentValues = SegmentValues(calls, values)
+    private val segmentValues = SegmentValues(calls, values, state, catalog, runSchemas)
     private val roles = NameRoles(state)
     private val remoteNames = RemoteNames(state, scopes, roles)
     private val sequenceNames = SequenceNames(state, scopes, values, synonyms, runSchemas, sequenceResolution)
-    private val conditionNameReads = ConditionNameReads(state, catalog, segmentValues, runSchemas)
+    private val conditionNameReads = ConditionNameReads(state, segmentValues)
 
     /** The segments of a plain dotted name as written, or null for anything else (a host variable, `f(x).g`, `c%rowcount`). */
     fun nameSegments(callee: AstNode): List<String>? {
@@ -182,10 +182,11 @@ internal class PlSqlNames(
     /**
      * A value reference: a sequence pseudocolumn; else, unless the legacy table captures the first segment
      * lexically, a package value, exception or cursor, a project function called without parentheses, or a missing
-     * member of a project package. A cursor attribute (`pkg.c%isopen`) is a reference to the name before `%`. In SQL
-     * ([sql]) only qualified names whose first segment is not an SQL qualifier are read.
+     * member of a project package, or, with [missingMembers], a member of a package nothing declares (a use of that
+     * external package). A cursor attribute (`pkg.c%isopen`) is a reference to the name before `%`. In SQL ([sql]) only
+     * qualified names whose first segment is not an SQL qualifier are read.
      */
-    fun valueReference(name: AstNode, context: Context, statementId: Int?, sql: Boolean) {
+    fun valueReference(name: AstNode, context: Context, statementId: Int?, sql: Boolean, missingMembers: Boolean = true) {
         if (context.hasHoles(name)) return
         remoteName(name)?.let {
             remoteNames.remoteValue(name, it, context, statementId)
@@ -247,7 +248,7 @@ internal class PlSqlNames(
         val relationMark = state.relations.size
         // A name before `%` is never a call.
         val value = segmentValues.segmentValue(segments, context, packageName, valueReadable, callable, callAllowed = !attribute)
-        if (value is SegmentValue.Member && value.status == Status.UNRESOLVED && value.reason in GUESSED_REASONS) {
+        if ((value is SegmentValue.Member && value.status == Status.UNRESOLVED && value.reason in GUESSED_REASONS) || value == SegmentValue.NotInProject) {
             when (ownNames.ownName(name, segments, context)) {
                 OwnName.VALUE -> {
                     state.rollBack(entityMark, relationMark)
@@ -255,7 +256,8 @@ internal class PlSqlNames(
                 }
                 OwnName.SUBPROGRAM -> {
                     state.rollBack(entityMark, relationMark)
-                    callOccurrence(name, context, statementId, CallOutcome.Call(Status.UNRESOLVED, null, "LOCAL_SUBPROGRAM"))
+                    // Only a guess of the project's package was ever a call; a name nothing declares stays out.
+                    if (value != SegmentValue.NotInProject) callOccurrence(name, context, statementId, CallOutcome.Call(Status.UNRESOLVED, null, "LOCAL_SUBPROGRAM"))
                     return
                 }
                 null -> Unit
@@ -265,6 +267,18 @@ internal class PlSqlNames(
             is SegmentValue.Member -> state.valueOccurrence(span, text, context, statementId, value.status, value.entityKey, value.reason, value.candidates,
                 if (attribute || value.kind == null) setOf(Role.READ) else roles.memberRoles(name, segments, value.kind))
             is SegmentValue.Call -> callOccurrence(name, context, statementId, value.outcome)
+            // A member of a package no source declares, read or written as a value: a use of its external package,
+            // as a condition name is. A name zpa binds to a local declaration never comes here (it returned above); in
+            // SQL, a name whose first segment is a relation or alias anywhere in the statement is a column's, not a package's.
+            SegmentValue.NotInProject -> if (missingMembers && !attribute && (symbol == null || symbol.kind == Symbol.Kind.PACKAGE) &&
+                !(statementId != null && scopes.isStatementQualifier(name, segments)) &&
+                // Where code only part-parses zpa binds no alias, record or parameter: only Oracle's packages are sure.
+                (!context.partial || OracleBuiltins.isOracleOwn(segments.map { normalizeIdentifier(it) }))) {
+                segmentValues.externalOwner(segments, context)?.let {
+                    state.missingMembers += OccurrenceFact(context.unitIndex, context.container, statementId, span, text, it,
+                        roles.valueRoles(name, segments), status(Status.UNRESOLVED, context.partial), context.origin, "NOT_IN_PROJECT")
+                }
+            }
             null -> Unit
         }
     }

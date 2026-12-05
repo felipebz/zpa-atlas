@@ -123,6 +123,13 @@ internal class FileState(strings: FactStrings = FactStrings()) {
      */
     val formsMembers = HashMap<SourceSpan, FormsNames.Member>()
 
+    /**
+     * The uses of members of packages nothing declares ([SegmentValue.NotInProject]), kept apart until the file's facts
+     * are assembled: they name no declaration, so no other part of the extraction (an `INTO` target, an argument's
+     * value, a comparison) takes them for one.
+     */
+    val missingMembers = ArrayList<OccurrenceFact>()
+
     /** The select items of each explicit cursor's query, by the query node ([IntoClauses]). */
     val cursorItems = IdentityHashMap<AstNode, List<QueryItem>>()
 

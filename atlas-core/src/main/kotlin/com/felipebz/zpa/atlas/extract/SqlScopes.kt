@@ -84,6 +84,18 @@ internal class SqlScopes {
         return false
     }
 
+    /**
+     * Whether the first segment of a name in SQL is an alias, relation name or WITH name anywhere in its statement, in
+     * any scope of it: an outer query's alias read from a subquery zpa does not reach (`ORDER BY (SELECT … b.x)`).
+     */
+    fun isStatementQualifier(name: AstNode, segments: List<String>): Boolean {
+        if (segments.size < 2) return false
+        val first = normalizeIdentifier(segments[0])
+        var top = sqlScope(name) ?: return false
+        while (true) top = sqlScope(top) ?: break
+        return (listOf(top) + top.getDescendants(*SQL_SCOPES)).any { first in qualifiersOf(it) }
+    }
+
     fun sqlScope(node: AstNode): AstNode? = node.getFirstAncestorOrNull(*SQL_SCOPES)
 
     /** The qualifiers [scope] owns directly (as zpa-core's `sqlScopeQualifiers`): not those of its nested scopes. */

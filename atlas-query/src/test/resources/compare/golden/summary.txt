@@ -25,7 +25,7 @@ Source
 
 Edges
   database: 42
-  index: 55
+  index: 56
   matched: 28 (exact 25, by name 0, synonym 3)
   matched only through collapsed AMBIGUOUS calls: 0 (collapsed occurrences: 4)
 
@@ -53,12 +53,12 @@ Database only: 14
   GUESSED_ELSEWHERE: 0
   NOT_EXTRACTED: 0
 
-Index only: 27
+Index only: 28
   VIEW_REMOTE: 2
   VIEW_MAKE_REF: 2
   SOURCE_DIFFERS: 3
   UNIT_INVALID: 2
-  BY_NAME_ONLY: 5
+  BY_NAME_ONLY: 6
   INDEX_ONLY: 13
 
 Trigger columns (ALL_TRIGGER_COLS, per trigger, column and facet)
