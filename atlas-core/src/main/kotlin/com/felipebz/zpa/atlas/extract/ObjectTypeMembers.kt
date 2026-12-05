@@ -76,6 +76,9 @@ class ObjectTypeMembers {
         return levels
     }
 
+    /** The supertype of [typeKey] (`UNDER`), or null for a type without one or that no source specifies. */
+    fun supertype(typeKey: String): String? = specs[typeKey]?.supertype
+
     /** Every attribute and method name of [typeKey] and its supertypes; empty for a type no source specifies. */
     fun of(typeKey: String): Set<String> = collect(typeKey) { it.attributes + it.methods }
 
@@ -141,7 +144,8 @@ class ObjectTypeMembers {
                         val parameterName = parameter.getFirstChildOrNull(PlSqlGrammar.IDENTIFIER_NAME) ?: return@mapNotNull null
                         val written = parameter.getFirstChildOrNull(PlSqlGrammar.DATATYPE)?.firstChild
                         val kind = when (written?.type) {
-                            PlSqlGrammar.NUMERIC_DATATYPE -> ActualKind.NUMBER
+                            PlSqlGrammar.NUMERIC_DATATYPE ->
+                                if (written.firstChild.type in BINARY_NUMBERS) ActualKind.BINARY_NUMBER else ActualKind.NUMBER
                             PlSqlGrammar.CHARACTER_DATAYPE -> ActualKind.STRING
                             PlSqlGrammar.BOOLEAN_DATATYPE -> ActualKind.BOOLEAN
                             PlSqlGrammar.DATE_DATATYPE -> ActualKind.DATE.takeUnless { written.hasDirectChildren(PlSqlKeyword.INTERVAL) }
@@ -180,3 +184,5 @@ class ObjectTypeMembers {
         val MAY_SPECIFY_OBJECT = Regex("(?is)\\bcreate\\b.{0,80}?\\btype\\b.{0,200}?\\b(object|under)\\b")
     }
 }
+
+private val BINARY_NUMBERS = setOf(PlSqlKeyword.BINARY_FLOAT, PlSqlKeyword.BINARY_DOUBLE)

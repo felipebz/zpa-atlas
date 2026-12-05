@@ -60,6 +60,14 @@ internal class NestedCalls(private val bound: BoundNames, private val typeMember
         return chosen(typeMembers.reachable(type, names.last()).map { level -> level.filter { it.static } }, kind, arguments, actuals)
     }
 
+    /**
+     * The call of the method [name] on a value whose declared type is the object type [typeKey]: the member methods so
+     * named of the type and of its supertypes, chosen as for `SELF.m`. Null when none is reached (a static method is
+     * not called on a value).
+     */
+    fun valueCall(typeKey: String, name: String, kind: ProjectCallKind, arguments: List<WrittenArgument>, actuals: () -> List<ActualKind?>): CallOutcome.Call? =
+        chosen(typeMembers.reachable(typeKey, name).map { level -> level.filter { !it.static } }, kind, arguments, actuals)
+
     private fun bound(callee: AstNode, evidence: CallEvidence?, context: Context): CallOutcome.Call? {
         // A method named without arguments is left to the methods of the type, which tell a static one from a member one.
         if (evidence == null) return bound.subprogramOf(callee, context)?.takeUnless(typeMembers::isMethod)?.let { CallOutcome.Call(Status.RESOLVED, it, null) }
@@ -119,13 +127,18 @@ internal class NestedCalls(private val bound: BoundNames, private val typeMember
 
     /**
      * Whether each actual of a known kind of [actuals] is for a parameter of [method] that takes it as it is: a string,
-     * number, boolean or date for a parameter written of that kind, a record, collection or object for one of another type.
+     * number, boolean or date for a parameter written of that kind, a number of a type not told for a parameter of either
+     * number kind, a record, collection or object for one of another type.
      */
     private fun takesActuals(method: ObjectTypeMembers.Method, arguments: List<WrittenArgument>, actuals: List<ActualKind?>): Boolean =
         arguments.indices.all { index ->
             val actual = actuals.getOrNull(index) ?: return@all true
             val parameter = parameterOf(method, arguments, index) ?: return@all false
-            parameter.kind == actual.takeUnless { it == ActualKind.COMPOSITE }
+            when (actual) {
+                ActualKind.COMPOSITE -> parameter.kind == null
+                ActualKind.NUMERIC -> parameter.kind == ActualKind.NUMBER || parameter.kind == ActualKind.BINARY_NUMBER
+                else -> parameter.kind == actual
+            }
         }
 
     /** Whether [node] is in a static method of a type body. */
@@ -134,11 +147,13 @@ internal class NestedCalls(private val bound: BoundNames, private val typeMember
 }
 
 /**
- * What an actual or a parameter is, as far as choosing among overloads: a string, a number, a boolean, a date or
- * timestamp, or (an actual only) a record, collection or object, which a parameter of no such kind takes.
+ * What an actual or a parameter is, as far as choosing among overloads: a string; a `NUMBER` (a numeric literal, a
+ * `NUMBER` or one of its subtypes, an integer type), which Oracle passes to a `NUMBER` parameter before a
+ * `BINARY_DOUBLE` one; a `BINARY_FLOAT` or `BINARY_DOUBLE`; a boolean; a date or timestamp; or, for an actual only, a
+ * number of a type not told, or a record, collection or object, which a parameter of no such kind takes.
  */
 enum class ActualKind {
-    STRING, NUMBER, BOOLEAN, DATE, COMPOSITE;
+    STRING, NUMBER, BINARY_NUMBER, NUMERIC, BOOLEAN, DATE, COMPOSITE;
 
     companion object {
         /** The kind of the actual [expression]: its literal's, else the category of the value it names ([category]). */
@@ -146,10 +161,10 @@ enum class ActualKind {
             ValueKind.STRING -> STRING
             ValueKind.NUMBER -> NUMBER
             ValueKind.BOOLEAN -> BOOLEAN
-            ValueKind.NAME, ValueKind.FIELD -> when (val value = category(expression)) {
+            ValueKind.NAME, ValueKind.FIELD -> when (val value = category(ExpressionValues.nameNode(expression))) {
                 is ValueCategory.Scalar -> when (value.family) {
                     ScalarFamily.CHARACTER -> STRING
-                    ScalarFamily.NUMERIC -> NUMBER
+                    ScalarFamily.NUMERIC -> NUMERIC
                     ScalarFamily.BOOLEAN -> BOOLEAN
                     ScalarFamily.DATETIME -> DATE
                     else -> null

@@ -24,7 +24,7 @@ data class DeclarationOccurrence(
  * Subprogram keys carry the written signature; spec and body declarations are distinct entities, the body one
  * suffixed with `@BODY` and linked by `IMPLEMENTS` when the snapshot correlates it with exactly one specification.
  */
-class DeclarationCatalog(snapshot: ProjectSnapshot, private val fileSchemas: FileSchemas) {
+class DeclarationCatalog(private val snapshot: ProjectSnapshot, private val fileSchemas: FileSchemas) {
     val entities = ArrayList<EntityFact>()
     val relations = ArrayList<RelationFact>()
     val coverage = ArrayList<CoverageFact>()
@@ -54,12 +54,27 @@ class DeclarationCatalog(snapshot: ProjectSnapshot, private val fileSchemas: Fil
     /** The specification each package-body subprogram is paired with. */
     private val specifications = HashMap<ProjectDeclarationId, ProjectSubprogramView>()
 
+    /** Type declarations by entity key, the first of a key. */
+    private val typesByKey = HashMap<String, ProjectTypeDeclarationView>()
+
+    /** Package variables and constants by the start of their declaration (file id, line, column). */
+    private val valuesByStart = HashMap<Triple<String, Int, Int>, ProjectPackageValueView>()
+
+    /** Package variables and constants by entity key, the first of a key. */
+    private val valuesByKey = HashMap<String, ProjectPackageValueView>()
+
     init {
         val declarations = snapshot.declarations
         val usedKeys = HashMap<String, Int>()
         for (declaration in declarations) {
             val key = register(declaration, usedKeys, snapshot) ?: continue
             keysById[declaration.id] = key
+            if (declaration is ProjectTypeDeclarationView) typesByKey.putIfAbsent(key, declaration)
+            if (declaration is ProjectPackageValueView) {
+                val start = declaration.sourceRange
+                valuesByStart.putIfAbsent(Triple(declaration.fileId, start.startLine, start.startColumn), declaration)
+                valuesByKey.putIfAbsent(key, declaration)
+            }
         }
         for (declaration in declarations) {
             if (declaration !is ProjectPackageSubprogramView || declaration.role != ProjectDeclarationRole.BODY) continue
@@ -80,6 +95,23 @@ class DeclarationCatalog(snapshot: ProjectSnapshot, private val fileSchemas: Fil
      * package and sequence has one, so a missing id is a bug (an id of another snapshot), not a coverage gap.
      */
     fun keyOf(id: ProjectDeclarationId): String = keysById[id] ?: error("No entity for declaration $id")
+
+    /** The type declaration whose entity is [key], or null for a key of no type of the snapshot. */
+    fun typeOf(key: String): ProjectTypeDeclarationView? = typesByKey[key]
+
+    /** The package variable or constant whose entity is [key], or null. */
+    fun packageValue(key: String): ProjectPackageValueView? = valuesByKey[key]
+
+    /** The package variable or constant of the file [fileId] whose declaration starts at [line] and [column], or null. */
+    fun packageValueAt(fileId: String, line: Int, column: Int): ProjectPackageValueView? = valuesByStart[Triple(fileId, line, column)]
+
+    /**
+     * The type declaration [reference] (a field's, attribute's, element's or value's type, retained by the snapshot)
+     * reaches, read as written in the package [owner] (null outside a package), following subtypes and anchors as zpa
+     * does; null when it reaches a built-in type, or no declaration uniquely.
+     */
+    fun typeOf(reference: ProjectTypeReference, owner: ProjectQualifiedName?): ProjectTypeDeclarationView? =
+        snapshot.describeType(reference, owner).takeIf { it.status == ProjectTypeDescription.Status.DECLARED_TYPE }?.declaration?.orElse(null)
 
     /** The record field or attribute entity declared at [line] and [column] (the start of its declaration) of [fileId], or null. */
     fun fieldAt(fileId: String, line: Int, column: Int): String? = fieldsByStart[Triple(fileId, line, column)]

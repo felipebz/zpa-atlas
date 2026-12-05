@@ -159,8 +159,9 @@ class NestedSubprogramsTest {
             "21 outer_step RESOLVED - $outerStep $runAll",
             "21 price AMBIGUOUS AMBIGUOUS - $runAll [$priceNumber | $priceText]",
             "22 later_user RESOLVED - $laterUser $runAll",
-            // A static method called through its type; a method of a value is no call of an entity.
+            // A static method called through its type, a member method on a value of the type.
             "23 bin_t.make RESOLVED - db:SHOP.BIN_T.MAKE(P_CODE IN VARCHAR2) RETURN BIN_T $runAll",
+            "24 show RESOLVED - db:SHOP.BIN_T.SHOW() $runAll",
             "25 shop_pkg.run_all RESOLVED - db:SHOP.SHOP_PKG.RUN_ALL() $runAll"
         )
     }

@@ -75,6 +75,7 @@ class FileExtractor internal constructor(
     private lateinit var triggers: Triggers
     private lateinit var plsql: PlSqlNames
     private lateinit var bodyGlobals: BodyGlobals
+    private lateinit var valueMethods: ValueMethodCalls
     private lateinit var fields: FieldUses
     private lateinit var typeReferences: TypeReferences
     private lateinit var sql: SqlStatements
@@ -168,6 +169,7 @@ class FileExtractor internal constructor(
             context::valueCategory, { sequenceResolutions[it] ?: sequences.resolveSequenceReference(it) }) { callee ->
             CallEvidence(context.callBinding(callee), bound::subprogramAt) { declaration -> subprograms[declaration.line to declaration.column]?.takeIf { declaration.fileId == null } }
         }
+        valueMethods = ValueMethodCalls(state, catalog, typeMembers, NestedCalls(bound, typeMembers), context::nameBinding, context::declaredType, context::valueCategory)
         triggers = Triggers(state, resolver, plsql)
         typeReferences = TypeReferences(state, types, resolver, calls, plsql, bound, fields, jsonBuiltIn, formsNames)
         val columnReads = ColumnReads(state, resolver, scopes, plsql, context::columnBinding, context::nameBinding)
@@ -186,6 +188,7 @@ class FileExtractor internal constructor(
         fields.record(shapes)
         for ((key, datatype) in returnTypes) declaredShapes += DeclaredShapeFact(key, shapes.datatype(datatype))
         intos = places.intos(shapes)
+        valueMethods.record(shapes)
         ValueNames(state, IntoTargets(state, plsql, context::nameBinding)).resolve(shapes)
         return build(ParseStatus.OK.takeIf { state.recoveredRegions == 0 } ?: ParseStatus.RECOVERED).also { result = it }
     }
@@ -603,6 +606,7 @@ class FileExtractor internal constructor(
         var current = context
         // The object a DDL statement acts on; the walk goes on inside it (the query of CREATE TABLE … AS SELECT).
         if (ddl.isDdl(node)) ddl.statement(node, context)
+        if (node.type in VALUE_CHAINS) valueMethods.note(node, context)
         when (node.type) {
             PlSqlGrammar.PROCEDURE_DECLARATION, PlSqlGrammar.FUNCTION_DECLARATION,
             PlSqlGrammar.CREATE_PROCEDURE, PlSqlGrammar.CREATE_FUNCTION -> current = subprogram(node, context)
@@ -855,3 +859,6 @@ class FileExtractor internal constructor(
         docs?.of(declaration.entityKey, declaration.span, inBody, found?.documentedAt(declaration.span))?.let { docComments += it }
     }
 }
+
+/** The nodes that may start a chain calling a method on a value ([ValueMethodCalls]). */
+private val VALUE_CHAINS = setOf(PlSqlGrammar.OBJECT_REFERENCE, PlSqlGrammar.METHOD_CALL, PlSqlGrammar.MEMBER_EXPRESSION)

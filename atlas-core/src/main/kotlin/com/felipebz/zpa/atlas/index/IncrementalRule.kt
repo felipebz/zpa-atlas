@@ -134,7 +134,11 @@ internal object IncrementalRule {
         val touched = LinkedHashSet<String>()
         addChangedDeclarations(touched, changed + new + removed, before, declarations)
         for (name in global.omitted.symmetricDifference(cached.global.omitted)) touched += name.split('.')
-        touched += changedTypes(cached.global.typeMembers, global.typeMembers).map { it.substringAfterLast('.') }
+        // A changed type's methods too: a call of one on a value names the method, not always the type.
+        for (key in changedTypes(cached.global.typeMembers, global.typeMembers)) {
+            touched += key.substringAfterLast('.')
+            touched += methodNames(cached.global.typeMembers[key]) + methodNames(global.typeMembers[key])
+        }
         for (key in cached.global.sourceRelations.keys + global.sourceRelations.keys) {
             if (cached.global.sourceRelations[key] != global.sourceRelations[key]) touched += key.substringAfterLast('.').uppercase(Locale.ROOT)
         }
@@ -224,6 +228,11 @@ internal object IncrementalRule {
     /** The name of the entity [key] (`db:S.P.F(P_A IN NUMBER)@BODY#2` is `F`), upper-cased. */
     private fun keyName(key: String): String =
         key.substringBefore('(').substringBefore('@').substringBefore('#').substringAfterLast('.').removeSurrounding("\"").uppercase(Locale.ROOT)
+
+    /** The names of the methods a type's [summary] lists (each by its key, `db:S.T.NAME(…)`, after `methods`). */
+    private fun methodNames(summary: TypeSummary?): List<String> =
+        summary?.members?.substringAfter(" methods [", "")?.removeSuffix("]")?.split(", ")?.filter { it.isNotEmpty() }
+            ?.map { it.removePrefix("STATIC ").substringBefore('(').substringAfterLast('.').removeSurrounding("\"") }.orEmpty()
 
     /** The type keys whose spec changed, appeared or disappeared, and every type under one of them. */
     private fun changedTypes(before: Map<String, TypeSummary>, now: Map<String, TypeSummary>): Set<String> {
