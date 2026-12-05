@@ -323,9 +323,12 @@ internal class VariableSqlTexts(
 
     private fun identitySet(): MutableSet<AstNode> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
 
-    /** The operands of [value] as zpa takes those of a dynamic statement's text: a concatenation flattened, parentheses unwrapped. */
+    /**
+     * The operands of [value] as zpa takes those of a dynamic statement's text: a concatenation flattened, parentheses
+     * unwrapped; a concatenation that also adds or subtracts is one operand.
+     */
     private fun parts(value: AstNode): List<AstNode> = when {
-        value.type == PlSqlGrammar.CONCATENATION_EXPRESSION ->
+        value.type == PlSqlGrammar.CONCATENATION_EXPRESSION && !isMixedConcatenation(value) ->
             value.children.filter { it.type != PlSqlGrammar.CONCATENATION_OPERATOR }.flatMap { parts(it) }
         value.type == PlSqlGrammar.BRACKED_EXPRESSION && value.numberOfChildren == 3 -> parts(value.children[1])
         else -> listOf(value)
@@ -449,10 +452,11 @@ internal class VariableSqlTexts(
 
 /**
  * Whether a part of [sql] is a string literal, its operands taken as zpa takes them (a concatenation flattened,
- * parentheses unwrapped): a text zpa could not parse is then `NOT_PARSED`, not an `EXPRESSION`.
+ * parentheses unwrapped, one that also adds or subtracts a single operand): a text zpa could not parse is then
+ * `NOT_PARSED`, not an `EXPRESSION`.
  */
 internal fun hasStringLiteral(sql: AstNode): Boolean = when {
-    sql.type == PlSqlGrammar.CONCATENATION_EXPRESSION ->
+    sql.type == PlSqlGrammar.CONCATENATION_EXPRESSION && !isMixedConcatenation(sql) ->
         sql.children.any { it.type != PlSqlGrammar.CONCATENATION_OPERATOR && hasStringLiteral(it) }
     sql.type == PlSqlGrammar.BRACKED_EXPRESSION && sql.numberOfChildren == 3 -> hasStringLiteral(sql.children[1])
     sql.type == PlSqlGrammar.CHARACTER_LITERAL -> true

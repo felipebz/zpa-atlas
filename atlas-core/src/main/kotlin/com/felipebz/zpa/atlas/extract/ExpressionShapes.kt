@@ -44,11 +44,10 @@ internal class ExpressionShapes(
             SingleRowSqlFunctionsGrammar.SINGLE_ROW_SQL_FUNCTION ->
                 node.firstChild.takeIf { it.type == SingleRowSqlFunctionsGrammar.TRIM_EXPRESSION }?.let(::trimmed)
                     ?.let { chainThrough("TRIM", listOf(it), isValue) }
-            // A concatenation: the value is one of its parts, with other text around it.
-            PlSqlGrammar.CONCATENATION_EXPRESSION ->
-                node.children.filter { it.type != PlSqlGrammar.CONCATENATION_OPERATOR }
-                    .firstNotNullOfOrNull { valueChain(it, isValue) }
-                    ?.let { listOf(CONCATENATED) + it }
+            // A concatenation: the value is one of the operands of its last run of `||`, with other text around it. One
+            // whose last run adds or subtracts is a number.
+            PlSqlGrammar.CONCATENATION_EXPRESSION -> if (isArithmeticConcatenation(node)) null else
+                concatenatedOperands(node).firstNotNullOfOrNull { valueChain(it, isValue) }?.let { listOf(CONCATENATED) + it }
 
             PlSqlGrammar.METHOD_CALL -> callChain(node, isValue)
             PlSqlGrammar.CASE_EXPRESSION -> chainThrough("CASE", caseResults(node), isValue)
@@ -67,7 +66,7 @@ internal class ExpressionShapes(
 
     /** Whether [node] is of a known type that is not text: a numeric literal, arithmetic, or a numeric or date name. */
     private fun isNotText(node: AstNode): Boolean =
-        ExpressionValues.of(node).kind == ValueKind.NUMBER || node.type in ARITHMETIC || plsql.nameSegments(node) != null && isNotTextName(node)
+        ExpressionValues.of(node).kind == ValueKind.NUMBER || isArithmetic(node) || plsql.nameSegments(node) != null && isNotTextName(node)
 
     /** The `THEN` and `ELSE` expressions of the `CASE` [case]: the selector and the conditions are only compared. */
     private fun caseResults(case: AstNode): List<AstNode> = case.children.filterIndexed { index, _ ->
@@ -80,6 +79,9 @@ internal class ExpressionShapes(
         while (inner.type == PlSqlGrammar.BRACKED_EXPRESSION && inner.numberOfChildren == 3) inner = inner.children[1]
         return inner
     }
+
+    /** Whether [node] is arithmetic: an operator of numbers, or a concatenation whose last run adds or subtracts. */
+    private fun isArithmetic(node: AstNode): Boolean = node.type in ARITHMETIC || isArithmeticConcatenation(node)
 
     /** The name [call] calls, upper-cased, when it is a single name; null for anything else. */
     private fun calledName(call: AstNode): String? = plsql.nameSegments(call.firstChild)?.singleOrNull()?.uppercase()
@@ -178,7 +180,7 @@ internal class ExpressionShapes(
      * `f(x).m(y)`) by that call or element ([otherShape]: `OTHER_ELEMENT`, `OTHER_ROUTINE`); else as [expressionShape] says it.
      */
     private fun stopShape(node: AstNode): String {
-        if (node.type in ARITHMETIC) return "OTHER_ARITHMETIC"
+        if (isArithmetic(node)) return "OTHER_ARITHMETIC"
         if (node.type is ConditionsGrammar || node.type in CONDITIONS) return "OTHER_COMPARISON"
         if (node.type in MEMBER_TYPES || node.type == PlSqlGrammar.METHOD_CALL && plsql.nameSegments(node.firstChild) == null) {
             generateSequence(node.firstChild) { it.children.firstOrNull() }
@@ -195,7 +197,7 @@ internal class ExpressionShapes(
             node.firstChild.takeIf { it.type == SingleRowSqlFunctionsGrammar.TRIM_EXPRESSION }?.let(::trimmed)
                 ?.let { "TRIM" to listOf(it) }
 
-        PlSqlGrammar.CONCATENATION_EXPRESSION -> "CONCATENATION" to node.children.filter { it.type != PlSqlGrammar.CONCATENATION_OPERATOR }
+        PlSqlGrammar.CONCATENATION_EXPRESSION -> if (isArithmeticConcatenation(node)) null else "CONCATENATION" to concatenatedOperands(node)
         PlSqlGrammar.METHOD_CALL -> valueCallArguments(node)
         PlSqlGrammar.CASE_EXPRESSION -> "CASE" to caseResults(node)
         else -> null
@@ -345,7 +347,7 @@ internal class ExpressionShapes(
      */
     fun expressionShape(expression: AstNode): String {
         val node = unbracketed(expression)
-        if (node.type == PlSqlGrammar.CONCATENATION_EXPRESSION) return "CONCATENATION"
+        if (node.type == PlSqlGrammar.CONCATENATION_EXPRESSION && !isArithmeticConcatenation(node)) return "CONCATENATION"
         if (node.type == PlSqlGrammar.CASE_EXPRESSION) return "CASE"
         val function = if (node.type == PlSqlGrammar.METHOD_CALL) plsql.nameSegments(node.firstChild)?.last()
             ?.uppercase() else node.tokenValue.uppercase()
@@ -373,7 +375,7 @@ internal class ExpressionShapes(
         while (node.type == PlSqlGrammar.POSTFIX_EXPRESSION || node.numberOfChildren == 1) node = node.firstChild
         return when {
             node.type == PlSqlGrammar.CASE_EXPRESSION -> "CASE"
-            node.type in ARITHMETIC -> "ARITHMETIC"
+            isArithmetic(node) -> "ARITHMETIC"
             node.type == PlSqlGrammar.METHOD_CALL -> {
                 val segments = plsql.nameSegments(node.firstChild) ?: return "OTHER"
                 val called = segments.singleOrNull()?.let { normalizeIdentifier(it) }
