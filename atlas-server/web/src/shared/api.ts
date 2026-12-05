@@ -873,7 +873,7 @@ export interface DependencyPage {
   byStatus: Count[];
   byOrigin: Count[];
   undecided: UndecidedUses[];
-  /** The calls of Oracle's built-ins and supplied packages the sources do not declare. */
+  /** The uses of Oracle's built-ins, supplied packages and types the sources do not declare. */
   builtIns: { count: number; names: UndecidedName[]; nameCount: number } | null;
   offset: number;
   nextOffset: number | null;

@@ -187,7 +187,7 @@ internal class DependencyReader(private val connection: Connection) {
         /** The reasons of a dynamic statement whose text was read whole. */
         private val READ_WHOLE = setOf("PARSED", "VARIABLE_PARSED")
 
-        /** The reason of a call of an Oracle built-in, or of a routine of a package Oracle supplies, that the sources do not declare. */
+        /** The reason of a use of a name Oracle provides (a built-in, a supplied package or type) that the sources do not declare. */
         private const val ORACLE_BUILT_IN = "ORACLE_BUILT_IN"
 
         private fun noCode(entity: EntitySummary) = "${entity.key} is a ${entity.kind}, which holds no code, so it uses nothing. " + when (entity.kind) {

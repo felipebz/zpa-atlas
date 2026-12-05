@@ -5,6 +5,15 @@
 
 package com.felipebz.zpa.atlas.extract
 
+import com.felipebz.zpa.atlas.extract.OracleBuiltins.NAMES
+import com.felipebz.zpa.atlas.extract.OracleBuiltins.PARAMETERLESS
+import com.felipebz.zpa.atlas.extract.OracleBuiltins.STANDARD_ROUTINES
+import com.felipebz.zpa.atlas.extract.OracleBuiltins.isOracleName
+import com.felipebz.zpa.atlas.model.OccurrenceFact
+import com.felipebz.zpa.atlas.model.Reason
+import com.felipebz.zpa.atlas.model.Role
+import com.felipebz.zpa.atlas.model.Status
+
 /**
  * The functions Oracle provides under their own name: the SQL functions (and the conditions written like calls) the
  * Oracle SQL Language Reference documents from 11g Release 2 on, every `SYS_` name, and the functions of PL/SQL's
@@ -76,9 +85,36 @@ internal object OracleBuiltins {
      * names keep for theirs.
      */
     private val SUPPLIED_PREFIXES = listOf("DBMS_", "UTL_", "OWA_", "APEX_", "CTX_", "SDO_", "ORD_", "WPG_")
-    private val SUPPLIED = hashSetOf(
-        "STANDARD", "OWA", "HTP", "HTF", "XMLTYPE", "ANYDATA", "ANYTYPE", "URITYPE", "HTTPURITYPE", "DBURITYPE", "XDBURITYPE",
-        "JSON_OBJECT_T", "JSON_ARRAY_T", "JSON_ELEMENT_T", "JSON_SCALAR_T", "JSON_KEY_LIST"
+    private val SUPPLIED_TYPES = hashSetOf(
+        "XMLTYPE", "ANYDATA", "ANYTYPE", "URITYPE", "HTTPURITYPE", "DBURITYPE", "XDBURITYPE", "JSON_OBJECT_T", "JSON_ARRAY_T",
+        "JSON_ELEMENT_T", "JSON_SCALAR_T", "JSON_KEY_LIST", "ANYDATASET", "DBMSOUTPUT_LINESARRAY", "ORA_NAME_LIST_T", "XMLSEQUENCETYPE"
+    )
+    private val SUPPLIED = hashSetOf("STANDARD", "OWA", "HTP", "HTF") + SUPPLIED_TYPES
+
+    /**
+     * The functions of [NAMES] and [STANDARD_ROUTINES] that take no argument, which PL/SQL reads as a name alone
+     * (`SYSDATE`, `SQLCODE`, `INSERTING`, `ORA_SYSEVENT`): the only names alone a read takes.
+     */
+    private val PARAMETERLESS = hashSetOf(
+        "CURRENT_DATE", "CURRENT_TIMESTAMP", "DBTIMEZONE", "LOCALTIMESTAMP", "SESSIONTIMEZONE", "SQLCODE", "SQLERRM", "SYSDATE",
+        "SYSTIMESTAMP", "UID", "USER", "INSERTING", "UPDATING", "DELETING", "ORA_CLIENT_IP_ADDRESS", "ORA_DATABASE_NAME",
+        "ORA_DES_ENCRYPTED_PASSWORD", "ORA_DICT_OBJ_NAME", "ORA_DICT_OBJ_OWNER", "ORA_DICT_OBJ_TYPE", "ORA_INSTANCE_NUM",
+        "ORA_IS_CREATING_NESTED_TABLE", "ORA_LOGIN_USER", "ORA_SERVER_ERROR_DEPTH", "ORA_SYSEVENT", "ORA_WITH_GRANT_OPTION"
+    )
+
+    /**
+     * The procedures and functions of `STANDARD` and `DBMS_STANDARD` called by their name alone that are no SQL
+     * function: `RAISE_APPLICATION_ERROR`, the trigger predicates, the event attribute functions (`ORA_SQL_TXT` …), and
+     * `GETANYTYPEFROMPERSISTENT`, a function of `SYS`.
+     */
+    private val STANDARD_ROUTINES = hashSetOf(
+        "RAISE_APPLICATION_ERROR", "INSERTING", "UPDATING", "DELETING", "GETANYTYPEFROMPERSISTENT",
+        "ORA_CLIENT_IP_ADDRESS", "ORA_DATABASE_NAME", "ORA_DES_ENCRYPTED_PASSWORD", "ORA_DICT_OBJ_NAME", "ORA_DICT_OBJ_NAME_LIST",
+        "ORA_DICT_OBJ_OWNER", "ORA_DICT_OBJ_OWNER_LIST", "ORA_DICT_OBJ_TYPE", "ORA_GRANTEE", "ORA_INSTANCE_NUM", "ORA_IS_ALTER_COLUMN",
+        "ORA_IS_CREATING_NESTED_TABLE", "ORA_IS_DROP_COLUMN", "ORA_IS_SERVERERROR", "ORA_LOGIN_USER", "ORA_PARTITION_POS",
+        "ORA_PRIVILEGE_LIST", "ORA_REVOKEE", "ORA_SERVER_ERROR", "ORA_SERVER_ERROR_DEPTH", "ORA_SERVER_ERROR_MSG",
+        "ORA_SERVER_ERROR_NUM_PARAMS", "ORA_SERVER_ERROR_PARAM", "ORA_SERVER_ERROR_POSITION", "ORA_SQL_TXT", "ORA_SYSEVENT",
+        "ORA_WITH_GRANT_OPTION"
     )
 
     /**
@@ -90,6 +126,47 @@ internal object OracleBuiltins {
         segments.size == 2 -> isSupplied(segments[0])
         segments.size == 3 -> segments[0] == "SYS" && isSupplied(segments[1])
         else -> false
+    }
+
+    /**
+     * Whether the name [segments] (upper-cased), used with [roles], is Oracle's own:
+     * - a name of `SYS` (`SYS.ODCINUMBERLIST`), a schema the code keeps no objects in;
+     * - a member of a supplied package or type, by its name or its prefix (`DBMS_SQL.DESC_TAB4`), as for a call;
+     * - written alone, by its whole name only: in a call, a built-in function as [isOracleOwn] takes it, a routine of
+     *   `STANDARD` or `DBMS_STANDARD`, or a supplied type's constructor; in a type use, a supplied type, never a
+     *   function's name; in any other use (a read), a function that takes no argument ([PARAMETERLESS]).
+     */
+    private fun isOracleName(segments: List<String>, roles: Set<Role>): Boolean {
+        if (segments.size >= 2 && segments[0] == "SYS") return true
+        if (segments.size > 1) return isOracleOwn(segments)
+        val name = segments[0]
+        return when {
+            Role.CALL in roles -> isBuiltin(name) || name in STANDARD_ROUTINES || name in SUPPLIED_TYPES
+            Role.TYPE_USE in roles -> name in SUPPLIED_TYPES
+            else -> name in PARAMETERLESS
+        }
+    }
+
+    /** The key prefixes of the entities that stand for Oracle's own names: those of `SYS` and `PUBLIC`, and the unknown schema. */
+    private val ORACLE_SCHEMAS = listOf("db:SYS.", "db:PUBLIC.", "db:~.")
+
+    private val GUESSED_STATUSES = setOf(Status.UNRESOLVED, Status.PARTIAL_SOURCE)
+
+    private val DDL_ROLES = setOf(Role.DDL_CREATE, Role.DDL_ALTER, Role.DDL_DROP, Role.DDL_TRUNCATE, Role.DDL_ANALYZE)
+
+    /**
+     * The reason of [occurrence] as stored: `ORACLE_BUILT_IN` for a name the project does not have (`UNRESOLVED` or,
+     * in code that only part-parses, `PARTIAL_SOURCE`, with `NOT_IN_PROJECT`) that is Oracle's own ([isOracleName]), whatever its role but a DDL statement's object, which
+     * is an object of the code, and unless the dictionary gives it an object of another schema; its own reason
+     * otherwise.
+     */
+    fun storedReason(occurrence: OccurrenceFact): String? {
+        if (occurrence.status !in GUESSED_STATUSES || occurrence.reason != Reason.NOT_IN_PROJECT.name) return occurrence.reason
+        if (occurrence.roles.any { it in DDL_ROLES } || '@' in occurrence.written) return occurrence.reason
+        // The dictionary's object of another schema (a package DBMS_RANDOM of the application's own) is the code's.
+        if (occurrence.entityKey != null && ORACLE_SCHEMAS.none { occurrence.entityKey.startsWith(it) }) return occurrence.reason
+        val segments = occurrence.written.split('.').map { normalizeIdentifier(it.trim()) }
+        return if (isOracleName(segments, occurrence.roles)) Reason.ORACLE_BUILT_IN.name else occurrence.reason
     }
 
     private fun isSupplied(name: String) = name in SUPPLIED || SUPPLIED_PREFIXES.any { name.startsWith(it) }

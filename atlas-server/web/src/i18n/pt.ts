@@ -153,7 +153,7 @@ export default {
   "depends.uses": { one: "{count} uso", other: "{count} usos" },
   "depends.undecided": "Usos cujo nome não foi decidido: o que ele usa pode ser mais.",
   "depends.shown": "{shown} de {total} entidades.",
-  "depends.builtIns": "Funções e pacotes do Oracle que os fontes não declaram:",
+  "depends.builtIns": "Funções, pacotes e tipos do Oracle que os fontes não declaram:",
   "lookups.title": "O que uma chave duplicada quebra",
   "lookups.line": "As instruções que buscam esta tabela pela chave primária, e o que uma segunda linha com a mesma chave faz a cada uma.",
   "lookups.viewLine": "As instruções que buscam esta tabela pelas colunas escolhidas, e o que uma segunda linha com os mesmos valores faz a cada uma.",

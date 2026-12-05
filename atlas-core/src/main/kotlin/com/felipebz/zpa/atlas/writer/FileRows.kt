@@ -5,6 +5,7 @@
 
 package com.felipebz.zpa.atlas.writer
 
+import com.felipebz.zpa.atlas.extract.OracleBuiltins
 import com.felipebz.zpa.atlas.model.*
 
 /** The rows of the files, in path order, then the coverage notes; the ids count across files. */
@@ -216,7 +217,7 @@ internal class FileRows(private val writer: RowWriter) {
             occurrenceInsert.setString(12, occurrence.roles.encode())
             occurrenceInsert.setString(13, occurrence.status.name)
             occurrenceInsert.setString(14, occurrence.origin.name)
-            occurrenceInsert.setNullableString(15, occurrence.reason)
+            occurrenceInsert.setNullableString(15, OracleBuiltins.storedReason(occurrence))
             val nameSpan = occurrence.nameSpan?.takeIf { it != occurrence.span }
             occurrenceInsert.setNullableLong(16, nameSpan?.startLine?.toLong())
             occurrenceInsert.setNullableLong(17, nameSpan?.startCol?.toLong())

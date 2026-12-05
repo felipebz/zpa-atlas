@@ -153,7 +153,7 @@ export default {
   "depends.uses": { one: "{count} use", other: "{count} uses" },
   "depends.undecided": "Uses whose name was not decided: what it uses may be more.",
   "depends.shown": "{shown} of {total} entities.",
-  "depends.builtIns": "Oracle functions and packages the sources do not declare:",
+  "depends.builtIns": "Oracle functions, packages and types the sources do not declare:",
   "lookups.title": "What a duplicate key breaks",
   "lookups.line": "The statements that look this table up by its primary key, and what a second row with the same key does to each.",
   "lookups.viewLine": "The statements that look this table up by the columns chosen, and what a second row with the same values does to each.",

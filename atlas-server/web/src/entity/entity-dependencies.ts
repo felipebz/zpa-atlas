@@ -87,7 +87,7 @@ function render(target: HTMLElement) {
 
 /**
  * The uses no entity was decided for, one line per status with a count per reason, each leading to them; then the
- * calls of Oracle's built-ins and supplied packages.
+ * uses of Oracle's built-ins, supplied packages and supplied types.
  */
 function undecidedHtml(container: string, page: DependencyPage) {
   const items = page.undecided.map(u => `<li><span class="badge st-${esc(u.status)}">${esc(statusLabel(u.status))}</span> ` +

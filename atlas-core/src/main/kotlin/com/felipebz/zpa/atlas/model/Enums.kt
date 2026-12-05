@@ -141,7 +141,7 @@ enum class Origin(val reserved: Boolean = false) : StoredEnum {
 enum class Reason : StoredEnum {
     // The name is not found, or not what it is used as.
     NOT_IN_PROJECT,
-    // A call of an Oracle built-in function, or of a routine of an Oracle-supplied package, which the sources do not declare.
+    // A name Oracle provides (a built-in function, a STANDARD or DBMS_STANDARD routine, a supplied package's member or type, a SYS name) that the sources do not declare.
     ORACLE_BUILT_IN,
     NOT_IN_DICTIONARY,
     UNKNOWN_MEMBER,

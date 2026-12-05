@@ -245,7 +245,7 @@ internal object McpToolTexts {
             "that is used, each with count and roles (a table's columns, a package's routines; a package holding " +
             "this entity lists none: its members are rows). Rows by count, a page at a time (nextOffset); total " +
             "counts rows, uses every use counted, byStatus and byOrigin those uses, byKind the entities listed " +
-            "(rows and members). builtIns: calls of Oracle built-ins and supplied packages the sources do not " +
+            "(rows and members). builtIns: uses of Oracle built-ins, supplied packages and types the sources do not " +
             "declare (reason ORACLE_BUILT_IN), count and names. usesIncomplete: its entities whose uses may be " +
             "incomplete (key, reasons): names their code hides are not counted either. container: where its code " +
             "is (a routine's body); the lines behind a row: find_occurrences with that container, entity the " +

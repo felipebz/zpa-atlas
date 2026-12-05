@@ -25,7 +25,7 @@ export function undecidedQuery(container: string, status: string, reason: string
   return { container, statuses: status, reasons: reason };
 }
 
-/** The Uses page filters of the calls inside [container] of Oracle's built-ins and supplied packages. */
+/** The Uses page filters of the uses inside [container] of Oracle's built-ins, supplied packages and types. */
 export function builtInQuery(container: string): Record<string, string> {
   return { container, reasons: "ORACLE_BUILT_IN" };
 }

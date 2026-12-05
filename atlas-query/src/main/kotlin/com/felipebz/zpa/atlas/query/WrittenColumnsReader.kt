@@ -273,7 +273,8 @@ internal class WrittenColumnsReader(
      * each parameter once, with the doubts of the pass that first reached it. A call not tied to a parameter, a
      * routine without a body in the index, and an argument that reads a target or a parameter reached inside an
      * expression ([inExpressions]), are counted in [notFollowed] at every level; a call of Oracle's own (a built-in
-     * function, a routine of an Oracle-supplied package) is not: it writes no column of the code.
+     * function, a routine of `STANDARD`, `DBMS_STANDARD` or another Oracle-supplied package, a supplied type's
+     * constructor) is not: it writes no column of the code.
      */
     private fun throughParameters(
         targets: List<Long>, byTarget: Map<Long, List<Place>>, viewed: Set<Long>, doubts: Map<Pair<Long, String?>, Set<LinkDoubt>>,

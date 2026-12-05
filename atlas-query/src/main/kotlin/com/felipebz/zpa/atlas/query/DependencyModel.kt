@@ -25,8 +25,8 @@ data class DependencyFilter(
  * counts the rows, [uses] every use counted (the undecided ones too), [byStatus] and [byOrigin] those uses, [byKind]
  * the entities listed, rows and members. A dynamic statement whose text was read whole is not counted: what its text
  * uses is in the rows. [undecided] holds the uses no entity was decided for, and those `UNRESOLVED`, `AMBIGUOUS` or
- * `DYNAMIC` that the index gave an entity standing for the name, by status; [builtIns] the calls of Oracle's built-ins
- * and supplied packages that the sources do not declare (reason `ORACLE_BUILT_IN`), which are not rows even when an
+ * `DYNAMIC` that the index gave an entity standing for the name, by status; [builtIns] the uses of Oracle's built-ins,
+ * supplied packages and types that the sources do not declare (reason `ORACLE_BUILT_IN`), which are not rows even when an
  * entity stands for them. [usesIncomplete] names the entities of [entity] whose recorded uses may be incomplete, and
  * why: the names their code hides are not counted either.
  */
@@ -73,7 +73,7 @@ data class UsedEntity(
 @Serializable
 data class UndecidedUses(val status: String, val count: Long, val reasons: List<Count>, val names: List<UndecidedName>, val nameCount: Int)
 
-/** The [count] calls of Oracle's built-ins and supplied packages, and the first [names] as written, of [nameCount]. */
+/** The [count] uses of Oracle's built-ins, supplied packages and types, and the first [names] as written, of [nameCount]. */
 @Serializable
 data class BuiltInUses(val count: Long, val names: List<UndecidedName>, val nameCount: Int)
 
