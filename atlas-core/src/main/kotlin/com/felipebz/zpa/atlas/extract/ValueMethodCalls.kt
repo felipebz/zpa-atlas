@@ -35,7 +35,8 @@ internal class ValueMethodCalls(
     private val nested: NestedCalls,
     private val nameBinding: (AstNode) -> NameBinding,
     private val declaredType: (AstNode) -> DeclaredType,
-    private val valueCategory: (AstNode) -> ValueCategory
+    private val valueCategory: (AstNode) -> ValueCategory,
+    private val callBinding: (AstNode) -> CallBinding
 ) {
     private class Site(val root: AstNode, val context: Context)
 
@@ -80,7 +81,23 @@ internal class ValueMethodCalls(
         }
     }
 
+    private fun writeBoundMethods(site: Site, steps: List<Step>): Boolean {
+        var boundMethod = false
+        for (index in 1 until steps.size) {
+            val node = (steps[index] as? Step.Name)?.node ?: continue
+            val parent = node.parentOrNull
+            val binding = if (parent?.type == PlSqlGrammar.MEMBER_EXPRESSION && parent.lastChild === node) {
+                callBinding(parent) as? CallBinding.Method
+            } else null
+            val method = binding ?: callBinding(node) as? CallBinding.Method ?: continue
+            boundMethod = true
+            write(node, steps.getOrNull(index + 1) as? Step.Arguments, site.context) { nested.method(method.resolution) }
+        }
+        return boundMethod
+    }
+
     private fun call(site: Site, steps: List<Step>, shapes: TypeShapes) {
+        if (writeBoundMethods(site, steps)) return
         val (start, value) = root(steps, site.context, shapes) ?: return
         var current: Value = value
         var index = start + 1
@@ -93,7 +110,11 @@ internal class ValueMethodCalls(
                         val arguments = steps.getOrNull(index + 1) as? Step.Arguments
                         val last = index == steps.lastIndex || (arguments != null && index + 1 == steps.lastIndex)
                         val kind = if (last && site.root.parentOrNull?.type == PlSqlGrammar.CALL_STATEMENT) ProjectCallKind.PROCEDURE else ProjectCallKind.FUNCTION
-                        write(step.node, type, arguments, kind, site.context)
+                        write(step.node, arguments, site.context) { actuals ->
+                            nested.valueCall(type, step.name, kind, actuals.map { WrittenArgument(it.first) }) {
+                                actuals.map { ActualKind.of(it.second, ExpressionValues.of(it.second, site.context::hasHoles).kind, valueCategory) }
+                            }
+                        }
                         // What the method returns is not followed.
                         return
                     }
@@ -216,8 +237,10 @@ internal class ValueMethodCalls(
 
     private fun ownerOf(view: ProjectTypeDeclarationView): ProjectQualifiedName? = (view as? ProjectPackageTypeView)?.owner
 
-    /** The `CALL` of the method [method] names on a value of [typeKey], with the actuals of [arguments], unless the walk wrote one there. */
-    private fun write(method: AstNode, typeKey: String, arguments: Step.Arguments?, kind: ProjectCallKind, context: Context) {
+    private fun write(
+        method: AstNode, arguments: Step.Arguments?, context: Context,
+        resolve: (List<Pair<String?, AstNode>>) -> CallOutcome.Call?
+    ) {
         val span = spanOf(method)
         // A call the walk resolved as written whole (`self.m`) is at the span of the whole name.
         val whole = method.parentOrNull?.takeIf { it.type == PlSqlGrammar.MEMBER_EXPRESSION }?.let(::spanOf)
@@ -227,9 +250,7 @@ internal class ValueMethodCalls(
             val named = children.size >= 3 && children[1].tokenValue == "=>"
             (if (named) children[0].tokenOriginalValue else null) to (if (named) children.last() else argument)
         }
-        val outcome = nested.valueCall(typeKey, normalizeIdentifier(method.tokenOriginalValue), kind, actuals.map { WrittenArgument(it.first) }) {
-            actuals.map { ActualKind.of(it.second, ExpressionValues.of(it.second, context::hasHoles).kind, valueCategory) }
-        } ?: return
+        val outcome = resolve(actuals) ?: return
         val facts = actuals.mapIndexed { index, (label, expression) ->
             val value = ExpressionValues.of(expression, context::hasHoles)
             state.nameValue(expression, value, context)

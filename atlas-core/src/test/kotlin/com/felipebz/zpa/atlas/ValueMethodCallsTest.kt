@@ -230,8 +230,9 @@ class ValueMethodCallsTest {
     }
 
     @Test
-    fun `a static method on a value, which Oracle rejects, and a method of an Oracle type leave no call`() {
-        assertThat(body(28)).containsExactly("l_crate WRITE RESOLVED - $run.L_CRATE", "l_crate.make READ RESOLVED - $run.L_CRATE")
+    fun `a static method on a value is rejected and a method of an Oracle type leaves no call`() {
+        assertThat(body(28)).containsExactly("l_crate WRITE RESOLVED - $run.L_CRATE", "l_crate.make READ RESOLVED - $run.L_CRATE",
+            "make CALL UNRESOLVED WRONG_KIND -")
         assertThat(body(31)).containsExactly("s WRITE RESOLVED - $run.S", "l_json.get_string READ RESOLVED - $run.L_JSON")
         assertThat(body(32)).containsExactly("l_json.put READ RESOLVED - $run.L_JSON")
     }

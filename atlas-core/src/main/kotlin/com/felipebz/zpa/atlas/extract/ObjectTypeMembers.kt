@@ -35,6 +35,12 @@ class ObjectTypeMembers {
 
     private val specs = ConcurrentHashMap<String, Spec>()
     private val methodKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private data class MethodPosition(val file: String, val type: String, val line: Int, val column: Int)
+
+    private val positionedMethods = HashMap<MethodPosition, String>()
+
+    internal fun methodAt(file: String, type: String, line: Int, column: Int): String? =
+        positionedMethods[MethodPosition(file, type, line, column)]
 
     /** Whether [key] is the entity of a method a type specification declares. */
     fun isMethod(key: String): Boolean = key in methodKeys
@@ -115,9 +121,10 @@ class ObjectTypeMembers {
                 val supertype = definition.takeIf { it.firstChild.type == PlSqlKeyword.UNDER }
                     ?.getFirstChildOrNull(PlSqlGrammar.UNIT_NAME)
                     ?.let { resolvedSupertype(it, schemas) ?: typeKey(it, defaultSchema) }
-                val declared = declaredMethods(definition, key)
-                specs[key] = Spec(attributes, methods, supertype, declared)
-                declared.mapTo(methodKeys) { it.key }
+                val declared = declaredMethods(definition, key, fileId)
+                specs[key] = Spec(attributes, methods, supertype, declared.map { it.second })
+                declared.mapTo(methodKeys) { it.second.key }
+                for ((position, method) in declared) positionedMethods[position] = method.key
             }
         }
 
@@ -135,7 +142,7 @@ class ObjectTypeMembers {
 
     companion object {
         /** The methods [definition] (an `OBJECT_TYPE_DEFINITION` of the type [typeKey]) declares, constructors included. */
-        private fun declaredMethods(definition: AstNode, typeKey: String): List<Method> =
+        private fun declaredMethods(definition: AstNode, typeKey: String, fileId: String): List<Pair<MethodPosition, Method>> =
             definition.getDescendants(PlSqlGrammar.TYPE_SUBPROGRAM, PlSqlGrammar.MAP_ORDER_FUNCTION, PlSqlGrammar.TYPE_CONSTRUCTOR).mapNotNull { member ->
                 val method = methodOf(member) ?: return@mapNotNull null
                 val name = normalizeIdentifier(method.getFirstChildOrNull(PlSqlGrammar.IDENTIFIER_NAME)?.tokenOriginalValue ?: return@mapNotNull null)
@@ -153,8 +160,11 @@ class ObjectTypeMembers {
                         }
                         Parameter(normalizeIdentifier(parameterName.tokenOriginalValue), parameter.hasDirectChildren(PlSqlGrammar.DEFAULT_VALUE_ASSIGNMENT), kind)
                     }.filter { it.name != "SELF" }
-                Method(name, "$typeKey.$name${BodyGlobals.signature(method)}", BodyGlobals.signature(method, withoutSelf = true), member.hasDirectChildren(PlSqlKeyword.STATIC),
-                    method.type != PlSqlGrammar.PROCEDURE_DECLARATION, member.type == PlSqlGrammar.TYPE_CONSTRUCTOR, parameters)
+                val start = member.getFirstAncestorOrNull(PlSqlGrammar.TYPE_ELEMENT_SPEC) ?: member
+                MethodPosition(fileId, typeKey, start.tokenLine, start.token.column) to
+                    Method(name, "$typeKey.$name${BodyGlobals.signature(method)}", BodyGlobals.signature(method, withoutSelf = true),
+                        member.hasDirectChildren(PlSqlKeyword.STATIC), method.type != PlSqlGrammar.PROCEDURE_DECLARATION,
+                        member.type == PlSqlGrammar.TYPE_CONSTRUCTOR, parameters)
             }
 
         /**

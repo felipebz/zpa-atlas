@@ -8,22 +8,44 @@ package com.felipebz.zpa.atlas.extract
 import com.felipebz.flr.api.AstNode
 import com.felipebz.zpa.api.PlSqlGrammar
 import com.felipebz.zpa.api.PlSqlKeyword
-import com.felipebz.zpa.api.project.ProjectCallKind
-import com.felipebz.zpa.api.project.ProjectCallResolution
+import com.felipebz.zpa.api.project.*
 import com.felipebz.zpa.api.semantics.CallBinding
 import com.felipebz.zpa.api.semantics.LocalCallStatus
 import com.felipebz.zpa.api.semantics.ScalarFamily
 import com.felipebz.zpa.api.semantics.ValueCategory
+import com.felipebz.zpa.atlas.model.Reason
 import com.felipebz.zpa.atlas.model.Status
 import com.felipebz.zpa.atlas.model.ValueKind
+import com.felipebz.zpa.api.project.ProjectMethodCallResolution.Status as MethodStatus
 
-/**
- * The calls of subprograms nested in routines and of object type methods, which zpa's project does not resolve: the
- * entity each reaches ([BodyGlobals] and [ObjectTypeMembers] give them), as a call of a package subprogram is resolved.
- * A call that names several applicable subprograms is `AMBIGUOUS`; one that names none, or a method Oracle does not
- * let the call reach, is left to the caller.
- */
-internal class NestedCalls(private val bound: BoundNames, private val typeMembers: ObjectTypeMembers) {
+internal class NestedCalls(private val bound: BoundNames, private val typeMembers: ObjectTypeMembers, private val catalog: DeclarationCatalog) {
+    fun method(resolution: ProjectMethodCallResolution, explicitObjectReceiver: Boolean = false): CallOutcome.Call {
+        fun key(candidate: ProjectMethodCallResolution.Candidate): String? {
+            val method = candidate.type.methods[candidate.method.ordinal]
+            val range = method.sourceRange
+            return typeMembers.methodAt(candidate.type.fileId, catalog.keyOf(method.declaringType), range.startLine, range.startColumn)
+        }
+
+        return when (resolution.status) {
+            MethodStatus.RESOLVED -> key(resolution.selected.get())?.let { CallOutcome.Call(Status.RESOLVED, it, null) }
+                ?: CallOutcome.Call(Status.UNVERIFIED, null, Reason.PARTIAL_DECLARATIONS.name)
+            MethodStatus.AMBIGUOUS, MethodStatus.SEVERAL_APPLICABLE -> CallOutcome.Call(Status.AMBIGUOUS, null, Reason.AMBIGUOUS.name,
+                resolution.candidates.asSequence().filter { it.applicability == ProjectCallCandidate.Applicability.APPLICABLE }
+                    .mapNotNull(::key).distinct().toList())
+            MethodStatus.UNDECIDED -> CallOutcome.Call(Status.UNVERIFIED, null, Reason.PARTIAL_DECLARATIONS.name)
+            MethodStatus.NO_APPLICABLE_CANDIDATE, MethodStatus.NO_COMPATIBLE_CANDIDATE ->
+                if (resolution.receiver == ProjectMethodCallResolution.Receiver.TYPE_NAME && explicitObjectReceiver &&
+                    resolution.candidates.any { it.method.methodKind != ProjectTypeMethodKind.STATIC }) {
+                    CallOutcome.Call(Status.UNVERIFIED, null, null)
+                } else {
+                    CallOutcome.Call(Status.UNRESOLVED, null, Reason.NO_APPLICABLE_CANDIDATE.name)
+                }
+            MethodStatus.WRONG_KIND, MethodStatus.STATIC_ON_INSTANCE, MethodStatus.MEMBER_ON_TYPE ->
+                CallOutcome.Call(Status.UNRESOLVED, null, Reason.WRONG_KIND.name)
+            MethodStatus.INVALID_NOTATION -> CallOutcome.Call(Status.UNRESOLVED, null, Reason.INVALID_NOTATION.name)
+        }
+    }
+
     /**
      * The call of a nested subprogram or of a method of the type whose body holds [callee], written as [segments]
      * (`helper`, `self.m`), of [kind], with [arguments] whose values are of the kinds [actuals] gives (null where not known); [evidence] is

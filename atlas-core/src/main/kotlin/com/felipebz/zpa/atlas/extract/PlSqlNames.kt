@@ -10,7 +10,9 @@ import com.felipebz.flr.api.Token
 import com.felipebz.zpa.api.PlSqlGrammar
 import com.felipebz.zpa.api.PlSqlPunctuator
 import com.felipebz.zpa.api.project.ProjectCallKind
+import com.felipebz.zpa.api.project.ProjectMethodCallResolution
 import com.felipebz.zpa.api.project.SequenceReferenceResolution
+import com.felipebz.zpa.api.semantics.CallBinding
 import com.felipebz.zpa.api.semantics.ValueCategory
 import com.felipebz.zpa.api.squid.SemanticAstNode
 import com.felipebz.zpa.api.symbols.Symbol
@@ -47,7 +49,7 @@ internal class PlSqlNames(
     private val callEvidence: (AstNode) -> CallEvidence
 ) {
     private val ownNames = OwnNames(typeMembers)
-    private val nested = NestedCalls(bound, typeMembers)
+    private val nested = NestedCalls(bound, typeMembers, catalog)
     private val segmentValues = SegmentValues(calls, values, state, catalog, runSchemas)
     private val roles = NameRoles(state)
     private val remoteNames = RemoteNames(state, scopes, roles)
@@ -112,8 +114,14 @@ internal class PlSqlNames(
         val entityMark = state.entities.size
         val relationMark = state.relations.size
         // `self.m(...)` in a type body, whose `SELF` the legacy symbol table may bind to a parameter.
-        val selfCall = own.throughSelf()
+        val evidence by lazy(LazyThreadSafetyMode.NONE) { callEvidence(callee) }
+        val method = (evidence.binding as? CallBinding.Method)?.resolution
+        val valueMethod = method?.receiver == ProjectMethodCallResolution.Receiver.VALUE
+        val selfCall = if (method == null) own.throughSelf() else null
+        val explicitObjectReceiver = method?.receiver == ProjectMethodCallResolution.Receiver.TYPE_NAME &&
+            arguments.firstOrNull()?.let { valueCategory(ExpressionValues.nameNode(it.second)) == ValueCategory.ObjectInstance } == true
         val resolved = when {
+            method != null && !valueMethod -> nested.method(method, explicitObjectReceiver)
             selfCall != null -> selfCall
             // A type of the package specification is a constructor; local values, cursors and types are not calls, a
             // variable or cursor of the package specification (in its own file) is a member.
@@ -122,10 +130,14 @@ internal class PlSqlNames(
                 own.outcome()
             // In a Forms module, after the code's own declarations: its program units, then the Forms built-ins (nothing).
             forms != null && formsCall(forms, callee, segments, arguments.map { it.first to it.second }, context, statementId) -> return
-            else -> calls.resolve(segments, kind, written, context.schema, context.enclosingPackage, evidence = callEvidence(callee))
+            else -> calls.resolve(segments, kind, written, context.schema, context.enclosingPackage, evidence = evidence)
+        }
+        if (valueMethod && resolved !is CallOutcome.Value) {
+            state.rollBack(entityMark, relationMark)
+            return
         }
         var outcome = resolved
-        if (isExternalGuess(outcome)) {
+        if (method == null && isExternalGuess(outcome)) {
             when (ownNames.ownName(callee, segments, context)) {
                 OwnName.VALUE -> {
                     state.rollBack(entityMark, relationMark)
@@ -149,11 +161,11 @@ internal class PlSqlNames(
                 outcome.candidateKeys, roles.memberRoles(callee, segments, outcome.kind))
             return
         }
-        if (outcome !is CallOutcome.Call || symbol?.kind == Symbol.Kind.VARIABLE || symbol?.kind == Symbol.Kind.CURSOR) return
+        if (outcome !is CallOutcome.Call || (method == null && (symbol?.kind == Symbol.Kind.VARIABLE || symbol?.kind == Symbol.Kind.CURSOR))) return
         // In SQL, `alias.col.method()`, `alias.method()` or `schema.t.col.method()` whose qualifier names a source of the
         // statement is a method of a column or row value: no call, no entity, the column read. A call the project knows
         // still wins: Oracle runs `pk.f()` even with an alias `pk`.
-        if (methodColumn != null && segments.size >= 2 && outcome.status == Status.UNRESOLVED) {
+        if (method == null && methodColumn != null && segments.size >= 2 && outcome.status == Status.UNRESOLVED) {
             val resolvedEntities = state.entities.size
             val resolvedRelations = state.relations.size
             if (methodColumn(callee, segments)) {
@@ -226,6 +238,11 @@ internal class PlSqlNames(
             state.valueOccurrence(span, text, context, statementId, Status.RESOLVED, key, null, emptyList(), setOf(Role.READ))
             return
         }
+        val method = if (attribute) null else (callEvidence(name).binding as? CallBinding.Method)?.resolution
+        if (method != null && method.receiver != ProjectMethodCallResolution.Receiver.VALUE) {
+            callOccurrence(name, context, statementId, nested.method(method))
+            return
+        }
         val first = if (name.type == PlSqlGrammar.VARIABLE_NAME) name else name.firstChild
         val symbol = (first as? SemanticAstNode)?.symbol
         if (symbol != null) {
@@ -283,7 +300,7 @@ internal class PlSqlNames(
         when (value) {
             is SegmentValue.Member -> state.valueOccurrence(span, text, context, statementId, value.status, value.entityKey, value.reason, value.candidates,
                 if (attribute || value.kind == null) setOf(Role.READ) else roles.memberRoles(name, segments, value.kind))
-            is SegmentValue.Call -> callOccurrence(name, context, statementId, value.outcome)
+            is SegmentValue.Call -> callOccurrence(name, context, statementId, method?.let(nested::method) ?: value.outcome)
             // A member of a package no source declares, read or written as a value: a use of its external package,
             // as a condition name is. A name zpa binds to a local declaration never comes here (it returned above); in
             // SQL, a name whose first segment is a relation or alias anywhere in the statement is a column's, not a package's.

@@ -169,7 +169,8 @@ class FileExtractor internal constructor(
             context::valueCategory, { sequenceResolutions[it] ?: sequences.resolveSequenceReference(it) }) { callee ->
             CallEvidence(context.callBinding(callee), bound::subprogramAt) { declaration -> subprograms[declaration.line to declaration.column]?.takeIf { declaration.fileId == null } }
         }
-        valueMethods = ValueMethodCalls(state, catalog, typeMembers, NestedCalls(bound, typeMembers), context::nameBinding, context::declaredType, context::valueCategory)
+        valueMethods = ValueMethodCalls(state, catalog, typeMembers, NestedCalls(bound, typeMembers, catalog), context::nameBinding,
+            context::declaredType, context::valueCategory, context::callBinding)
         triggers = Triggers(state, resolver, plsql)
         typeReferences = TypeReferences(state, types, resolver, calls, plsql, bound, fields, jsonBuiltIn, formsNames)
         val columnReads = ColumnReads(state, resolver, scopes, plsql, context::columnBinding, context::nameBinding)
