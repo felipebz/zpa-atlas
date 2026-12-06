@@ -8,6 +8,7 @@ package com.felipebz.zpa.atlas.cli.oracle
 import com.felipebz.zpa.atlas.cli.CliExecutionException
 import com.felipebz.zpa.atlas.cli.oracle.KeptDictionary.inputs
 import com.felipebz.zpa.atlas.dictionary.AtlasDictionary
+import com.felipebz.zpa.atlas.index.Indexer
 import com.felipebz.zpa.oracle.metadata.OracleMetadataAcquisition
 import com.felipebz.zpa.squid.AstScanner
 import java.io.*
@@ -194,6 +195,8 @@ internal object KeptDictionary {
     ).apply {
         if (driver != null) put("JDBC driver", "${driver.javaClass.name} ${driver.majorVersion}.${driver.minorVersion} ${jarDigest(driver.javaClass)}")
         put("ZPA build", listOf(AstScanner::class.java, OracleMetadataAcquisition::class.java).joinToString(" ") { jarDigest(it) })
+        // The calls the load makes depend on what the Atlas of the run asks for: another Atlas must not replay them.
+        put("Atlas build", listOf(Indexer::class.java, OracleMetadataLoader::class.java).joinToString(" ") { jarDigest(it) })
     }
 
     private fun jarDigest(type: Class<*>): String {
