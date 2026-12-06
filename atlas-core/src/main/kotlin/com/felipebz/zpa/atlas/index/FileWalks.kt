@@ -102,7 +102,7 @@ internal class FileWalks(
             val current = sources.map {
                 val reader =
                     if (it.forms == null) null else options.readers.fingerprint(it.absolute.fileName.toString())
-                IncrementalRule.Current(it.relativePath, hashes.getValue(it.relativePath), it.text, reader)
+                IncrementalRule.Current(it.relativePath, hashes.getValue(it.relativePath), { it.text }, reader)
             }
             IncrementalRun.plan(options, typeMembers, current, pending!!, inputs!!, planCatalog!!, phases)
         }

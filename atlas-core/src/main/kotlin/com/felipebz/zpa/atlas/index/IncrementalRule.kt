@@ -57,7 +57,7 @@ internal object IncrementalRule {
      * The run's facts about one file, as the rule compares them; [reader] is the reader of a Forms module
      * ([com.felipebz.zpa.atlas.forms.FormsModuleReaders.fingerprint]), null for another file.
      */
-    class Current(val path: String, val sha256: String, val text: String, val reader: String? = null)
+    class Current(val path: String, val sha256: String, val text: () -> String, val reader: String? = null)
 
     class Plan(
         val walk: Set<String>,
@@ -159,7 +159,7 @@ internal object IncrementalRule {
         val affected = run {
             val lengths = touched.mapTo(HashSet()) { it.length }
             current.parallelStream().filter { source ->
-                source.path !in changed && source.path !in new && source.path !in reread && (source.path in catalogChanged || writesAny(source.text, touched, lengths))
+                source.path !in changed && source.path !in new && source.path !in reread && (source.path in catalogChanged || writesAny(source.text(), touched, lengths))
             }.map { it.path }.toList().toHashSet()
         }
         return Plan(changed + new + reread + affected, changed.size, new.size, affected.size, removed.size, null, touched.take(TOUCHED_SHOWN), reread.size)

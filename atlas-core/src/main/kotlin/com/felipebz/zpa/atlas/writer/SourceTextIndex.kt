@@ -115,10 +115,10 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
          * [target], the index file it is for. With [keep], the kept file of [target] is used instead when it was built
          * from the same texts, and the one built is kept for the next run ([keep]).
          */
-        fun start(target: Path, texts: List<Pair<String, String>>, keep: Boolean = false, progress: RunProgress? = null): SourceTextIndex {
+        fun start(target: Path, paths: List<String>, text: (String) -> String, keep: Boolean = false, progress: RunProgress? = null): SourceTextIndex {
             val absolute = target.toAbsolutePath()
             Files.createDirectories(absolute.parent)
-            val sorted = texts.sortedBy { it.first }
+            val sorted = paths.sorted()
             val kept = if (keep) keptFor(absolute) else null
             val step = progress?.beside("text index", (if (keep) "checking the kept text index, else building it," else "building the text index") +
                 " of ${sorted.size} files, beside the next steps", "files", sorted.size)
@@ -126,7 +126,7 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
             val thread = Thread({
                 val started = System.nanoTime()
                 try {
-                    val key = kept?.let { key(sorted) }
+                    val key = kept?.let { key(sorted, text) }
                     if (kept != null && matches(kept, key!!)) {
                         build.complete(Built(kept, (System.nanoTime() - started) / 1_000_000, true, key))
                         step?.end("the kept one is used, checked")
@@ -143,7 +143,7 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
                                 SOURCE_LINE_SETTINGS.forEach(statement::execute)
                             }
                             RowWriter(connection, "atlas-text-index rows").use { writer ->
-                                SourceLines.insertLines(writer, sorted.size, { step?.advance() }) { sorted[it].second }
+                                SourceLines.insertLines(writer, sorted.size, { step?.advance() }) { text(sorted[it]) }
                                 writer.finish()
                             }
                             connection.commit()
@@ -161,11 +161,11 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
             }, "atlas-text-index")
             thread.isDaemon = true
             thread.start()
-            return SourceTextIndex(sorted.map { it.first }, build, kept)
+            return SourceTextIndex(sorted, build, kept)
         }
 
         /** What a text index is built from: the texts in order, their paths, the table's settings, the line rules, SQLite's version. */
-        private fun key(sorted: List<Pair<String, String>>): String {
+        private fun key(paths: List<String>, text: (String) -> String): String {
             val digest = MessageDigest.getInstance("SHA-256")
             fun add(text: String) {
                 digest.update(text.toByteArray(Charsets.UTF_8))
@@ -175,10 +175,10 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
             add(sqliteVersion())
             add(SOURCE_LINE_DDL)
             SOURCE_LINE_SETTINGS.forEach(::add)
-            add("files ${sorted.size}")
-            for ((path, text) in sorted) {
+            add("files ${paths.size}")
+            for (path in paths) {
                 add(path)
-                add(text)
+                add(text(path))
             }
             return HexFormat.of().formatHex(digest.digest())
         }

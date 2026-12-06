@@ -5,8 +5,7 @@
 
 package com.felipebz.zpa.atlas.index
 
-import java.util.Arrays
-import java.util.Locale
+import java.util.*
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -18,16 +17,25 @@ import java.util.concurrent.Executors
  * read from the database.
  */
 object SourceIdentifiers {
-    /** The names written in the sources [read] holds, scanned on [threads] threads. */
-    fun scan(read: Indexer.ReadSources, threads: Int): Set<String> = scan(read.sources.map { it.text }, threads)
+    /** The names written in the sources [read] holds, scanned on [threads] threads: one file's text at a time. */
+    fun scan(read: Indexer.ReadSources, threads: Int): Set<String> = scan(read.sources.size, threads) { read.sources[it].text }
 
-    internal fun scan(files: List<String>, threads: Int = 1): Set<String> {
-        val count = threads.coerceIn(1, maxOf(files.size, 1))
-        if (count == 1) return scanned(files).toSet()
+    internal fun scan(files: List<String>, threads: Int = 1): Set<String> = scan(files.size, threads) { files[it] }
+
+    private fun scan(size: Int, threads: Int, text: (Int) -> String): Set<String> {
+        val count = threads.coerceIn(1, maxOf(size, 1))
+        fun part(lane: Int): Names = Names().also { names ->
+            var index = lane
+            while (index < size) {
+                names.scan(text(index))
+                index += count
+            }
+        }
+        if (count == 1) return part(0).toSet()
         // Every count-th file to a thread, so that the large files spread; each keeps its own names, joined at the end.
         val executor = Executors.newFixedThreadPool(count)
         try {
-            val parts = (0 until count).map { part -> executor.submit(Callable { scanned(files.slice(part until files.size step count)) }) }
+            val parts = (0 until count).map { lane -> executor.submit(Callable { part(lane) }) }
             val names = parts.first().get()
             parts.drop(1).forEach { names.addAll(it.get()) }
             return names.toSet()
@@ -37,8 +45,6 @@ object SourceIdentifiers {
             executor.shutdownNow()
         }
     }
-
-    private fun scanned(files: List<String>): Names = Names().also { names -> files.forEach { names.scan(it) } }
 
     /** The names found so far, kept by their chars: a name written again costs a lookup, not a string. */
     private class Names {

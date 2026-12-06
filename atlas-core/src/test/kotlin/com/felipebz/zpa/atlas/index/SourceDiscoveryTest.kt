@@ -10,6 +10,7 @@ import com.felipebz.zpa.atlas.forms.FormsModuleReader
 import com.felipebz.zpa.atlas.forms.FormsModuleReaders
 import com.felipebz.zpa.atlas.forms.Frmf2xmlReader
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -49,7 +50,17 @@ class SourceDiscoveryTest {
         root
     }
 
-    private fun discover(threads: Int) = SourceDiscovery.discover(root, IndexOptions.DEFAULT_EXTENSIONS, SourceDecoding.AUTO, readers, threads)
+    private var store: SourceTextStore? = null
+
+    private fun texts(): SourceTextStore = store ?: SourceTextStore.create(temp.resolve("discovery.db")).also { store = it }
+
+    @AfterEach
+    fun closeTexts() {
+        store?.close()
+    }
+
+    private fun discover(threads: Int) =
+        SourceDiscovery.discover(root, IndexOptions.DEFAULT_EXTENSIONS, SourceDecoding.AUTO, readers, threads, texts())
 
     private fun shown(discovered: SourceDiscovery.Discovered): List<String> =
         discovered.sources.map { "${it.relativePath} ${it.kind} ${it.sha256} ${it.size} ${it.charset} ${it.lineCount} ${it.text.hashCode()}" } +

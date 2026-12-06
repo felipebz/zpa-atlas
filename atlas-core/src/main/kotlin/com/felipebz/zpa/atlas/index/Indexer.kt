@@ -55,9 +55,16 @@ class Indexer internal constructor(
         /** What the reading left out: files of a module format that are not indexed, files that held no module, duplicated module names. */
         internal val notes: List<CoverageFact>,
         internal val textIndex: SourceTextIndex,
+        /** The texts read, kept beside the index: a phase reads one file's text at a time. */
+        internal val texts: SourceTextStore,
         internal val startedAt: Instant,
         internal val started: Long
-    ) : AutoCloseable by textIndex
+    ) : AutoCloseable {
+        override fun close() {
+            textIndex.close()
+            texts.close()
+        }
+    }
 
     /**
      * Reads the sources [index] will index with the same folder, extensions, encoding and readers, on [threads] threads,
@@ -71,10 +78,11 @@ class Indexer internal constructor(
         val startedAt = clock()
         val started = System.nanoTime()
         val root = sources.toAbsolutePath().normalize()
-        val discovered = SourceDiscovery.discover(root, extensions, encoding, readers, threads, progress)
-        val textIndex = SourceTextIndex.start(output, discovered.sources.map { it.relativePath to it.text }, keepText, progress)
+        val texts = SourceTextStore.create(output)
+        val discovered = SourceDiscovery.discover(root, extensions, encoding, readers, threads, texts, progress)
+        val textIndex = SourceTextIndex.start(output, discovered.sources.map { it.relativePath }, texts::get, keepText, progress)
         return ReadSources(
-            root, extensions, encoding, output.toAbsolutePath().normalize(), readers, discovered.sources, discovered.outsideRoot, discovered.notes, textIndex,
+            root, extensions, encoding, output.toAbsolutePath().normalize(), readers, discovered.sources, discovered.outsideRoot, discovered.notes, textIndex, texts,
             startedAt, started
         )
     }
@@ -126,7 +134,7 @@ class Indexer internal constructor(
         val dictionaryFacts = DictionaryFacts.merge(options.dictionary, walked.snapshot, facts, globalEntities, globalRelations, globalCoverage)
         val (places, placesLeftOut, valueFields) = ColumnPlaces.of(facts, globalEntities, dictionaryFacts.resolved, options.dictionary, options.nlsLengthSemantics)
 
-        val texts = sources.associate { it.relativePath to it.text }
+        val texts = read.texts
         val phase: (String) -> Unit = { phases?.start(it) }
         // The cache is written while the index is: neither reads what the other writes.
         val saving = run?.save(facts)?.let { save ->

@@ -32,11 +32,13 @@ import kotlin.io.path.isRegularFile
  * value for the run is enough. The file's bytes are not kept: only their hash and size are written.
  */
 internal class Source(
-    val relativePath: String, val absolute: Path, val text: String, val charset: Charset, val sha256: String, val size: Long,
+    val relativePath: String, val absolute: Path, private val texts: SourceTextStore, val charset: Charset, val sha256: String, val size: Long,
+    /** `text.lines().size`, counted without making the lines: a line ends at `\r\n`, `\n` or `\r`. */
+    val lineCount: Int,
     val forms: FormsLayout? = null
 ) : PlSqlFile {
-    /** `text.lines().size`, counted without making the lines: a line ends at `\r\n`, `\n` or `\r`. */
-    val lineCount = lineCount(text)
+    /** The text read for this file, kept beside the index ([SourceTextStore]): a read per call, never held by [Source]. */
+    val text: String get() = texts.get(relativePath)
     val kind: FileKind get() = if (forms == null) FileKind.DB_SOURCE else FileKind.FORMS_MODULE
     override fun contents(): String = text
     override fun fileName(): String = absolute.fileName.toString()
@@ -45,9 +47,10 @@ internal class Source(
     override fun toString(): String = relativePath
 
     companion object {
-        fun database(relativePath: String, absolute: Path, bytes: ByteArray, encoding: String): Source {
+        fun database(relativePath: String, absolute: Path, bytes: ByteArray, encoding: String, texts: SourceTextStore): Source {
             val decoded = SourceDecoding.decode(bytes, encoding)
-            return Source(relativePath, absolute, decoded.text, decoded.charset, sha256(bytes), bytes.size.toLong())
+            texts.put(relativePath, decoded.text)
+            return Source(relativePath, absolute, texts, decoded.charset, sha256(bytes), bytes.size.toLong(), lineCount(decoded.text))
         }
     }
 }
@@ -93,7 +96,7 @@ internal object SourceDiscovery {
      * file by path, and the files of one identity are read on one thread, in path order. Each thread holds the bytes of
      * one file at a time.
      */
-    fun discover(root: Path, extensions: List<String>, encoding: String, readers: FormsModuleReaders, threads: Int, progress: RunProgress? = null): Discovered {
+    fun discover(root: Path, extensions: List<String>, encoding: String, readers: FormsModuleReaders, threads: Int, texts: SourceTextStore, progress: RunProgress? = null): Discovered {
         require(Files.isDirectory(root)) { "Sources folder does not exist or is not a directory: $root" }
         val realRoot = root.toRealPath()
         val outside = ArrayList<String>()
@@ -115,7 +118,7 @@ internal object SourceDiscovery {
             }
             val reader = readers.readerOf(name)
             if (reader == null) {
-                toRead += DatabaseFile(position, relative, path, real, encoding)
+                toRead += DatabaseFile(position, relative, path, real, encoding, texts)
                 continue
             }
             // Known by its identity: two files with the same one are the same module.
@@ -124,7 +127,7 @@ internal object SourceDiscovery {
                 noName += Outcome(position, notRead = "$relative (${reader.name}: no module name)")
                 continue
             }
-            identities.getOrPut(moduleName) { ModuleFiles(moduleName).also { toRead += it } }.files += ModuleFile(position, relative, path, real, reader)
+            identities.getOrPut(moduleName) { ModuleFiles(moduleName, texts).also { toRead += it } }.files += ModuleFile(position, relative, path, real, reader)
         }
         val step = progress?.start("reading", "${toRead.size} files to read on ${threads.coerceIn(1, maxOf(toRead.size, 1))} threads", "files", toRead.size)
         val outcomes = (read(toRead, threads, step) + noName).sortedBy { it.position }
@@ -184,8 +187,8 @@ internal object SourceDiscovery {
         fun read(): List<Outcome>
     }
 
-    private class DatabaseFile(val position: Int, val relative: String, val path: Path, val real: Path, val encoding: String) : ToRead {
-        override fun read() = listOf(Outcome(position, Source.database(relative, path, Files.readAllBytes(real), encoding)))
+    private class DatabaseFile(val position: Int, val relative: String, val path: Path, val real: Path, val encoding: String, val texts: SourceTextStore) : ToRead {
+        override fun read() = listOf(Outcome(position, Source.database(relative, path, Files.readAllBytes(real), encoding, texts)))
     }
 
     /** A Forms module file: [relative] to the sources, [real] its real path, read by [reader]. */
@@ -195,7 +198,7 @@ internal object SourceDiscovery {
      * The files of the module identity [moduleName], in path order: they are read in that order until one holds a
      * module, which is indexed; the files after it are not read.
      */
-    private class ModuleFiles(private val moduleName: String) : ToRead {
+    private class ModuleFiles(private val moduleName: String, private val texts: SourceTextStore) : ToRead {
         val files = ArrayList<ModuleFile>()
 
         override fun read(): List<Outcome> {
@@ -217,7 +220,8 @@ internal object SourceDiscovery {
                 return Outcome(file.position, notRead = "${file.relative} (${file.reader.name}: ${e.javaClass.simpleName}: ${e.message?.lineSequence()?.firstOrNull().orEmpty()})")
             } ?: return Outcome(file.position, notRead = "${file.relative} (${file.reader.name})")
             val text = FormsModuleText.of(module, moduleName)
-            val source = Source(file.relative, file.path, text.text, StandardCharsets.UTF_8, sha256(bytes), bytes.size.toLong(), FormsLayout.of(module, moduleName, text))
+            texts.put(file.relative, text.text)
+            val source = Source(file.relative, file.path, texts, StandardCharsets.UTF_8, sha256(bytes), bytes.size.toLong(), lineCount(text.text), FormsLayout.of(module, moduleName, text))
             return Outcome(file.position, source)
         }
     }
