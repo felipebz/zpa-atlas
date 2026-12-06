@@ -78,9 +78,18 @@ internal class IncrementalRun private constructor(
      * cache the run read is the one it would write ([IncrementalReport.cacheKept]).
      */
     fun save(facts: FactsSource): CompletableFuture<Void>? = if (report.cacheKept) null else CompletableFuture.runAsync {
-        val files = current.sortedBy { it.path }.map { source ->
-            CachedFile(source.path, source.sha256, declarations[source.path].orEmpty(), digests.getValue(source.path), source.reader, facts.get(source.path),
-                emptyList())
+        val ordered = current.sortedBy { it.path }
+        // One file's facts at a time: the cache is written while the writer reads the same store.
+        val files = object : AbstractList<CachedFile>() {
+            override val size: Int get() = ordered.size
+
+            override fun get(index: Int): CachedFile {
+                val source = ordered[index]
+                return CachedFile(
+                    source.path, source.sha256, declarations[source.path].orEmpty(), digests.getValue(source.path), source.reader,
+                    facts.get(source.path), emptyList()
+                )
+            }
         }
         FactsCache.write(cachePath, CacheContents(inputs, global, files))
     }
