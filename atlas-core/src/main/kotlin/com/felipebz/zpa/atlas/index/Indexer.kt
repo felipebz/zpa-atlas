@@ -96,31 +96,30 @@ class Indexer internal constructor(
      * when the caller read them first ([readSources], the caller closes it); else they are read here.
      */
     fun index(
-        options: IndexOptions, phases: PhaseTimes? = null, incremental: Boolean = false, cache: PendingFactsCache? = null, read: ReadSources? = null
+        options: IndexOptions, phases: PhaseTimes? = null, incremental: Boolean = false, read: ReadSources? = null
     ): IndexSummary {
-        val pending = if (incremental) cache ?: IncrementalRun.readCache(options.output) else null
         val inputs = if (incremental) IncrementalRun.inputs(options, phases) else null
         if (read != null) {
             val sameFiles = read.root == options.sources.toAbsolutePath().normalize() && read.extensions == options.extensions
             val sameReading = read.encoding == options.encoding && read.readers === options.readers
             val sameOutput = read.output == options.output.toAbsolutePath().normalize()
             require(sameFiles && sameReading && sameOutput) { "The sources were read for another run" }
-            return index(options, phases, incremental, pending, inputs, read)
+            return index(options, phases, incremental, inputs, read)
         }
         phases?.start(PhaseTimes.READING)
         readSources(options.sources, options.extensions, options.encoding, options.output, options.readers, keepText = incremental, threads = options.threads).use {
-            return index(options, phases, incremental, pending, inputs, it)
+            return index(options, phases, incremental, inputs, it)
         }
     }
 
     private fun index(
-        options: IndexOptions, phases: PhaseTimes?, incremental: Boolean, pending: PendingFactsCache?, inputs: CompletableFuture<Map<String, String>>?,
+        options: IndexOptions, phases: PhaseTimes?, incremental: Boolean, inputs: CompletableFuture<Map<String, String>>?,
         read: ReadSources
     ): IndexSummary {
         val sources = read.sources
         val textIndex = read.textIndex
         val started = read.started
-        val walked = FileWalks(options, phases, visitors, progress).walkSources(incremental, pending, inputs, sources)
+        val walked = FileWalks(options, phases, visitors, progress).walkSources(incremental, inputs, sources)
         val facts = walked.facts
         val run = walked.run
         try {
@@ -210,8 +209,6 @@ class Indexer internal constructor(
      * Starts reading the facts cache of the index [output] on its own thread, for [index] with `incremental`: started
      * before the dictionary is loaded, the reading overlaps that load.
      */
-    fun readFactsCache(output: Path): PendingFactsCache = IncrementalRun.readCache(output, progress)
-
     companion object {
         /** The version of `atlas` or `zpa` this build was made with. */
         internal fun version(name: String): String = VERSIONS.getProperty(name, "unknown")

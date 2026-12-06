@@ -184,6 +184,38 @@ internal object FactsCache {
         throw DamagedCacheException(e.message ?: e.javaClass.simpleName, e)
     }
 
+    /** What a [readStreaming] read gave: its header, whether its files were read, and how long it took. */
+    internal class Streamed(val inputs: Map<String, String>, val global: CacheGlobal, val filesRead: Boolean, val millis: Long)
+
+    /**
+     * Reads what [read] reads, but hands each file to [onFile] instead of keeping it: a run that stores the facts
+     * elsewhere needs the header and each file once, not all of them at the same time. [onHeader] sees the inputs and
+     * the global part first; false stops the reading there (a cache another input describes is not read).
+     */
+    fun readStreaming(
+        source: Path,
+        onHeader: (Map<String, String>, CacheGlobal) -> Boolean,
+        onFile: (CachedFile) -> Unit
+    ): Streamed {
+        val started = System.nanoTime()
+        try {
+            InflatedAhead(source).use { inflated ->
+                val input = Input(inflated)
+                val (inputs, global) = input.headerAndGlobal()
+                if (!onHeader(inputs, global)) return Streamed(inputs, global, false, (System.nanoTime() - started) / 1_000_000)
+                repeat(input.fileCount()) { onFile(input.cachedFile()) }
+                input.end()
+                return Streamed(inputs, global, true, (System.nanoTime() - started) / 1_000_000)
+            }
+        } catch (e: DamagedCacheException) {
+            throw e
+        } catch (e: EOFException) {
+            throw DamagedCacheException("it ends early", e)
+        } catch (e: Exception) {
+            throw DamagedCacheException(e.message ?: e.javaClass.simpleName, e)
+        }
+    }
+
     /**
      * The facts of [file] with their relations taken back as [snapshot] finds them in [dictionary], the one the cache
      * was written with, or in the tables created in the sources, and the keys of those neither has any more (a table
@@ -576,6 +608,12 @@ internal object FactsCache {
         private var limit = 0
 
         fun contents(): CacheContents {
+            val (inputs, global) = headerAndGlobal()
+            val files = List(count()) { cachedFile() }
+            return CacheContents(inputs, global, files)
+        }
+
+        fun headerAndGlobal(): Pair<Map<String, String>, CacheGlobal> {
             header()
             val inputs = map()
             val preparation = string()
@@ -584,16 +622,19 @@ internal object FactsCache {
             val types = count()
             val typeMembers = buildMap { repeat(types) { put(string(), TypeSummary(string(), nullable())) } }
             val global = CacheGlobal(preparation, schemas, omitted, typeMembers, map(), map())
-            val files = List(count()) {
-                val path = string()
-                val sha256 = string()
-                val declarations = List(count()) { CachedDeclaration(string(), string(), strings().toSet()) }
-                val digest = string()
-                val reader = nullable()
-                val (facts, relations) = facts()
-                CachedFile(path, sha256, declarations, digest, reader, facts, relations)
-            }
-            return CacheContents(inputs, global, files)
+            return inputs to global
+        }
+
+        fun fileCount(): Int = count()
+
+        fun cachedFile(): CachedFile {
+            val path = string()
+            val sha256 = string()
+            val declarations = List(count()) { CachedDeclaration(string(), string(), strings().toSet()) }
+            val digest = string()
+            val reader = nullable()
+            val (facts, relations) = facts()
+            return CachedFile(path, sha256, declarations, digest, reader, facts, relations)
         }
 
         private fun header() {

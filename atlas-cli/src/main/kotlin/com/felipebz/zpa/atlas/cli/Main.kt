@@ -73,13 +73,11 @@ private fun index(args: IndexArguments, environment: (String) -> String?, given:
                 KeptDictionary.offline(settings, checked.compilationSchema, Path.of(args.out)).also { step.end("kept with these options") }
             }
             val indexer = Indexer(progress = progress)
-            // Read while the dictionary loads: the cache does not need it until the plan.
-            val cache = if (args.incremental) indexer.readFactsCache(Path.of(args.out)) else null
             val extensions = args.extensions.split(',').map { it.trim() }
             // The sources first, so that the build of their text index overlaps the dictionary load too.
             phases?.start(PhaseTimes.READING)
             indexer.readSources(sources, extensions, encoding, Path.of(args.out), readers, keepText = args.incremental, threads = args.threads).use { read ->
-                return index(Run(args, project, phases, progress, indexer, cache, read, extensions, readers), checked, database, offline)
+                return index(Run(args, project, phases, progress, indexer, read, extensions, readers), checked, database, offline)
             }
         }
     }
@@ -88,11 +86,11 @@ private fun index(args: IndexArguments, environment: (String) -> String?, given:
 /** What [index] runs with, once the sources are read. */
 private data class Run(
     val args: IndexArguments, val project: ProjectFile?, val phases: PhaseTimes?, val progress: RunProgress, val indexer: Indexer,
-    val cache: PendingFactsCache?, val read: Indexer.ReadSources, val extensions: List<String>, val readers: FormsModuleReaders
+    val read: Indexer.ReadSources, val extensions: List<String>, val readers: FormsModuleReaders
 )
 
 private fun index(run: Run, checked: CheckedIndex, database: OracleMetadataLoader.ConnectedDatabase?, offline: KeptDictionary.Offline?): Int {
-    val (args, project, phases, progress, indexer, cache, read, extensions, readers) = run
+    val (args, project, phases, progress, indexer, read, extensions, readers) = run
     val (sources, encoding, explicitVersion, flags, settings, compilationSchema, schemaPaths, lengthSemantics) = checked
     val oracle = settings?.let {
         phases?.start(PhaseTimes.DICTIONARY_NAMES)
@@ -149,7 +147,6 @@ private fun index(run: Run, checked: CheckedIndex, database: OracleMetadataLoade
         ),
         phases,
         args.incremental,
-        cache,
         read
     )
     val indexed = if (project == null) "Indexed" else "Indexed project ${project.name}:"

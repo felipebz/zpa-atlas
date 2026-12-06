@@ -23,16 +23,10 @@ internal class StoredFacts private constructor(private val file: Path, private v
     private val where = LinkedHashMap<String, Where>()
     private val lock = Any()
     private val relationsByPath = HashMap<String, List<com.felipebz.zpa.api.project.ProjectExternalRelation>>()
-    private val relations = ArrayList<com.felipebz.zpa.api.project.ProjectExternalRelation>()
-    private val synonyms = ArrayList<com.felipebz.zpa.atlas.dictionary.DictionarySynonym>()
+    private val synonymsByPath = HashMap<String, List<com.felipebz.zpa.atlas.dictionary.DictionarySynonym>>()
 
-
-    /** Keeps the facts of a file, in the order the run gives them. */
+    /** Keeps the facts of a file, in the order the run gives them: one written again replaces what it gave before. */
     fun put(facts: FileFacts) {
-        synchronized(lock) {
-            relations += facts.dictionaryRelations
-            synonyms += facts.dictionarySynonyms
-        }
         val bytes = FactsCache.encodeFile(facts)
         synchronized(lock) {
             val at = channel.size()
@@ -41,6 +35,7 @@ internal class StoredFacts private constructor(private val file: Path, private v
             while (buffer.hasRemaining()) written += channel.write(buffer, at + written)
             where[facts.path] = Where(at, bytes.size)
             relationsByPath[facts.path] = facts.dictionaryRelations
+            synonymsByPath[facts.path] = facts.dictionarySynonyms
         }
     }
 
@@ -66,9 +61,11 @@ internal class StoredFacts private constructor(private val file: Path, private v
         for (path in paths) action(get(path))
     }
 
-    override val dictionaryRelations: List<com.felipebz.zpa.api.project.ProjectExternalRelation> get() = synchronized(lock) { relations.toList() }
+    override val dictionaryRelations: List<com.felipebz.zpa.api.project.ProjectExternalRelation>
+        get() = synchronized(lock) { relationsByPath.values.flatten() }
 
-    override val dictionarySynonyms: List<com.felipebz.zpa.atlas.dictionary.DictionarySynonym> get() = synchronized(lock) { synonyms.toList() }
+    override val dictionarySynonyms: List<com.felipebz.zpa.atlas.dictionary.DictionarySynonym>
+        get() = synchronized(lock) { synonymsByPath.values.flatten() }
 
 
     override fun close() {

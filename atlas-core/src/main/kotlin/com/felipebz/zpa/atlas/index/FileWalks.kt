@@ -53,7 +53,6 @@ internal class FileWalks(
      */
     fun walkSources(
         incremental: Boolean,
-        pending: PendingFactsCache?,
         inputs: CompletableFuture<Map<String, String>>?,
         sources: List<Source>
     ): Walked {
@@ -98,6 +97,7 @@ internal class FileWalks(
             }
         }
         val hashes = sources.associate { it.relativePath to it.sha256 }
+        val store = StoredFacts.create(options.output)
         val run = if (!incremental) null else {
             progress?.start("plan", "deciding which of the ${sources.size} files to walk again")
             val current = sources.map {
@@ -105,7 +105,12 @@ internal class FileWalks(
                     if (it.forms == null) null else options.readers.fingerprint(it.absolute.fileName.toString())
                 IncrementalRule.Current(it.relativePath, hashes.getValue(it.relativePath), { it.text }, reader)
             }
-            IncrementalRun.plan(options, typeMembers, current, pending!!, inputs!!, planCatalog!!, phases)
+            try {
+                IncrementalRun.plan(options, typeMembers, current, store, inputs!!, planCatalog!!, phases)
+            } catch (e: Throwable) {
+                store.close()
+                throw e
+            }
         }
         val toWalk = if (run == null) sources else sources.filter { it.relativePath in run.walk }
         phases?.start(PhaseTimes.FILE_WALKS)
@@ -114,7 +119,6 @@ internal class FileWalks(
         val step = progress?.start("walks", if (run == null) "walking ${toWalk.size} files on $threads threads"
             else "walking ${toWalk.size} of ${sources.size} files on $threads threads; ${sources.size - toWalk.size} from the facts cache", "files", toWalk.size)
         val catalogHolder = CatalogHolder(options.fileSchemas)
-        val store = StoredFacts.create(options.output)
         val failedWalks = try {
             walk(scanner, typeMembers, catalogHolder, toWalk, step, store)
         } catch (e: Throwable) {
@@ -122,7 +126,7 @@ internal class FileWalks(
             throw e
         }
         step?.end("${toWalk.size} files walked" + if (failedWalks > 0) ", $failedWalks failed" else "")
-        val failedFiles = failedWalks + storeCachedFiles(sources, toWalk, run, store)
+        val failedFiles = failedWalks + (run?.cachedFailures ?: 0)
         val globalEntities = ArrayList<EntityFact>()
         val globalRelations = ArrayList<RelationFact>()
         val globalCoverage = ArrayList<CoverageFact>()
@@ -137,22 +141,6 @@ internal class FileWalks(
             globalCoverage += CoverageFact("PREPARATION_FAILED", "Project index preparation failed for ${it.fileId}")
         }
         return Walked(store, failedFiles, run, globalEntities, globalRelations, globalCoverage, snapshot)
-    }
-
-    /**
-     * The files the run did not walk, from the facts cache: each is put in [store] as it is read, so it leaves the heap
-     * like a walked one. Gives how many of them failed.
-     */
-    private fun storeCachedFiles(sources: List<Source>, toWalk: List<Source>, run: IncrementalRun?, store: StoredFacts): Int {
-        val walkedPaths = toWalk.mapTo(HashSet()) { it.relativePath }
-        var failed = 0
-        for (source in sources) {
-            if (source.relativePath in walkedPaths) continue
-            val facts = run!!.cachedFacts(source.relativePath)
-            if (facts.coverage.any { coverage -> coverage.kind == EXTRACTION_FAILED }) failed++
-            store.put(facts)
-        }
-        return failed
     }
 
     /**
