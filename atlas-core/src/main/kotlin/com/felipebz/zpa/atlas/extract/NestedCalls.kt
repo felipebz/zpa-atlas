@@ -19,7 +19,7 @@ import com.felipebz.zpa.atlas.model.ValueKind
 import com.felipebz.zpa.api.project.ProjectMethodCallResolution.Status as MethodStatus
 
 internal class NestedCalls(private val bound: BoundNames, private val typeMembers: ObjectTypeMembers, private val catalog: DeclarationCatalog) {
-    fun method(resolution: ProjectMethodCallResolution, explicitObjectReceiver: Boolean = false): CallOutcome.Call {
+    fun method(resolution: ProjectMethodCallResolution): CallOutcome.Call {
         fun key(candidate: ProjectMethodCallResolution.Candidate): String? {
             val method = candidate.type.methods[candidate.method.ordinal]
             val range = method.sourceRange
@@ -34,13 +34,8 @@ internal class NestedCalls(private val bound: BoundNames, private val typeMember
                     .mapNotNull(::key).distinct().toList())
             MethodStatus.UNDECIDED -> CallOutcome.Call(Status.UNVERIFIED, null, Reason.PARTIAL_DECLARATIONS.name)
             MethodStatus.NO_APPLICABLE_CANDIDATE, MethodStatus.NO_COMPATIBLE_CANDIDATE ->
-                if (resolution.receiver == ProjectMethodCallResolution.Receiver.TYPE_NAME && explicitObjectReceiver &&
-                    resolution.candidates.any { it.method.methodKind != ProjectTypeMethodKind.STATIC }) {
-                    CallOutcome.Call(Status.UNVERIFIED, null, null)
-                } else {
-                    CallOutcome.Call(Status.UNRESOLVED, null, Reason.NO_APPLICABLE_CANDIDATE.name)
-                }
-            MethodStatus.WRONG_KIND, MethodStatus.STATIC_ON_INSTANCE, MethodStatus.MEMBER_ON_TYPE ->
+                CallOutcome.Call(Status.UNRESOLVED, null, Reason.NO_APPLICABLE_CANDIDATE.name)
+            MethodStatus.WRONG_KIND, MethodStatus.STATIC_ON_INSTANCE ->
                 CallOutcome.Call(Status.UNRESOLVED, null, Reason.WRONG_KIND.name)
             MethodStatus.INVALID_NOTATION -> CallOutcome.Call(Status.UNRESOLVED, null, Reason.INVALID_NOTATION.name)
         }

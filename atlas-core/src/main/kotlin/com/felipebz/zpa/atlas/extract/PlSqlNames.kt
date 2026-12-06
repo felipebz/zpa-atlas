@@ -118,10 +118,8 @@ internal class PlSqlNames(
         val method = (evidence.binding as? CallBinding.Method)?.resolution
         val valueMethod = method?.receiver == ProjectMethodCallResolution.Receiver.VALUE
         val selfCall = if (method == null) own.throughSelf() else null
-        val explicitObjectReceiver = method?.receiver == ProjectMethodCallResolution.Receiver.TYPE_NAME &&
-            arguments.firstOrNull()?.let { valueCategory(ExpressionValues.nameNode(it.second)) == ValueCategory.ObjectInstance } == true
         val resolved = when {
-            method != null && !valueMethod -> nested.method(method, explicitObjectReceiver)
+            method != null && !valueMethod -> nested.method(method)
             selfCall != null -> selfCall
             // A type of the package specification is a constructor; local values, cursors and types are not calls, a
             // variable or cursor of the package specification (in its own file) is a member.
