@@ -10,6 +10,7 @@ import com.felipebz.zpa.atlas.forms.FormsModuleReader
 import com.felipebz.zpa.atlas.forms.FormsModuleReaders
 import com.felipebz.zpa.atlas.forms.Frmf2xmlReader
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -28,6 +29,14 @@ class SourceDiscoveryTest {
         override val fileNameEndings = listOf(".tfmb")
         override fun read(fileName: String, bytes: ByteArray): FormsModule? =
             if (bytes.isEmpty()) throw IllegalStateException("no blocks\nsecond line") else Frmf2xmlReader.read(fileName, bytes)
+    }
+
+    /** A reader built against another Atlas: its call to a constructor that no longer exists fails at the first module. */
+    private object LinkageReader : FormsModuleReader {
+        override val name = "lfmb"
+        override val fileNameEndings = listOf(".lfmb")
+        override fun read(fileName: String, bytes: ByteArray): FormsModule? =
+            throw NoSuchMethodError("com.felipebz.zpa.atlas.forms.FormsModule.<init>")
     }
 
     private val readers = FormsModuleReaders.of(listOf(Frmf2xmlReader, ThrowingReader))
@@ -84,4 +93,16 @@ class SourceDiscoveryTest {
             "FORMS_MODULE_DUPLICATED: 1 module file(s) not indexed: a file of the same module, first by path, is: d/orders.tfmb (indexed from c/orders_fmb.xml)"
         )
     }
+
+    @Test
+    fun `a reader built against another version of Atlas fails with a message that says so`() {
+        val root = temp.resolve("linkage")
+        root.resolve("a").createDirectories().resolve("yard.lfmb").writeBytes(module)
+        val mixed = FormsModuleReaders.of(listOf(Frmf2xmlReader, LinkageReader))
+        assertThatThrownBy { SourceDiscovery.discover(root, IndexOptions.DEFAULT_EXTENSIONS, SourceDecoding.AUTO, mixed, 1, texts()) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("lfmb")
+            .hasMessageContaining("built against another version of Atlas")
+    }
+
 }

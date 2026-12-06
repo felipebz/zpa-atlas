@@ -216,6 +216,11 @@ internal object SourceDiscovery {
             val bytes = Files.readAllBytes(file.real)
             val module = try {
                 file.reader.read(name, bytes)
+            } catch (e: LinkageError) {
+                throw IllegalStateException(
+                    "The Forms reader '${file.reader.name}' was built against another version of Atlas (${e.message}): " +
+                        "rebuild it against this Atlas, or remove its JAR from the readers folder", e
+                )
             } catch (e: Exception) {
                 return Outcome(file.position, notRead = "${file.relative} (${file.reader.name}: ${e.javaClass.simpleName}: ${e.message?.lineSequence()?.firstOrNull().orEmpty()})")
             } ?: return Outcome(file.position, notRead = "${file.relative} (${file.reader.name})")
