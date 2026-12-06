@@ -32,11 +32,13 @@ class FactsCacheFormatTest {
     @Test
     fun `the facts cache of the fixtures is the one recorded for its format`() {
         val zpa = System.getProperty("atlas.zpaVersion")
+        // A published snapshot can change its facts without changing its version.
+        assumeTrue(zpa != null && !zpa.endsWith("-SNAPSHOT"), "The format check needs an immutable ZPA release")
         val jar = Path.of(AstScanner::class.java.protectionDomain.codeSource.location.toURI())
         // What the cache keeps comes from zpa too: the digests are those of the published zpa-core the build declares, as
         // a clean checkout resolves it. A local build of zpa, or one installed in the local Maven repository, gives others.
         assumeTrue(
-            zpa != null && Files.isRegularFile(jar) && jar.fileName.toString() == "zpa-core-$zpa.jar" && jar.invariantSeparatorsPathString.contains("/modules-2/"),
+            Files.isRegularFile(jar) && jar.fileName.toString() == "zpa-core-$zpa.jar" && jar.invariantSeparatorsPathString.contains("/modules-2/"),
             "zpa-core is not the published $zpa (it is $jar): the format check needs the zpa the build declares"
         )
         val digest = digest()
