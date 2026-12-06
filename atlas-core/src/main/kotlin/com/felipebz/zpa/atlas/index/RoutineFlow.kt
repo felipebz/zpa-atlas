@@ -47,7 +47,7 @@ import kotlin.collections.ArrayDeque
 internal class RoutineFlow(
     private val types: PlaceTypes,
     private val direct: DirectPlaces,
-    private val facts: List<FileFacts>,
+    private val facts: FactsSource,
     private val found: Map<String, List<ColumnPlaceFact>>
 ) {
     /**
@@ -203,10 +203,10 @@ internal class RoutineFlow(
     /** The routines of [facts] whose body the sources have, as calls name them. */
     private fun definedRoutines(): Set<String> {
         val defined = HashSet<String>()
-        for (file in facts) for (occurrence in file.occurrences) {
-            if (Role.DEFINITION in occurrence.roles && occurrence.entityKey != null) defined += occurrence.entityKey.removeSuffix(
-                "@BODY"
-            )
+        facts.forEach { file ->
+            for (occurrence in file.occurrences) {
+                if (Role.DEFINITION in occurrence.roles && occurrence.entityKey != null) defined += occurrence.entityKey.removeSuffix("@BODY")
+            }
         }
         return defined
     }
@@ -214,11 +214,10 @@ internal class RoutineFlow(
     /** The parameters of the routines of [facts] whose body is not PL/SQL. */
     private fun notPlsqlParameters(): Set<String> {
         val outside = HashSet<String>()
-        for (file in facts) for (into in file.intos) {
-            if (into.fromParameter != null && into.expression == PlaceShapes.BODY_NOT_PLSQL) outside += parameterKey(
-                file.path,
-                into.fromParameter
-            )
+        facts.forEach { file ->
+            for (into in file.intos) {
+                if (into.fromParameter != null && into.expression == PlaceShapes.BODY_NOT_PLSQL) outside += parameterKey(file.path, into.fromParameter)
+            }
         }
         return outside
     }
@@ -226,8 +225,10 @@ internal class RoutineFlow(
     /** The arguments the calls of [facts] pass for each OUT or IN OUT parameter. */
     private fun outArguments(): Map<String, List<Pair<String, IntoFact>>> {
         val byParameter = HashMap<String, MutableList<Pair<String, IntoFact>>>()
-        for (file in facts) for (into in file.intos) if (into.source == PlaceSource.OUT_ARGUMENT && into.parameterKey != null) {
-            byParameter.getOrPut(parameterKey(file.path, into.parameterKey)) { ArrayList() } += file.path to into
+        facts.forEach { file ->
+            for (into in file.intos) if (into.source == PlaceSource.OUT_ARGUMENT && into.parameterKey != null) {
+                byParameter.getOrPut(parameterKey(file.path, into.parameterKey)) { ArrayList() } += file.path to into
+            }
         }
         return byParameter
     }
@@ -238,10 +239,9 @@ internal class RoutineFlow(
 
     /** The `IN` arguments of [facts]: into [flows], those within a routine, and into [seeds], the columns calls pass. */
     private fun collectArguments() {
-        for (file in facts) for (into in file.intos) if (into.source == PlaceSource.IN_ARGUMENT) inArgument(
-            file.path,
-            into
-        )
+        facts.forEach { file ->
+            for (into in file.intos) if (into.source == PlaceSource.IN_ARGUMENT) inArgument(file.path, into)
+        }
     }
 
     /** The `IN` argument [into] of the file [path]: a flow of its routine's parameter, or a column a call passes. */
@@ -655,9 +655,11 @@ internal class RoutineFlow(
     private fun countUndecidedCalls() {
         val routines =
             outSeen.filter { !it.parameter.contains('|') }.mapTo(HashSet()) { it.parameter.substringBeforeLast('.') }
-        for (file in facts) for (occurrence in file.occurrences) {
-            if (Role.CALL in occurrence.roles && occurrence.entityKey == null && occurrence.candidateKeys.any { it in routines }) {
-                count(file.path, PlaceShapes.OUT_CALL_NOT_DECIDED)
+        facts.forEach { file ->
+            for (occurrence in file.occurrences) {
+                if (Role.CALL in occurrence.roles && occurrence.entityKey == null && occurrence.candidateKeys.any { it in routines }) {
+                    count(file.path, PlaceShapes.OUT_CALL_NOT_DECIDED)
+                }
             }
         }
     }

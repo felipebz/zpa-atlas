@@ -105,6 +105,18 @@ internal object FactsCache {
 
     fun pathFor(index: Path): Path = index.resolveSibling(index.fileName.toString() + ".facts")
 
+    /** One file's facts as the cache keeps them: the codec of a single bundle, for a run that reads them back file by file. */
+    internal fun encodeFile(facts: FileFacts): ByteArray {
+        val bytes = java.io.ByteArrayOutputStream()
+        val out = Output(bytes)
+        out.facts(facts)
+        out.flush()
+        return bytes.toByteArray()
+    }
+
+    /** The facts [encodeFile] wrote. */
+    internal fun decodeFile(bytes: ByteArray): FileFacts = Input(java.io.ByteArrayInputStream(bytes)).facts().first
+
     fun write(target: Path, contents: CacheContents) {
         val temporary = Files.createTempFile(target.toAbsolutePath().parent, target.fileName.toString(), ".tmp")
         try {

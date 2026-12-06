@@ -5,6 +5,7 @@
 
 package com.felipebz.zpa.atlas.writer
 
+import com.felipebz.zpa.atlas.index.FactsSource
 import com.felipebz.zpa.atlas.index.PhaseTimes
 import com.felipebz.zpa.atlas.index.RunProgress
 import com.felipebz.zpa.atlas.model.*
@@ -34,15 +35,13 @@ class AtlasWriter private constructor(private val connection: Connection, privat
      * [note] is told, at the end, how long the building and the writing of the rows waited for each other; [progress]
      * each step as it starts, and how many files it has written.
      */
-    fun write(
-        run: RunInfo, files: List<FileFacts>, globalEntities: List<EntityFact>, globalRelations: List<RelationFact>, globalCoverage: List<CoverageFact>,
-        texts: (String) -> String?,
+    internal fun write(
+        run: RunInfo, files: FactsSource, globalEntities: List<EntityFact>, globalRelations: List<RelationFact>, globalCoverage: List<CoverageFact>,
+        texts: (String) -> String?, resolve: (com.felipebz.zpa.atlas.model.FileFacts) -> com.felipebz.zpa.atlas.model.FileFacts = { it },
         phase: (String) -> Unit = {},
         dictionaryDeclaredTexts: List<DeclaredTextFact> = emptyList(),
         keys: List<KeyFact> = emptyList(),
-        places: Map<String, List<ColumnPlaceFact>> = emptyMap(),
-        placesLeftOut: Map<String, Map<String, Int>> = emptyMap(),
-        valueFields: Map<String, Map<ValueAt, ValueField>> = emptyMap(),
+        places: com.felipebz.zpa.atlas.index.ColumnPlaces.Result = com.felipebz.zpa.atlas.index.ColumnPlaces.Result(emptyMap(), emptyMap(), emptyMap()),
         note: (String) -> Unit = {},
         progress: RunProgress? = null
     ) {
@@ -60,29 +59,41 @@ RowWriter(connection, "atlas-index rows").use { writer ->
             phase(PhaseTimes.WRITING_ENTITIES)
             val globalRows = GlobalRows(writer)
             globalRows.insertRun(run)
-            val sortedFiles = files.sortedBy { it.path }
-            val entities = globalEntities + sortedFiles.flatMap { it.entities }
-            val relations = globalRelations + sortedFiles.flatMap { it.relations }
+            val sortedPaths = files.paths.sorted()
+            val entities = ArrayList(globalEntities)
+            val relations = ArrayList(globalRelations)
+            val triggerEvents = ArrayList<TriggerEventFact>()
+            val declaredTexts = ArrayList<DeclaredTextFact>()
+            val usesGaps = ArrayList<UsesGapFact>()
+            val membersGaps = ArrayList<MembersGapFact>()
+            files.forEach { file ->
+                entities += file.entities
+                relations += file.relations
+                triggerEvents += file.triggerEvents
+                declaredTexts += file.declaredTexts
+                usesGaps += file.usesGaps
+                membersGaps += file.membersGaps
+            }
             progress?.start("write: entities", "writing ${entities.size} entities and ${relations.size} relations")
             val entityIds = globalRows.insertEntities(entities)
             globalRows.insertRelations(relations, entityIds)
-            globalRows.insertTriggerEvents(sortedFiles.flatMap { it.triggerEvents }, entityIds)
-            globalRows.insertDeclaredTexts(dictionaryDeclaredTexts + sortedFiles.flatMap { it.declaredTexts }, entityIds)
-            globalRows.insertUsesGaps(sortedFiles.flatMap { it.usesGaps }, entityIds)
-            globalRows.insertMembersGaps(sortedFiles.flatMap { it.membersGaps }, entityIds)
+            globalRows.insertTriggerEvents(triggerEvents, entityIds)
+            globalRows.insertDeclaredTexts(dictionaryDeclaredTexts + declaredTexts, entityIds)
+            globalRows.insertUsesGaps(usesGaps, entityIds)
+            globalRows.insertMembersGaps(membersGaps, entityIds)
             globalRows.insertKeys(keys, entityIds)
             writer.drain()
             waited("entities and relations")
             phase(PhaseTimes.WRITING_FILES)
-            val fileRows = progress?.start("write: file rows", "writing the rows of ${sortedFiles.size} files", "files", sortedFiles.size)
-            FileRows(writer).write(sortedFiles, entityIds, globalCoverage, places, placesLeftOut, valueFields) { fileRows?.advance() }
+            val fileRows = progress?.start("write: file rows", "writing the rows of ${sortedPaths.size} files", "files", sortedPaths.size)
+            FileRows(writer).write(sortedPaths, { path -> resolve(files.get(path)) }, entityIds, globalCoverage, places) { fileRows?.advance() }
             writer.drain()
             waited("file rows")
             phase(PhaseTimes.WRITING_LINES)
-            val lines = progress?.start("write: lines", "writing the lines of ${sortedFiles.size} files, with the text index", "files", sortedFiles.size)
+            val lines = progress?.start("write: lines", "writing the lines of ${sortedPaths.size} files, with the text index", "files", sortedPaths.size)
             val containerKeys = entities.filter { it.kind in SourceLines.CONTAINER_KINDS }.map { it.key }.toSet()
             val subprogramKeys = entities.filter { it.kind == EntityKind.PROCEDURE || it.kind == EntityKind.FUNCTION }.map { it.key }.toSet()
-            SourceLines(writer).write(sortedFiles, entityIds, containerKeys, subprogramKeys, texts, textIndex) { lines?.advance() }
+            SourceLines(writer).write(files, entityIds, containerKeys, subprogramKeys, texts, textIndex) { lines?.advance() }
             writer.finish()
             waited("source lines")
             note("Index rows built on this thread while SQLite writes the earlier ones on its own: ${waits.joinToString("; ")}")

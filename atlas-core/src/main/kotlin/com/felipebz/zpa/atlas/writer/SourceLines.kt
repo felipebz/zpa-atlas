@@ -5,6 +5,7 @@
 
 package com.felipebz.zpa.atlas.writer
 
+import com.felipebz.zpa.atlas.index.FactsSource
 import com.felipebz.zpa.atlas.model.EntityKind
 import com.felipebz.zpa.atlas.model.FileFacts
 import com.felipebz.zpa.atlas.model.Role
@@ -31,15 +32,17 @@ internal class SourceLines(private val writer: RowWriter) {
      * and only the content rows, with their containers, are written here.
      */
     fun write(
-        sortedFiles: List<FileFacts>, entityIds: Map<String, Long>, containerKeys: Set<String>, subprogramKeys: Set<String>, texts: (String) -> String?,
+        files: FactsSource, entityIds: Map<String, Long>, containerKeys: Set<String>, subprogramKeys: Set<String>, texts: (String) -> String?,
         textIndex: SourceTextIndex, fileDone: () -> Unit = {}
     ) {
-        check(textIndex.paths == sortedFiles.map { it.path }) { "The text index was built for other files" }
+        val sortedPaths = files.paths.sorted()
+        val factsAt = { index: Int -> files.get(sortedPaths[index]) }
+        check(textIndex.paths == sortedPaths) { "The text index was built for other files" }
         val entities = { file: Int, lineCount: Int ->
-            val keys = containers(sortedFiles[file], containerKeys, subprogramKeys, lineCount)
+            val keys = containers(factsAt(file), containerKeys, subprogramKeys, lineCount)
             ({ line: Int -> keys[line]?.let { entityIds.getValue(it) } })
         }
-        val text = { file: Int -> texts(sortedFiles[file].path) }
+        val text = { file: Int -> texts(sortedPaths[file]) }
         // ATTACH cannot be in a transaction, nor read a file another connection is still writing: the rows so far
         // are committed, the build waited for, and the rest goes in a new transaction (the file is moved only at the end).
         // The content rows are built while the index is copied.
@@ -58,7 +61,7 @@ internal class SourceLines(private val writer: RowWriter) {
                 }
             }
         }
-        insertLines(writer, sortedFiles.size, text, INSERT_CONTENT, fileDone, entities)
+        insertLines(writer, sortedPaths.size, text, INSERT_CONTENT, fileDone, entities)
     }
 
     /** The key of the innermost container of each line (index 0 is line 1), or null. */

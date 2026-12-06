@@ -77,10 +77,9 @@ internal class IncrementalRun private constructor(
      * Starts writing the cache of this run on another thread, [facts] being every file's, walked or not; null when the
      * cache the run read is the one it would write ([IncrementalReport.cacheKept]).
      */
-    fun save(facts: List<FileFacts>): CompletableFuture<Void>? = if (report.cacheKept) null else CompletableFuture.runAsync {
-        val byPath = facts.associateBy { it.path }
+    fun save(facts: FactsSource): CompletableFuture<Void>? = if (report.cacheKept) null else CompletableFuture.runAsync {
         val files = current.sortedBy { it.path }.map { source ->
-            CachedFile(source.path, source.sha256, declarations[source.path].orEmpty(), digests.getValue(source.path), source.reader, byPath.getValue(source.path),
+            CachedFile(source.path, source.sha256, declarations[source.path].orEmpty(), digests.getValue(source.path), source.reader, facts.get(source.path),
                 emptyList())
         }
         FactsCache.write(cachePath, CacheContents(inputs, global, files))

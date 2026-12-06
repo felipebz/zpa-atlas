@@ -38,17 +38,15 @@ internal class DictionaryFacts private constructor(
         fun merge(
             dictionary: AtlasDictionary,
             snapshot: ProjectSnapshot?,
-            facts: List<FileFacts>,
+            facts: FactsSource,
             globalEntities: MutableList<EntityFact>,
             globalRelations: MutableList<RelationFact>,
             globalCoverage: MutableList<CoverageFact>
         ): DictionaryFacts {
             // The dictionary relations the files resolved, once each, in key order (an enumerable dictionary has them all).
             val resolved = TreeMap<String, ProjectExternalRelation>()
-            for (file in facts) for (relation in file.dictionaryRelations) resolved.putIfAbsent(
-                RelationResolver.dictionaryKey(
-                    relation
-                ), relation
+            for (relation in facts.dictionaryRelations) resolved.putIfAbsent(
+                RelationResolver.dictionaryKey(relation), relation
             )
             if (dictionary.enumerable) dictionary.relations.forEach {
                 resolved[RelationResolver.dictionaryKey(it.relation)] = it.relation
@@ -74,14 +72,9 @@ internal class DictionaryFacts private constructor(
             }
             val keys = DictionaryKeys.facts(dictionary, resolved)
             // The synonyms the files followed, once each, in key order.
-            facts.flatMapTo(
-                java.util.TreeSet(
-                    compareBy<DictionarySynonym>(
-                        { it.owner },
-                        { it.name })
-                )
-            ) { it.dictionarySynonyms }
-                .forEach { RelationResolver.addDictionarySynonym(it, globalEntities, globalRelations) }
+            val synonyms = java.util.TreeSet(compareBy<DictionarySynonym>({ it.owner }, { it.name }))
+            synonyms += facts.dictionarySynonyms
+            synonyms.forEach { RelationResolver.addDictionarySynonym(it, globalEntities, globalRelations) }
             if (!dictionary.enumerable && dictionary.isAvailable) {
                 globalCoverage += CoverageFact(
                     "DICTIONARY_NOT_ENUMERABLE",

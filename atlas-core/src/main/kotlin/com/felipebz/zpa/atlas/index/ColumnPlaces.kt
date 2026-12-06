@@ -26,19 +26,19 @@ internal object ColumnPlaces {
      * declared shapes by key) is let go once it returns, before the index is written.
      */
     fun of(
-        facts: List<FileFacts>, globalEntities: List<EntityFact>, resolved: Map<String, ProjectExternalRelation>, dictionary: AtlasDictionary,
+        facts: FactsSource, globalEntities: List<EntityFact>, resolved: Map<String, ProjectExternalRelation>, dictionary: AtlasDictionary,
         lengthSemantics: String
     ): Result {
         val kinds = HashMap<String, EntityKind>()
         for (entity in globalEntities) kinds.putIfAbsent(entity.key, entity.kind)
-        for (file in facts) for (entity in file.entities) kinds.putIfAbsent(entity.key, entity.kind)
+        facts.forEach { file -> for (entity in file.entities) kinds.putIfAbsent(entity.key, entity.kind) }
         val relationColumns = resolved.mapValues { (key, relation) -> relation.rowFields.sortedBy { it.position.asInt }.map { "$key.${it.name.exact()}" } }
         val types = PlaceTypes(facts, kinds, relationColumns)
         val direct = DirectPlaces(types, PlaceLengths(facts, types, dictionary.lengthSemantics, lengthSemantics))
         val places = HashMap<String, List<ColumnPlaceFact>>()
         val placesLeftOut = HashMap<String, Map<String, Int>>()
         val valueFields = HashMap<String, Map<ValueAt, ValueField>>()
-        for (file in facts) {
+        facts.forEach { file ->
             val decided = valueFields(file, direct, kinds)
             if (decided.isNotEmpty()) valueFields[file.path] = decided
             val (found, expressions) = direct.of(file)

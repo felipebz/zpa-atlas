@@ -17,7 +17,7 @@ import com.felipebz.zpa.atlas.model.*
  * ([com.felipebz.zpa.atlas.extract.FormsEntities.shapes]); a global holds text of no declared length.
  */
 internal class PlaceTypes(
-    facts: List<FileFacts>,
+    facts: FactsSource,
     /** The kind of each entity, by key. */
     val kinds: Map<String, EntityKind>,
     /** The columns of each dictionary relation, in their position order. */
@@ -27,7 +27,7 @@ internal class PlaceTypes(
     private val texts = HashMap<String, String>()
 
     init {
-        for (file in facts) {
+        facts.forEach { file ->
             // A package cursor declared in the spec and defined in the body: the body's query is its row.
             for (fact in file.declaredShapes) {
                 val known = shapes[fact.entityKey]

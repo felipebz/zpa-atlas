@@ -314,6 +314,10 @@ class FileFacts(
     val predicates: List<PredicateFact> = emptyList()
 ) {
     /** These facts with [occurrences] instead of their own. */
+    fun withDictionaryRelations(relations: List<ProjectExternalRelation>) = FileFacts(path, sha256, sizeBytes, encoding, parseStatus,
+        recoveredRegions, compilationSchema, units, statements, occurrences, entities, this.relations, coverage, relations, dictionarySynonyms, triggerEvents,
+        declaredTexts, docComments, usesGaps, membersGaps, declaredShapes, intos, placesLeftOut, kind, formsObjects, formsUses, queryBlocks, predicates)
+
     fun withOccurrences(occurrences: List<OccurrenceFact>) = FileFacts(path, sha256, sizeBytes, encoding, parseStatus, recoveredRegions, compilationSchema,
         units, statements, occurrences, entities, relations, coverage, dictionaryRelations, dictionarySynonyms, triggerEvents, declaredTexts, docComments,
         usesGaps, membersGaps, declaredShapes, intos, placesLeftOut, kind, formsObjects, formsUses, queryBlocks, predicates)

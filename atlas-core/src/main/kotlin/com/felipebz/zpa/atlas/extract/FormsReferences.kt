@@ -8,6 +8,7 @@ package com.felipebz.zpa.atlas.extract
 import com.felipebz.flr.api.AstNode
 import com.felipebz.zpa.api.PlSqlGrammar
 import com.felipebz.zpa.api.PlSqlPunctuator
+import com.felipebz.zpa.atlas.extract.FormsReferences.Companion.BUILT_INS
 import com.felipebz.zpa.atlas.forms.FormsLayout
 import com.felipebz.zpa.atlas.forms.FormsTriggerLevel
 import com.felipebz.zpa.atlas.model.*
@@ -182,21 +183,28 @@ internal class FormsReferences(private val layout: FormsLayout, private val enti
             return upper(if ('.' in last) last.substringBeforeLast('.') else last)
         }
 
+        /** The module entities a file declares, by key. */
+        fun moduleKeys(file: FileFacts): List<String> =
+            file.entities.filter { it.kind == EntityKind.FORMS_MODULE }.map { it.key }
+
+        /** [file] with the calls of a module the run does not have as `MODULE_NOT_INDEXED`, given the modules [modules]. */
+        fun resolveModules(file: FileFacts, modules: Set<String>): FileFacts {
+            if (file.kind != FileKind.FORMS_MODULE || file.occurrences.none { isMissingModule(it, modules) }) return file
+            return file.withOccurrences(file.occurrences.map { occurrence ->
+                if (!isMissingModule(occurrence, modules)) occurrence
+                else occurrence.copy(entityKey = null, status = if (occurrence.status == Status.PARTIAL_SOURCE) Status.PARTIAL_SOURCE else Status.UNRESOLVED,
+                    reason = Reason.MODULE_NOT_INDEXED.name)
+            })
+        }
+
         /**
          * [facts] with each `CALL` of a module ([builtInCall]) checked against the modules of the run: one that is not
          * among them has no entity, `UNRESOLVED` with `MODULE_NOT_INDEXED`. Done on every run, for the facts a run
          * walked and those it took from the cache alike: a module added or removed changes what another one calls.
          */
         fun resolveModuleCalls(facts: List<FileFacts>): List<FileFacts> {
-            val modules = facts.flatMapTo(HashSet()) { file -> file.entities.filter { it.kind == EntityKind.FORMS_MODULE }.map { it.key } }
-            return facts.map { file ->
-                if (file.kind != FileKind.FORMS_MODULE || file.occurrences.none { isMissingModule(it, modules) }) return@map file
-                file.withOccurrences(file.occurrences.map { occurrence ->
-                    if (!isMissingModule(occurrence, modules)) occurrence
-                    else occurrence.copy(entityKey = null, status = if (occurrence.status == Status.PARTIAL_SOURCE) Status.PARTIAL_SOURCE else Status.UNRESOLVED,
-                        reason = Reason.MODULE_NOT_INDEXED.name)
-                })
-            }
+            val modules = facts.flatMapTo(HashSet(), ::moduleKeys)
+            return facts.map { resolveModules(it, modules) }
         }
 
         /** A `CALL` of a module's key (`forms:` and a name without a path) that is not one of [modules]. */

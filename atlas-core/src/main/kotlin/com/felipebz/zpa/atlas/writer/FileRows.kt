@@ -17,27 +17,33 @@ internal class FileRows(private val writer: RowWriter) {
      * columns of row records' fields, by file path and value ([ValueAt]). [fileDone] is told when a file's rows are given.
      */
     fun write(
-        sortedFiles: List<FileFacts>, entityIds: Map<String, Long>, globalCoverage: List<CoverageFact>,
-        places: Map<String, List<ColumnPlaceFact>> = emptyMap(), placesLeftOut: Map<String, Map<String, Int>> = emptyMap(),
-        valueFields: Map<String, Map<ValueAt, ValueField>> = emptyMap(),
+        sortedPaths: List<String>, factsAt: (String) -> FileFacts, entityIds: Map<String, Long>, globalCoverage: List<CoverageFact>,
+        places: com.felipebz.zpa.atlas.index.ColumnPlaces.Result = com.felipebz.zpa.atlas.index.ColumnPlaces.Result(emptyMap(), emptyMap(), emptyMap()),
         fileDone: () -> Unit = {}
     ) {
         val rows = Rows(entityIds)
-        for ((index, file) in sortedFiles.withIndex()) {
-            rows.writeFile(index + 1L, file, places[file.path].orEmpty(), valueFields[file.path].orEmpty())
+        val fileNotes = ArrayList<Pair<String?, CoverageFact>>()
+        for ((index, path) in sortedPaths.withIndex()) {
+            val file = factsAt(path)
+            rows.writeFile(index + 1L, file, places.places[path].orEmpty(), places.valueFields[path].orEmpty())
+            file.coverage.distinct().sortedWith(compareBy({ it.kind }, { it.message })).mapTo(fileNotes) { path to it }
             fileDone()
         }
-        rows.writeNotes(notesOf(sortedFiles, globalCoverage, placesLeftOut))
+        rows.writeNotes(notesOf(sortedPaths, fileNotes, globalCoverage, places.placesLeftOut))
         rows.finish()
     }
 
     /** The coverage notes with the path of their file, in id order: the run's, the files', then the counts of [placesLeftOut]. */
     private fun notesOf(
-        sortedFiles: List<FileFacts>, globalCoverage: List<CoverageFact>, placesLeftOut: Map<String, Map<String, Int>>
-    ): List<Pair<String?, CoverageFact>> =
-        globalCoverage.distinct().sortedWith(compareBy({ it.kind }, { it.message })).map { null to it } +
-            sortedFiles.flatMap { file -> file.coverage.distinct().sortedWith(compareBy({ it.kind }, { it.message })).map { file.path to it } } +
-            sortedFiles.flatMap { file -> placesLeftOut[file.path].orEmpty().map { (shape, count) -> file.path to leftOutNote(shape, count) } }
+        sortedPaths: List<String>, fileNotes: List<Pair<String?, CoverageFact>>, globalCoverage: List<CoverageFact>,
+        placesLeftOut: Map<String, Map<String, Int>>
+    ): List<Pair<String?, CoverageFact>> {
+        val notes = ArrayList<Pair<String?, CoverageFact>>(globalCoverage.size + fileNotes.size)
+        globalCoverage.distinct().sortedWith(compareBy({ it.kind }, { it.message })).mapTo(notes) { null to it }
+        notes += fileNotes
+        for (path in sortedPaths) placesLeftOut[path].orEmpty().mapTo(notes) { (shape, count) -> path to leftOutNote(shape, count) }
+        return notes
+    }
 
     /** The inserts of one [write] and the ids handed out so far; [entityIds] are the ids of the entities by key. */
     private inner class Rows(private val entityIds: Map<String, Long>) {

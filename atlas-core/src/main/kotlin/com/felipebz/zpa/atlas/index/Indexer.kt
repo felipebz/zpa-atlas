@@ -119,7 +119,9 @@ class Indexer internal constructor(
         val textIndex = read.textIndex
         val started = read.started
         val walked = FileWalks(options, phases, visitors, progress).walkSources(incremental, pending, inputs, sources)
-        val (facts, run) = walked.facts to walked.run
+        val facts = walked.facts
+        val run = walked.run
+        try {
         val failedFiles = walked.failedFiles
         val parsed = System.nanoTime()
 
@@ -132,9 +134,11 @@ class Indexer internal constructor(
         globalCoverage += CoverageFact("CALL_SCOPE_LEGACY",
             "Calls named like a local value, type or nested subprogram are recognized through the legacy symbol table, a heuristic rather than proof of lexical scope")
         val dictionaryFacts = DictionaryFacts.merge(options.dictionary, walked.snapshot, facts, globalEntities, globalRelations, globalCoverage)
-        val (places, placesLeftOut, valueFields) = ColumnPlaces.of(facts, globalEntities, dictionaryFacts.resolved, options.dictionary, options.nlsLengthSemantics)
+        val placesResult = ColumnPlaces.of(facts, globalEntities, dictionaryFacts.resolved, options.dictionary, options.nlsLengthSemantics)
 
         val texts = read.texts
+        val modules = HashSet<String>()
+        facts.forEach { modules += FormsReferences.moduleKeys(it) }
         val phase: (String) -> Unit = { phases?.start(it) }
         // The cache is written while the index is: neither reads what the other writes.
         val saving = run?.save(facts)?.let { save ->
@@ -146,8 +150,9 @@ class Indexer internal constructor(
                 writer.write(
                     runInfo(options, read),
                     // The cache keeps the calls of modules as the walks wrote them: which modules the run has is checked on every run.
-                    FormsReferences.resolveModuleCalls(facts), globalEntities, globalRelations, globalCoverage, texts::get, phase,
-                    dictionaryDeclaredTexts = dictionaryFacts.declaredTexts, keys = dictionaryFacts.keys, places = places, placesLeftOut = placesLeftOut, valueFields = valueFields,
+                    facts, globalEntities, globalRelations, globalCoverage, texts::get,
+                    { file -> FormsReferences.resolveModules(file, modules) }, phase,
+                    dictionaryDeclaredTexts = dictionaryFacts.declaredTexts, keys = dictionaryFacts.keys, places = placesResult,
                     note = { phases?.notes?.add(it) },
                     progress = progress
                 )
@@ -177,6 +182,9 @@ class Indexer internal constructor(
         phases?.stop()
         val finished = System.nanoTime()
         return IndexSummary(sources.size, failedFiles, (parsed - started) / 1_000_000, (finished - parsed) / 1_000_000, (finished - started) / 1_000_000, run?.report, read.outsideRoot)
+        } finally {
+            facts.close()
+        }
     }
 
     /** The [RunInfo] of the run that indexes [options] from [read], finished now. */

@@ -18,6 +18,7 @@ import com.felipebz.zpa.squid.PlSqlConfiguration
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 /**
  * The file walks of an [Indexer] run with [options]: zpa's project preparation once over the database sources, the
@@ -35,7 +36,7 @@ internal class FileWalks(
      * incremental plan, and the entities, relations and notes of the run's declarations.
      */
     class Walked(
-        val facts: List<FileFacts>,
+        val facts: StoredFacts,
         val failedFiles: Int,
         val run: IncrementalRun?,
         val globalEntities: ArrayList<EntityFact>,
@@ -113,11 +114,15 @@ internal class FileWalks(
         val step = progress?.start("walks", if (run == null) "walking ${toWalk.size} files on $threads threads"
             else "walking ${toWalk.size} of ${sources.size} files on $threads threads; ${sources.size - toWalk.size} from the facts cache", "files", toWalk.size)
         val catalogHolder = CatalogHolder(options.fileSchemas)
-        val (walkedFacts, failedWalks) = walk(scanner, typeMembers, catalogHolder, toWalk, step)
+        val store = StoredFacts.create(options.output)
+        val failedWalks = try {
+            walk(scanner, typeMembers, catalogHolder, toWalk, step, store)
+        } catch (e: Throwable) {
+            store.close()
+            throw e
+        }
         step?.end("${toWalk.size} files walked" + if (failedWalks > 0) ", $failedWalks failed" else "")
-        val facts = sources.map { walkedFacts[it.relativePath] ?: run!!.cachedFacts(it.relativePath) }
-        val failedFiles = failedWalks +
-            facts.count { it.path !in walkedFacts && it.coverage.any { coverage -> coverage.kind == EXTRACTION_FAILED } }
+        val failedFiles = failedWalks + storeCachedFiles(sources, toWalk, run, store)
         val globalEntities = ArrayList<EntityFact>()
         val globalRelations = ArrayList<RelationFact>()
         val globalCoverage = ArrayList<CoverageFact>()
@@ -131,7 +136,23 @@ internal class FileWalks(
         snapshot?.failures?.forEach {
             globalCoverage += CoverageFact("PREPARATION_FAILED", "Project index preparation failed for ${it.fileId}")
         }
-        return Walked(facts, failedFiles, run, globalEntities, globalRelations, globalCoverage, snapshot)
+        return Walked(store, failedFiles, run, globalEntities, globalRelations, globalCoverage, snapshot)
+    }
+
+    /**
+     * The files the run did not walk, from the facts cache: each is put in [store] as it is read, so it leaves the heap
+     * like a walked one. Gives how many of them failed.
+     */
+    private fun storeCachedFiles(sources: List<Source>, toWalk: List<Source>, run: IncrementalRun?, store: StoredFacts): Int {
+        val walkedPaths = toWalk.mapTo(HashSet()) { it.relativePath }
+        var failed = 0
+        for (source in sources) {
+            if (source.relativePath in walkedPaths) continue
+            val facts = run!!.cachedFacts(source.relativePath)
+            if (facts.coverage.any { coverage -> coverage.kind == EXTRACTION_FAILED }) failed++
+            store.put(facts)
+        }
+        return failed
     }
 
     /**
@@ -141,8 +162,8 @@ internal class FileWalks(
      */
     private fun walk(
         scanner: AstScanner, typeMembers: ObjectTypeMembers,
-        catalogHolder: CatalogHolder, toWalk: List<Source>, step: RunProgress.Step?
-    ): Pair<Map<String, FileFacts>, Int> {
+        catalogHolder: CatalogHolder, toWalk: List<Source>, step: RunProgress.Step?, store: StoredFacts
+    ): Int {
         val strings = FactStrings()
         val executor = Executors.newFixedThreadPool(options.threads.coerceAtLeast(1))
         fun extractor(source: Source) = FileExtractor(
@@ -151,53 +172,59 @@ internal class FileWalks(
             jsonBuiltIn = (options.conditionalCompilation.databaseVersion?.version ?: 0) >= JSON_BUILT_IN_VERSION,
             typeMembers = typeMembers, strings = strings, forms = source.forms
         )
-
-        val walked: List<Result<FileFacts>> = try {
-            toWalk.map { source ->
-                executor.submit<Result<FileFacts>> {
-                    try {
-                        val taskStarted = System.nanoTime()
-                        val extractor = extractor(source)
-                        val walkStart = WalkStart()
-                        scanner.scanFile(
-                            source,
-                            listOf(walkStart) + visitors(source.relativePath, extractor),
-                            source.relativePath,
-                            source.forms?.metadata()
-                        )
-                        val walked = System.nanoTime()
-                        val facts = extractor.facts()
-                        if (phases != null) {
-                            phases.files += PhaseTimes.FileTime(
+        // A bounded window: the walks run ahead of the writes by at most twice the threads, so a slow file cannot make
+        // every file after it wait in memory; each finished file is encoded and let go.
+        val window = (options.threads.coerceAtLeast(1) * 2).coerceAtLeast(1)
+        val pending = ArrayDeque<Pair<Source, Future<Result<FileFacts>>>>()
+        val failures = ArrayList<Pair<Source, Throwable>>()
+        var next = 0
+        try {
+            while (next < toWalk.size || pending.isNotEmpty()) {
+                while (pending.size < window && next < toWalk.size) {
+                    val source = toWalk[next++]
+                    val task = executor.submit<Result<FileFacts>> {
+                        try {
+                            val taskStarted = System.nanoTime()
+                            val extractor = extractor(source)
+                            val walkStart = WalkStart()
+                            scanner.scanFile(
+                                source,
+                                listOf(walkStart) + visitors(source.relativePath, extractor),
                                 source.relativePath,
-                                source.lineCount,
-                                walkStart.at - taskStarted,
-                                walked - walkStart.at,
-                                System.nanoTime() - walked
+                                source.forms?.metadata()
                             )
+                            val walked = System.nanoTime()
+                            val facts = extractor.facts()
+                            if (phases != null) {
+                                phases.files += PhaseTimes.FileTime(
+                                    source.relativePath,
+                                    source.lineCount,
+                                    walkStart.at - taskStarted,
+                                    walked - walkStart.at,
+                                    System.nanoTime() - walked
+                                )
+                            }
+                            Result.success(facts)
+                        } catch (e: Exception) {
+                            Result.failure(e)
+                        } finally {
+                            step?.advance()
                         }
-                        Result.success(facts)
-                    } catch (e: Exception) {
-                        Result.failure(e)
-                    } finally {
-                        step?.advance()
                     }
+                    pending += source to task
                 }
-            }.map { it.get() }
+                val (source, task) = pending.removeFirst()
+                task.get().fold(onSuccess = store::put, onFailure = { failures += source to it })
+            }
         } finally {
             executor.shutdown()
         }
         // Built after every walk, from the run's catalog: a failed walk may have died before or after creating it.
-        val walkedFacts = toWalk.zip(walked).associate { (source, result) ->
-            source.relativePath to result.getOrElse { e ->
-                val message = e.message?.lineSequence()?.firstOrNull().orEmpty()
-                extractor(source).failedFacts(
-                    catalogHolder.catalog,
-                    CoverageFact(EXTRACTION_FAILED, "${e.javaClass.name}: $message")
-                )
-            }
+        for ((source, e) in failures) {
+            val message = e.message?.lineSequence()?.firstOrNull().orEmpty()
+            store.put(extractor(source).failedFacts(catalogHolder.catalog, CoverageFact(EXTRACTION_FAILED, "${e.javaClass.name}: $message")))
         }
-        return walkedFacts to walked.count { it.isFailure }
+        return failures.size
     }
 
     /**
