@@ -78,6 +78,8 @@ class Indexer internal constructor(
         val startedAt = clock()
         val started = System.nanoTime()
         val root = sources.toAbsolutePath().normalize()
+        // A run killed earlier may have left its temporary files beside the index.
+        TempFiles.removeStale(output)
         val texts = SourceTextStore.create(output)
         val discovered = SourceDiscovery.discover(root, extensions, encoding, readers, threads, texts, progress)
         val textIndex = SourceTextIndex.start(output, discovered.sources.map { it.relativePath }, texts::get, keepText, progress)
