@@ -90,11 +90,9 @@ class DeclarationCatalog(private val snapshot: ProjectSnapshot, private val file
         }
     }
 
-    /**
-     * The entity key of a declaration of this catalog's snapshot. Every subprogram, type, value, exception, cursor,
-     * package and sequence has one, so a missing id is a bug (an id of another snapshot), not a coverage gap.
-     */
-    fun keyOf(id: ProjectDeclarationId): String = keysById[id] ?: error("No entity for declaration $id")
+    /** The entity key of a declaration. */
+    fun keyOf(id: ProjectDeclarationId): String =
+        keysById[id] ?: error("No entity for declaration $id")
 
     /** The type declaration whose entity is [key], or null for a key of no type of the snapshot. */
     fun typeOf(key: String): ProjectTypeDeclarationView? = typesByKey[key]

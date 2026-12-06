@@ -5,6 +5,11 @@
 
 package com.felipebz.zpa.atlas.forms
 
+import com.felipebz.zpa.metadata.Block
+import com.felipebz.zpa.metadata.FormsItem as ZpaFormsItem
+import com.felipebz.zpa.metadata.FormsMetadata
+import com.felipebz.zpa.metadata.FormsParameter
+
 /**
  * What the walk of a module's text needs of the module besides the text: its name, blocks (with their items and data
  * properties), parameters, attached libraries, its notes, and the lines and path of each unit of the text. The code
@@ -33,6 +38,13 @@ internal class FormsLayout(
         val kind: Kind, val path: String, val name: String, val owner: List<String>, val level: FormsTriggerLevel?,
         val programUnitKind: FormsProgramUnitKind?, val firstLine: Int, val lastLine: Int, val codeFirstLine: Int, val codeLastLine: Int
     )
+
+    fun metadata(): FormsMetadata = FormsMetadata().also { metadata ->
+        metadata.blocks = blocks.map { block ->
+            Block(block.name.value, block.items.map { ZpaFormsItem(it.name.value, it.dataType.name, it.maximumLength) })
+        }
+        metadata.parameters = parameters.map { FormsParameter(it.name.value, it.dataType.name, it.maximumLength) }
+    }
 
     /** The unit of the text whose lines hold [line], or null (a blank line between two units). */
     fun unitAt(line: Int): Unit? {

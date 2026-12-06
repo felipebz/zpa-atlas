@@ -80,8 +80,7 @@ internal class FileWalks(
         val context =
             if (options.dictionary.isAvailable) prepared.withMetadata(options.dictionary.metadata) else prepared
 
-        val scanner =
-            AstScanner(emptyList(), null, true, StandardCharsets.UTF_8, context, options.conditionalCompilation)
+        val scanner = AstScanner(emptyList(), null, true, StandardCharsets.UTF_8, context, options.conditionalCompilation)
         val planCatalog =
             if (incremental) IncrementalRun.catalog(options, context, sources.map { it.relativePath }, phases) else null
         // The members of the object types, read before any type body is walked.
@@ -141,7 +140,8 @@ internal class FileWalks(
      * they end, not kept until the index is written.
      */
     private fun walk(
-        scanner: AstScanner, typeMembers: ObjectTypeMembers, catalogHolder: CatalogHolder, toWalk: List<Source>, step: RunProgress.Step?
+        scanner: AstScanner, typeMembers: ObjectTypeMembers,
+        catalogHolder: CatalogHolder, toWalk: List<Source>, step: RunProgress.Step?
     ): Pair<Map<String, FileFacts>, Int> {
         val strings = FactStrings()
         val executor = Executors.newFixedThreadPool(options.threads.coerceAtLeast(1))
@@ -162,7 +162,8 @@ internal class FileWalks(
                         scanner.scanFile(
                             source,
                             listOf(walkStart) + visitors(source.relativePath, extractor),
-                            source.relativePath
+                            source.relativePath,
+                            source.forms?.metadata()
                         )
                         val walked = System.nanoTime()
                         val facts = extractor.facts()
@@ -220,10 +221,9 @@ internal class FileWalks(
 
         @Synchronized
         fun get(current: ProjectSnapshot): DeclarationCatalog {
-            val existing = catalog
-            if (existing != null) {
-                check(snapshot === current) { "Every file of a run must see the same project snapshot" }
-                return existing
+            catalog?.let {
+                check(snapshot === current) { "File walks must share the same project snapshot" }
+                return it
             }
             return DeclarationCatalog(current, schemas).also {
                 snapshot = current
