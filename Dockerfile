@@ -15,12 +15,12 @@ RUN --mount=type=cache,target=/root/.gradle/wrapper \
     ./gradlew --no-daemon --refresh-dependencies ${VERSION:+-Pversion=$VERSION} :atlas-cli:installDist
 
 # The user, without running anything on the target platform: its passwd and group are the runtime image's plus one line.
-COPY --from=docker.io/bellsoft/liberica-runtime-container:jre-25-musl@sha256:16b57c054e83c40114b61833700932594e0d540b2af8189bec075a07dfc20041 /etc/passwd /etc/group /users/
+COPY --from=docker.io/bellsoft/liberica-runtime-container:jre-25-musl@sha256:215f428753e0770f837906d8ff77b7f99b7f6e0815c46b30b28c67414e95148b /etc/passwd /etc/group /users/
 RUN echo 'atlas:x:10001:10001:zpa-atlas:/data:/sbin/nologin' >> /users/passwd \
     && echo 'atlas:x:10001:' >> /users/group \
     && mkdir -p /folders/data /folders/sources /folders/drivers /folders/readers
 
-FROM docker.io/bellsoft/liberica-runtime-container:jre-25-musl@sha256:16b57c054e83c40114b61833700932594e0d540b2af8189bec075a07dfc20041
+FROM docker.io/bellsoft/liberica-runtime-container:jre-25-musl@sha256:215f428753e0770f837906d8ff77b7f99b7f6e0815c46b30b28c67414e95148b
 
 ARG VERSION=
 ARG REVISION=
