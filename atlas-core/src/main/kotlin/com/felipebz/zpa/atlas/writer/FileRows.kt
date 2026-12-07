@@ -16,21 +16,24 @@ internal class FileRows(private val writer: RowWriter) {
      * the places column values are read into, by file path, and [valueFields] the record fields values name, with the
      * columns of row records' fields, by file path and value ([ValueAt]). [fileDone] is told when a file's rows are given.
      */
-    fun write(
-        sortedPaths: List<String>, factsAt: (String) -> FileFacts, entityIds: Map<String, Long>, globalCoverage: List<CoverageFact>,
-        places: com.felipebz.zpa.atlas.index.ColumnPlaces.Result = com.felipebz.zpa.atlas.index.ColumnPlaces.Result(emptyMap(), emptyMap(), emptyMap()),
-        fileDone: () -> Unit = {}
-    ) {
-        val rows = Rows(entityIds)
-        val fileNotes = ArrayList<Pair<String?, CoverageFact>>()
-        for ((index, path) in sortedPaths.withIndex()) {
-            val file = factsAt(path)
-            rows.writeFile(index + 1L, file, places.places[path].orEmpty(), places.valueFields[path].orEmpty())
-            file.coverage.distinct().sortedWith(compareBy({ it.kind }, { it.message })).mapTo(fileNotes) { path to it }
-            fileDone()
-        }
-        rows.writeNotes(notesOf(sortedPaths, fileNotes, globalCoverage, places.placesLeftOut))
-        rows.finish()
+    private var rows: Rows? = null
+    private val fileNotes = ArrayList<Pair<String?, CoverageFact>>()
+
+    /** Starts the inserts of a run whose entities have the ids [entityIds]. */
+    fun start(entityIds: Map<String, Long>) {
+        rows = Rows(entityIds)
+    }
+
+    /** Writes the rows of the file at [index] (its id is the index plus one), remembering its coverage notes. */
+    fun writeFile(index: Int, file: FileFacts, places: com.felipebz.zpa.atlas.index.ColumnPlaces.Result) {
+        rows!!.writeFile(index + 1L, file, places.places[file.path].orEmpty(), places.valueFields[file.path].orEmpty())
+        file.coverage.distinct().sortedWith(compareBy({ it.kind }, { it.message })).mapTo(fileNotes) { file.path to it }
+    }
+
+    /** Writes the coverage notes, then hands over what was written. */
+    fun finish(sortedPaths: List<String>, globalCoverage: List<CoverageFact>, placesLeftOut: Map<String, Map<String, Int>>) {
+        rows!!.writeNotes(notesOf(sortedPaths, fileNotes, globalCoverage, placesLeftOut))
+        rows!!.finish()
     }
 
     /** The coverage notes with the path of their file, in id order: the run's, the files', then the counts of [placesLeftOut]. */

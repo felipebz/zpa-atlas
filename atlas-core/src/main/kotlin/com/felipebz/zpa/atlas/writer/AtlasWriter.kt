@@ -85,17 +85,24 @@ RowWriter(connection, "atlas-index rows").use { writer ->
             writer.drain()
             waited("entities and relations")
             phase(PhaseTimes.WRITING_FILES)
-            val fileRows = progress?.start("write: file rows", "writing the rows of ${sortedPaths.size} files", "files", sortedPaths.size)
-            FileRows(writer).write(sortedPaths, { path -> resolve(files.get(path)) }, entityIds, globalCoverage, places) { fileRows?.advance() }
-            writer.drain()
-            waited("file rows")
-            phase(PhaseTimes.WRITING_LINES)
-            val lines = progress?.start("write: lines", "writing the lines of ${sortedPaths.size} files, with the text index", "files", sortedPaths.size)
+            val filesProgress = progress?.start("write: rows", "writing the rows of ${sortedPaths.size} files, with their source lines", "files", sortedPaths.size)
             val containerKeys = entities.filter { it.kind in SourceLines.CONTAINER_KINDS }.map { it.key }.toSet()
             val subprogramKeys = entities.filter { it.kind == EntityKind.PROCEDURE || it.kind == EntityKind.FUNCTION }.map { it.key }.toSet()
-            SourceLines(writer).write(files, entityIds, containerKeys, subprogramKeys, texts, textIndex) { lines?.advance() }
+            val fileRows = FileRows(writer)
+            val sourceLines = SourceLines(writer)
+            fileRows.start(entityIds)
+            sourceLines.prepare(files, entityIds, containerKeys, subprogramKeys, texts, textIndex)
+            // One read of each file's facts for both its rows and its lines.
+            for ((index, path) in sortedPaths.withIndex()) {
+                val facts = files.get(path)
+                fileRows.writeFile(index, resolve(facts), places)
+                sourceLines.writeFile(index, facts)
+                filesProgress?.advance()
+            }
+            fileRows.finish(sortedPaths, globalCoverage, places.placesLeftOut)
+            sourceLines.finish()
             writer.finish()
-            waited("source lines")
+            waited("file rows and source lines")
             note("Index rows built on this thread while SQLite writes the earlier ones on its own: ${waits.joinToString("; ")}")
         }
     }

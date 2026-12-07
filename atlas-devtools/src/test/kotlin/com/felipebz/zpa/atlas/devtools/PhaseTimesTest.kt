@@ -49,7 +49,7 @@ class PhaseTimesTest {
         val rows = timed.drop(3).takeWhile { row.matches(it) }.map { row.matchEntire(it)!!.groupValues }
         assertThat(rows.map { it[1] }).containsExactly(
             "reading the sources", "project preparation", "object type members", "file walks", "global facts",
-            "writing: tables", "writing: entities and relations", "writing: file rows", "writing: source lines and text index",
+            "writing: tables", "writing: entities and relations", "writing: file rows and source lines",
             "writing: secondary indexes", "writing: commit and file move", "outside the phases", "total"
         )
         assertThat(rows.dropLast(2)).allSatisfy { assertThat(it[4]).isNotEmpty() }
@@ -64,7 +64,7 @@ class PhaseTimesTest {
         val slowest = walks.dropWhile { it != "Slowest files:" }.drop(2).dropLast(2)
         assertThat(walks[walks.size - 2]).matches(
             "Index rows built on this thread while SQLite writes the earlier ones on its own: " +
-                listOf("entities and relations", "file rows", "source lines").joinToString("; ") { "$it: SQLite waited \\d+ ms for rows, the rows \\d+ ms for SQLite" }
+                listOf("entities and relations", "file rows and source lines").joinToString("; ") { "$it: SQLite waited \\d+ ms for rows, the rows \\d+ ms for SQLite" }
         )
         assertThat(walks.last()).matches("""Text index: built on its own thread in \d+ ms, from the end of the reading; the writer waited \d+ ms for it""")
         assertThat(slowest).hasSize(10).allMatch { Regex("""  +\d+ +\d+ +\d+ +\d+ +\d+  \S+""").matches(it) }

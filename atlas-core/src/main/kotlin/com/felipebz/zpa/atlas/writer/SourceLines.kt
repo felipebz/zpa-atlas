@@ -31,18 +31,28 @@ internal class SourceLines(private val writer: RowWriter) {
      * Writes the lines of [sortedFiles]: the trigram index of [textIndex], built apart from the same texts, is copied,
      * and only the content rows, with their containers, are written here.
      */
-    fun write(
-        files: FactsSource, entityIds: Map<String, Long>, containerKeys: Set<String>, subprogramKeys: Set<String>, texts: (String) -> String?,
-        textIndex: SourceTextIndex, fileDone: () -> Unit = {}
+    private var insert: RowWriter.Insert? = null
+    private var rowid = 0L
+    private lateinit var sortedPaths: List<String>
+    private lateinit var entityIds: Map<String, Long>
+    private lateinit var containerKeys: Set<String>
+    private lateinit var subprogramKeys: Set<String>
+    private lateinit var texts: (String) -> String?
+
+    /**
+     * Prepares the lines of [files]: checks their text index, takes its copied shadow tables, and opens the content
+     * insert. [writeFile] then writes a file's lines while its other rows are written, from the facts it already has.
+     */
+    fun prepare(
+        files: FactsSource, entityIds: Map<String, Long>, containerKeys: Set<String>, subprogramKeys: Set<String>,
+        texts: (String) -> String?, textIndex: SourceTextIndex
     ) {
-        val sortedPaths = files.paths.sorted()
-        val factsAt = { index: Int -> files.get(sortedPaths[index]) }
+        sortedPaths = files.paths.sorted()
         check(textIndex.paths == sortedPaths) { "The text index was built for other files" }
-        val entities = { file: Int, lineCount: Int ->
-            val keys = containers(factsAt(file), containerKeys, subprogramKeys, lineCount)
-            ({ line: Int -> keys[line]?.let { entityIds.getValue(it) } })
-        }
-        val text = { file: Int -> texts(sortedPaths[file]) }
+        this.entityIds = entityIds
+        this.containerKeys = containerKeys
+        this.subprogramKeys = subprogramKeys
+        this.texts = texts
         // ATTACH cannot be in a transaction, nor read a file another connection is still writing: the rows so far
         // are committed, the build waited for, and the rest goes in a new transaction (the file is moved only at the end).
         // The content rows are built while the index is copied.
@@ -61,7 +71,32 @@ internal class SourceLines(private val writer: RowWriter) {
                 }
             }
         }
-        insertLines(writer, sortedPaths.size, text, INSERT_CONTENT, fileDone, entities)
+        insert = writer.insert(INSERT_CONTENT)
+    }
+
+    /** Writes the lines of the file at [index] (its id is the index plus one), with their containers. */
+    fun writeFile(index: Int, file: FileFacts) {
+        val content = insert ?: return
+        val lines = texts(sortedPaths[index])?.lines() ?: return
+        val keys = containers(file, containerKeys, subprogramKeys, lines.size)
+        for ((i, line) in lines.withIndex()) {
+            rowid++
+            // A search needs three characters: a shorter line can never match.
+            if (line.codePointCount(0, line.length) < 3) continue
+            content.setLong(1, rowid)
+            content.setString(2, line)
+            content.setLong(3, index + 1L)
+            content.setInt(4, i + 1)
+            content.setNullableLong(5, keys[i]?.let { entityIds.getValue(it) })
+            content.add()
+            writer.flushIfFull()
+        }
+    }
+
+    /** Hands over the pending lines. */
+    fun finish() {
+        insert?.close()
+        insert = null
     }
 
     /** The key of the innermost container of each line (index 0 is line 1), or null. */
