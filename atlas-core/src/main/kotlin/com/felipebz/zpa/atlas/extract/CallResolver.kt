@@ -97,9 +97,10 @@ class CallResolver(
      * @param written the callee segments as written
      * @param unitSchema the schema of the unit (written owner, else the compilation schema), or null
      * @param enclosingPackage the package spec or body containing the call, as written in its CREATE, or null
-     * @param withoutParentheses a name read as a function call without parentheses: constructors do not apply,
-     *   and a name the project does not know is `NOT_IN_PROJECT` without external entity (it may be anything), except a
-     *   member of a package or type a synonym names ([CallOutcome.ExternalMember])
+     * @param withoutParentheses a name read as a function call without parentheses: a constructor applies only to a type
+     *   that declares one without parameters (the type name is then a value of the type), and a name the project does not
+     *   know is `NOT_IN_PROJECT` without external entity (it may be anything), except a member of a package or type a
+     *   synonym names ([CallOutcome.ExternalMember])
      * @param evidence what zpa decided for the call, asked after package values and constructors and before the
      *   structural resolution ([decided])
      */
@@ -120,7 +121,9 @@ class CallResolver(
     private fun valueOrConstructor(written: List<String>, unitSchema: String?, enclosingPackage: List<String>?, withoutParentheses: Boolean): CallOutcome? {
         val packageName = enclosingPackage?.let { ProjectQualifiedName.of(*it.toTypedArray()) }
         values.packageMember(written, unitSchema, packageName)?.let { return CallOutcome.Value(it.kind, it.status, it.entityKey, it.reason, it.candidateKeys) }
-        if (!withoutParentheses) constructorType(snapshots.of(unitSchema), written, packageName)?.let { return constructor(it) ?: CallOutcome.NotACall }
+        constructorType(snapshots.of(unitSchema), written, packageName)?.let { type ->
+            if (!withoutParentheses || declaresParameterlessConstructor(type)) return constructor(type) ?: CallOutcome.NotACall
+        }
         return null
     }
 
@@ -222,6 +225,11 @@ class CallResolver(
         ProjectNamedTypeResolution.Status.INCOMPLETE_INDEX -> CallOutcome.Call(Status.UNRESOLVED, null, resolution.status.name)
         else -> null
     }
+
+    private fun declaresParameterlessConstructor(resolution: ProjectNamedTypeResolution): Boolean =
+        resolution.status == ProjectNamedTypeResolution.Status.RESOLVED &&
+            (resolution.declaration.get() as? ProjectStandaloneTypeView)?.methods
+                ?.any { it.methodKind == ProjectTypeMethodKind.CONSTRUCTOR && it.parameters.isEmpty() } == true
 
     /**
      * The call as zpa decided it, narrowed by the types of the actuals: a project resolution that selects a candidate or
