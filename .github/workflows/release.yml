@@ -23,7 +23,7 @@ permissions:
 env:
   JAVA_VERSION: 25
   # The utPLSQL release of the sample index.
-  UTPLSQL_REF: v.3.2.3
+  UTPLSQL_REF: v3.2.4
 
 jobs:
   release_please:
