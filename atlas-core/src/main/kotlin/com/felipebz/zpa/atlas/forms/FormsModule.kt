@@ -108,9 +108,12 @@ enum class FormsItemKind(val holdsValue: Boolean) {
  * The data type of an item or a parameter, as Forms names it: [character] the types whose value is text, held to the
  * maximum length. [UNKNOWN]: a value the reader does not know, never guessed.
  */
-enum class FormsItemDataType(val character: Boolean) {
-    CHAR(true), ALPHA(true), LONG(true), NUMBER(false), INTEGER(false), RNUMBER(false), RINTEGER(false), MONEY(false),
-    RMONEY(false), DATE(false), DATETIME(false), TIME(false), JDATE(false), EDATE(false), UNKNOWN(false)
+enum class FormsItemDataType(val character: Boolean, private val spelling: String? = null) {
+    CHAR(true), ALPHA(true), LONG(true), NUMBER(false), INTEGER(false, "INT"), RNUMBER(false), RINTEGER(false, "RINT"), MONEY(false),
+    RMONEY(false), DATE(false), DATETIME(false), TIME(false), JDATE(false), EDATE(false), UNKNOWN(false);
+
+    /** The word Forms writes for this data type (`INT` and `RINT` for [INTEGER] and [RINTEGER]); none for [UNKNOWN]. */
+    val formsName: String? get() = if (this == UNKNOWN) null else spelling ?: name
 }
 
 /** The unit of an item's maximum length. */

@@ -41,9 +41,9 @@ internal class FormsLayout(
 
     fun metadata(): FormsMetadata = FormsMetadata().also { metadata ->
         metadata.blocks = blocks.map { block ->
-            Block(block.name.value, block.items.map { ZpaFormsItem(it.name.value, it.dataType.name, it.maximumLength) })
+            Block(block.name.value, block.items.map { ZpaFormsItem(it.name.value, it.dataType.formsName, it.maximumLength) })
         }
-        metadata.parameters = parameters.map { FormsParameter(it.name.value, it.dataType.name, it.maximumLength) }
+        metadata.parameters = parameters.map { FormsParameter(it.name.value, it.dataType.formsName, it.maximumLength) }
     }
 
     /** The unit of the text whose lines hold [line], or null (a blank line between two units). */
