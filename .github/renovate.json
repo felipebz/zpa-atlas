@@ -5,5 +5,29 @@
         ":automergePatch",
         "schedule:weekly"
     ],
-    "mode": "full"
+    "mode": "full",
+    "customManagers": [
+        {
+            "customType": "regex",
+            "description": "Oracle image of the runbook matrix and of the SQL*Plus client of the release",
+            "managerFilePatterns": ["/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/"],
+            "matchStrings": [
+                "ORACLE_IMAGE: (?<depName>gvenzl/oracle-free):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+)",
+                "- name: [^\\n]+\\n\\s+image: (?<depName>gvenzl/oracle-free):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+)"
+            ],
+            "datasourceTemplate": "docker"
+        },
+        {
+            "customType": "regex",
+            "description": "utPLSQL release deployed and indexed by the runbook and the release",
+            "managerFilePatterns": ["/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/"],
+            "matchStrings": [
+                "UTPLSQL_REF: (?<currentValue>v[^\\s']+)\\s",
+                "inputs\\.utplsql_ref \\|\\| '(?<currentValue>[^']+)'"
+            ],
+            "depNameTemplate": "utPLSQL/utPLSQL",
+            "datasourceTemplate": "github-releases",
+            "versioningTemplate": "regex:^v\\.?(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+        }
+    ]
 }

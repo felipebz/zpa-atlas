@@ -14,9 +14,8 @@ on:
   workflow_dispatch:
     inputs:
       utplsql_ref:
-        description: 'utPLSQL tag or branch, deployed and indexed'
-        required: true
-        default: 'v.3.2.3'
+        description: 'utPLSQL tag or branch, deployed and indexed (empty: the release the workflow pins)'
+        required: false
 
 permissions:
   contents: read
@@ -31,7 +30,7 @@ jobs:
         # One entry per database version: the image of the service and the service name of its pluggable database.
         oracle:
           - name: Oracle Free 26ai
-            image: gvenzl/oracle-free:23.26.3-slim-faststart
+            image: gvenzl/oracle-free:23.26.3-slim-faststart@sha256:31aa4d1623c302e495e90a35b5ef809c8e51ba800e5a64dd4c2dd6e346ec6831
             service: FREEPDB1
 
     services:
@@ -56,8 +55,6 @@ jobs:
       # The password of the UT3 schema of this job's throwaway database: not a secret.
       ZPA_ORACLE_PASSWORD: ut3
       JAVA_OPTS: -Xmx4g
-      OJDBC_VERSION: 23.26.3.0.0
-      OJDBC_SHA256: 17ad1c2d5242432cc4db9e2a7f67762bc8a4086cbcb3cd81f6ffaa2a510c41d8
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -87,9 +84,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The driver of the version catalog, the one the Oracle integration test runs with.
+          OJDBC_VERSION="$(sed -n 's/^ojdbc = "\(.*\)"$/\1/p' gradle/libs.versions.toml)"
           jar="ojdbc17-${OJDBC_VERSION}.jar"
           curl -fsSL -o "${RUNNER_TEMP}/${jar}" "https://repo1.maven.org/maven2/com/oracle/database/jdbc/ojdbc17/${OJDBC_VERSION}/${jar}"
-          echo "${OJDBC_SHA256}  ${RUNNER_TEMP}/${jar}" | sha256sum --check -
           for dist in atlas-cli/build/install/zpa-atlas atlas-devtools/build/install/atlas-devtools; do
             mkdir -p "${dist}/drivers"
             cp "${RUNNER_TEMP}/${jar}" "${dist}/drivers/"
