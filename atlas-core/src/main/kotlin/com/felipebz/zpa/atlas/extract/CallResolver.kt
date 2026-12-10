@@ -42,7 +42,10 @@ data class WrittenArgument(val label: String?)
  */
 class CallEvidence(
     val binding: CallBinding, val nestedAt: (NameDeclaration) -> String? = { null }, val subprogramAt: (NameDeclaration) -> ProjectSubprogramView?
-)
+) {
+    /** The types zpa gives the written actuals of a call it kept local; empty for any other binding. */
+    val actualTypes: List<ProjectArgumentType> get() = (binding as? CallBinding.KeptLocal)?.actualTypes.orEmpty()
+}
 
 /**
  * How one call site resolves: [Value] for a package value, exception or cursor
@@ -76,7 +79,8 @@ sealed class CallOutcome {
 /**
  * Resolves call sites through [ProjectSnapshot.resolveCall]: package scope before schema scope inside a package, and
  * the body-only subprograms the API never sees. Lexical scope is the caller's legacy-symbol check; nothing here binds
- * arguments against package-body declarations.
+ * arguments against package-body declarations. A resolution that stays ambiguous is narrowed by the types of the
+ * actuals zpa gives a call it kept local ([CallEvidence.actualTypes]), as zpa narrows a call it resolves.
  *
  * Every lookup reads the snapshot preferring the unit's schema ([UnitSnapshots]): zpa reads an unqualified name in that
  * schema first, and `S.x` reaches an unowned `x` that compiles in `S`, so the name is looked up as written.
@@ -115,7 +119,7 @@ class CallResolver(
     ): CallOutcome =
         valueOrConstructor(written, unitSchema, enclosingPackage, withoutParentheses)
             ?: evidence?.let { decided(it, arguments) }
-            ?: structural(written, kind, arguments, unitSchema, enclosingPackage, withoutParentheses, null)
+            ?: structural(written, kind, arguments, unitSchema, enclosingPackage, withoutParentheses, null, evidence?.actualTypes.orEmpty())
 
     /** [written] as a package value, exception or cursor, or as a constructor; null when it is neither. */
     private fun valueOrConstructor(written: List<String>, unitSchema: String?, enclosingPackage: List<String>?, withoutParentheses: Boolean): CallOutcome? {
@@ -140,7 +144,8 @@ class CallResolver(
         unitSchema: String?,
         enclosingPackage: List<String>?,
         withoutParentheses: Boolean,
-        synonymTarget: NameTarget?
+        synonymTarget: NameTarget?,
+        actualTypes: List<ProjectArgumentType>
     ): CallOutcome {
         val snapshot = snapshots.of(unitSchema)
         val packageName = enclosingPackage?.let { ProjectQualifiedName.of(*it.toTypedArray()) }
@@ -148,7 +153,7 @@ class CallResolver(
             argument.label?.let { ProjectCallArgument.named(ProjectIdentifier.fromSource(it)) } ?: ProjectCallArgument.positional()
         })
         if (enclosingPackage != null && packageName != null) {
-            enclosingPackageMember(snapshot, written, enclosingPackage, packageName, kind, callArguments, arguments)?.let { return it }
+            enclosingPackageMember(snapshot, written, enclosingPackage, packageName, kind, callArguments, arguments, unitSchema, actualTypes)?.let { return it }
         }
         val resolution = snapshot.resolveCall(ProjectCallTarget.written(qualifiedName(written)), kind, callArguments)
         // zpa reads the target through the dictionary's synonyms: each hop it followed is one of the name's.
@@ -156,7 +161,7 @@ class CallResolver(
         if (resolution.status != ProjectCallResolution.Status.NOT_FOUND_IN_PROJECT &&
             resolution.status != ProjectCallResolution.Status.UNKNOWN_PACKAGE &&
             resolution.status != ProjectCallResolution.Status.SYNONYM_TARGET_NOT_IN_PROJECT) {
-            return map(resolution)
+            return map(resolution, unitSchema, actualTypes)
         }
         // A name the project does not know may be an object of the unit's schema the sources lack, or a synonym: a
         // one-segment call of a function, a procedure or a type (a constructor), or the owner of a member. The object
@@ -167,7 +172,7 @@ class CallResolver(
             synonyms.follow(names[0], unitSchema, targetTypes)?.let { target ->
                 val rewritten = SynonymResolver.written(target, names.drop(1))
                 return valueOrConstructor(rewritten, unitSchema, enclosingPackage, withoutParentheses)
-                    ?: structural(rewritten, kind, arguments, unitSchema, enclosingPackage, withoutParentheses, target)
+                    ?: structural(rewritten, kind, arguments, unitSchema, enclosingPackage, withoutParentheses, target, actualTypes)
             }
         }
         if (withoutParentheses) {
@@ -188,14 +193,16 @@ class CallResolver(
         packageName: ProjectQualifiedName,
         kind: ProjectCallKind,
         callArguments: ProjectCallArguments,
-        arguments: List<WrittenArgument>
+        arguments: List<WrittenArgument>,
+        unitSchema: String?,
+        actualTypes: List<ProjectArgumentType>
     ): CallOutcome? {
         if (names.size != 1 && !(names.size == 2 && normalizeIdentifier(names[0]) == normalizeIdentifier(enclosingPackage.last()))) return null
         val member = ProjectIdentifier.fromSource(names.last())
         val inventory = snapshot.findPackageSubprograms(packageName, member).declarations
         if (inventory.isEmpty()) return null
         val resolution = snapshot.resolveCall(ProjectCallTarget.packageMember(packageName, member), kind, callArguments)
-        return packageMember(inventory, resolution, arguments)
+        return packageMember(inventory, resolution, arguments, unitSchema, actualTypes)
     }
 
     /**
@@ -269,10 +276,12 @@ class CallResolver(
     private fun packageMember(
         inventory: List<ProjectPackageSubprogramView>,
         resolution: ProjectCallResolution,
-        arguments: List<WrittenArgument>
+        arguments: List<WrittenArgument>,
+        unitSchema: String?,
+        actualTypes: List<ProjectArgumentType>
     ): CallOutcome.Call {
         val privates = inventory.filter { it.role == ProjectDeclarationRole.BODY && catalog.isPrivate(it.id) }
-        if (privates.isEmpty()) return map(resolution)
+        if (privates.isEmpty()) return map(resolution, unitSchema, actualTypes)
         val hasPublic = inventory.any { it.role == ProjectDeclarationRole.SPECIFICATION }
         if (!hasPublic && privates.size == 1) {
             val body = privates.single()
@@ -306,6 +315,17 @@ class CallResolver(
 
     private fun applicable(resolution: ProjectCallResolution): List<String> =
         resolution.candidates.filter { it.applicability == ProjectCallCandidate.Applicability.APPLICABLE }.map { catalog.keyOf(it.declaration.id) }
+
+    /**
+     * [map] of [resolution], narrowed first when it is ambiguous and [actualTypes] has the type of each written actual:
+     * the candidates the types keep, or the one they select. The resolution as it is when they do not decide.
+     */
+    private fun map(resolution: ProjectCallResolution, unitSchema: String?, actualTypes: List<ProjectArgumentType>): CallOutcome.Call {
+        if (resolution.status == ProjectCallResolution.Status.AMBIGUOUS && actualTypes.isNotEmpty() && actualTypes.size == resolution.arguments.arguments.size) {
+            typed(snapshots.narrow(unitSchema, resolution, actualTypes))?.let { return it }
+        }
+        return map(resolution)
+    }
 
     /** The outcome for every status but a name the project does not know ([notInProject]). */
     private fun map(resolution: ProjectCallResolution): CallOutcome.Call {

@@ -298,6 +298,8 @@ internal class IncrementalRun private constructor(
                 entries.values.map { it.toString() }.sorted().forEach(::add)
             }
             add("public synonyms complete ${metadata.isPublicSynonymsComplete}")
+            // The routine names of STANDARD and DBMS_STANDARD the database gave; a dictionary without them keeps the checksum it had.
+            (Rendering.field(metadata, "standardRoutines") as Set<*>?)?.let { names -> add("standard routines ${names.map { it.toString() }.sorted()}") }
             // The object types, with what each declares; a dictionary without them keeps the checksum it had.
             val objectTypes = Rendering.field(metadata, "objectTypes") as Map<*, *>
             if (objectTypes.isNotEmpty()) {

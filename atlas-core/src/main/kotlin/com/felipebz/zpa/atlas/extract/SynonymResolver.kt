@@ -53,8 +53,14 @@ class SynonymResolver(private val dictionary: AtlasDictionary, private val snaps
         }
     }
 
-    private fun find(owner: String, name: String): ProjectExternalSynonym? =
-        snapshot().findSynonym(RelationResolver.identifier(owner), RelationResolver.identifier(name), dictionary.metadata).orElse(null)
+    /**
+     * The synonym [owner].[name] as zpa finds it, except a public synonym named like a routine of `STANDARD` or
+     * `DBMS_STANDARD`: that name is the routine, whichever metadata holds the synonym.
+     */
+    private fun find(owner: String, name: String): ProjectExternalSynonym? {
+        if (owner == AtlasDictionary.PUBLIC && AtlasDictionary.isStandardRoutine(name, dictionary.metadata)) return null
+        return snapshot().findSynonym(RelationResolver.identifier(owner), RelationResolver.identifier(name), dictionary.metadata).orElse(null)
+    }
 
     /** [synonym] as a hop: the dictionary's entry, or one of the sources with its target's `OBJECT_TYPE`; null over a link. */
     private fun hop(synonym: ProjectExternalSynonym): DictionarySynonym? {

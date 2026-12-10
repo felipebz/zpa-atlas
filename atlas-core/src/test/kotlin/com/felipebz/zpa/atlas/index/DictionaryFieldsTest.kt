@@ -24,15 +24,16 @@ class DictionaryFieldsTest {
     @Test
     fun `the checksum covers every field of the dictionary classes`() {
         // Covered: metadata, relations, enumerable, schemas, synonyms, objects, keys, notNull, seesEveryTable, lengthSemantics. Derived
-        // from them: the other maps.
+        // from them: the other maps, and readable (the synonyms the metadata's routine names leave).
         assertThat(fields(AtlasDictionary::class.java)).containsExactlyInAnyOrder(
             "metadata", "relations", "enumerable", "schemas", "synonyms", "objects", "keys", "notNull", "seesEveryTable", "lengthSemantics", "kinds",
-            "synonymsByName", "synonymTargetTypes", "keysByName", "keysByTable", "referencingKeys"
+            "readable", "synonymsByName", "synonymTargetTypes", "keysByName", "keysByTable", "referencingKeys"
         )
         // Covered: origin (its acquisition time aside), completeSchemas, relations, objects, synonyms, objectTypes, subprograms,
-        // isPublicSynonymsComplete. Derived: subprogramObjects.
+        // isPublicSynonymsComplete, standardRoutines. Derived: subprogramObjects.
         assertThat(fields(ProjectExternalMetadata::class.java)).containsExactlyInAnyOrder(
-            "origin", "completeSchemas", "relations", "objects", "synonyms", "objectTypes", "subprograms", "subprogramObjects", "isPublicSynonymsComplete"
+            "origin", "completeSchemas", "relations", "objects", "synonyms", "objectTypes", "subprograms", "subprogramObjects", "isPublicSynonymsComplete",
+            "standardRoutines"
         )
         // Covered: schema, name, isColumnsComplete, columns, rowObjectType, isView. Derived: qualifiedName, rowFields, byName.
         assertThat(fields(ProjectExternalRelation::class.java)).containsExactlyInAnyOrder(

@@ -7,7 +7,9 @@ package com.felipebz.zpa.atlas.dictionary
 
 import com.felipebz.zpa.api.project.ProjectExternalMetadata
 import com.felipebz.zpa.api.project.ProjectExternalRelation
+import com.felipebz.zpa.api.project.ProjectIdentifier
 import com.felipebz.zpa.api.project.ProjectExternalSynonym
+import com.felipebz.zpa.api.project.ProjectStandardRoutines
 import com.felipebz.zpa.atlas.extract.exact
 import com.felipebz.zpa.atlas.model.CompiledUnit
 import com.felipebz.zpa.atlas.model.EntityKind
@@ -50,7 +52,8 @@ data class DictionaryKey(
 
 /**
  * The Oracle dictionary as the indexer sees it: the [metadata] used for every lookup, the relations it can enumerate,
- * and the [synonyms] of relations, packages, types, subprograms and sequences (zpa leaves synonyms to its consumers).
+ * and the [synonyms] Atlas read itself, of relations, packages, types, subprograms and sequences, each with the
+ * `OBJECT_TYPE` of its target, which the synonyms of the [metadata] (the ones zpa follows) lack.
  *
  * [ProjectExternalMetadata] has no public way to list its relations. When [relations] is not [enumerable] (an
  * [OracleMetadataAcquisition] result), a relation becomes an entity only when code names it, and its kind comes from
@@ -87,10 +90,15 @@ class AtlasDictionary(
      */
     val lengthSemantics: Map<CompiledUnit, String> = emptyMap()
 ) {
+    /**
+     * A public synonym named like a routine of `STANDARD` or `DBMS_STANDARD` ([ProjectStandardRoutines], as the
+     * [metadata] knows them) is never read: the routine wins over it.
+     */
+    private val readable = synonyms.filterNot { it.owner == PUBLIC && isStandardRoutine(it.name, metadata) }
     private val kinds = relations.associate { (it.relation.schema to it.relation.name) to it.kind }
-    private val synonymsByName = synonyms.associateBy { it.owner to it.name }
+    private val synonymsByName = readable.associateBy { it.owner to it.name }
     /** The `OBJECT_TYPE` of the synonym targets, which may lie in schemas whose namespace was not read. */
-    private val synonymTargetTypes = synonyms.associate { (it.targetOwner to it.targetName) to it.targetType }
+    private val synonymTargetTypes = readable.associate { (it.targetOwner to it.targetName) to it.targetType }
     private val keysByName = keys.associateBy { it.owner to it.name }
     private val keysByTable = keys.groupBy { it.tableOwner to it.tableName }
     private val referencingKeys = keys.filter { it.referencedName != null }.groupBy { it.referencedOwner to it.referencedName }
@@ -142,19 +150,26 @@ class AtlasDictionary(
      * The synonyms followed from `owner.name` to the final target, in order; empty when it is not a synonym, null for
      * a chain longer than [MAX_HOPS] or with a cycle (Oracle rejects it). The target is the last hop's target.
      */
-    fun synonymChain(owner: String, name: String): List<DictionarySynonym>? {
-        val chain = ArrayList<DictionarySynonym>()
-        var current = synonymsByName[owner to name] ?: return chain
-        while (true) {
-            if (chain.size == MAX_HOPS || chain.any { it.owner == current.owner && it.name == current.name }) return null
-            chain += current
-            current = synonymsByName[current.targetOwner to current.targetName] ?: return chain
-        }
-    }
+    fun synonymChain(owner: String, name: String): List<DictionarySynonym>? = chain(synonymsByName, owner, name)
 
     companion object {
         const val MAX_HOPS = 10
         const val PUBLIC = "PUBLIC"
+
+        /** [synonymChain] over the synonyms [byName], keyed by owner and name. */
+        fun chain(byName: Map<Pair<String, String>, DictionarySynonym>, owner: String, name: String): List<DictionarySynonym>? {
+            val chain = ArrayList<DictionarySynonym>()
+            var current = byName[owner to name] ?: return chain
+            while (true) {
+                if (chain.size == MAX_HOPS || chain.any { it.owner == current.owner && it.name == current.name }) return null
+                chain += current
+                current = byName[current.targetOwner to current.targetName] ?: return chain
+            }
+        }
+
+        /** Whether `STANDARD` or `DBMS_STANDARD` declares a routine of the exact [name], as [metadata] knows them. */
+        fun isStandardRoutine(name: String, metadata: ProjectExternalMetadata): Boolean =
+            ProjectStandardRoutines.declares(ProjectIdentifier.fromSource("\"" + name + "\""), metadata)
 
         val NONE = AtlasDictionary(ProjectExternalMetadata.none(), emptyList(), enumerable = true)
 
@@ -183,7 +198,11 @@ class AtlasDictionary(
                 keys = keys, notNull = notNull, seesEveryTable = seesEveryTable, lengthSemantics = lengthSemantics)
         }
 
-        /** An acquired dictionary for the requested [schemas]: lookups only, no enumeration. */
+        /**
+         * An acquired dictionary for the requested [schemas]: lookups only, no enumeration. The [metadata] is kept as it was
+         * acquired, with the synonyms it holds (every public one when they were requested); the [synonyms] are Atlas's own
+         * reading, and are not added to it.
+         */
         fun lookupOnly(
             metadata: ProjectExternalMetadata,
             schemas: Set<String>,

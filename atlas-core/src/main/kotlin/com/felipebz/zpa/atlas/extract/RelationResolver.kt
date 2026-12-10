@@ -196,11 +196,36 @@ class RelationResolver(
         fun dictionaryKey(relation: ProjectExternalRelation): String =
             dbKey(relation.schema.exact(), relation.name.exact())
 
-        /** The synonym entity (schema `PUBLIC` for a public one) and its `SYNONYM_FOR` relation to the next hop. */
-        fun addDictionarySynonym(synonym: DictionarySynonym, entities: MutableList<EntityFact>, relations: MutableList<RelationFact>) {
+        /** The entities a synonym target is looked up in: by key, and the standalone subprograms by `db:OWNER.NAME`. */
+        class SynonymTargets(entities: Collection<EntityFact>) {
+            private val keys = HashSet<String>(entities.size * 2)
+            private val standalone = HashMap<String, String>()
+
+            init {
+                for (entity in entities) {
+                    keys += entity.key
+                    if (entity.parentKey == null && (entity.kind == EntityKind.FUNCTION || entity.kind == EntityKind.PROCEDURE)) {
+                        val paren = entity.key.indexOf('(')
+                        if (paren > 0) standalone.merge(entity.key.substring(0, paren), entity.key) { a, b -> if (a < b) a else b }
+                    }
+                }
+            }
+
+            fun find(base: String): String? = if (base in keys) base else standalone[base]
+        }
+
+        /**
+         * The synonym entity (schema `PUBLIC` for a public one) and its `SYNONYM_FOR` relation to the next hop. The hop is
+         * the entity of [known] named `OWNER.NAME`, else the standalone function or procedure of that name (its key
+         * carries the signature; the smallest key when several are declared), else `db:OWNER.NAME`: an entity the files
+         * mention, or none, in which case the relation is left out when written.
+         */
+        fun addDictionarySynonym(synonym: DictionarySynonym, entities: MutableList<EntityFact>, relations: MutableList<RelationFact>, known: SynonymTargets = SynonymTargets(entities)) {
             val entity = synonymEntity(synonym)
             entities += entity
-            relations += RelationFact(entity.key, RelationKind.SYNONYM_FOR, dbKey(synonym.targetOwner, synonym.targetName))
+            val base = dbKey(synonym.targetOwner, synonym.targetName)
+            val target = known.find(base) ?: base
+            relations += RelationFact(entity.key, RelationKind.SYNONYM_FOR, target)
         }
 
         /** The entity of a dictionary synonym: `db:OWNER.NAME`, owner `PUBLIC` for a public one. */

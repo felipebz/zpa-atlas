@@ -23,11 +23,15 @@ class OracleSettings(
     val schemas: List<String>,
     val relations: List<Pair<String, String>>
 ) {
-    /** The metadata request: the schemas and relations of the options, plus [extraRelations] (synonym targets). */
+    /**
+     * The metadata request, as zpa-cli makes it: the schemas and relations of the options, plus [extraRelations] (synonym
+     * targets), and every public synonym, so that zpa reads the names that reach an object only through one.
+     */
     fun request(extraRelations: Collection<Pair<String, String>> = emptyList()): OracleMetadataRequest {
         val builder = OracleMetadataRequest.builder()
         schemas.forEach { builder.schema(it) }
         (relations + extraRelations).distinct().forEach { (schema, name) -> builder.relation(schema, name) }
+        builder.publicSynonyms()
         return builder.build()
     }
 

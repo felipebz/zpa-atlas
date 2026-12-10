@@ -74,7 +74,8 @@ internal class DictionaryFacts private constructor(
             // The synonyms the files followed, once each, in key order.
             val synonyms = java.util.TreeSet(compareBy<DictionarySynonym>({ it.owner }, { it.name }))
             synonyms += facts.dictionarySynonyms
-            synonyms.forEach { RelationResolver.addDictionarySynonym(it, globalEntities, globalRelations) }
+            val known = RelationResolver.Companion.SynonymTargets(globalEntities)
+            synonyms.forEach { RelationResolver.addDictionarySynonym(it, globalEntities, globalRelations, known) }
             if (!dictionary.enumerable && dictionary.isAvailable) {
                 globalCoverage += CoverageFact(
                     "DICTIONARY_NOT_ENUMERABLE",

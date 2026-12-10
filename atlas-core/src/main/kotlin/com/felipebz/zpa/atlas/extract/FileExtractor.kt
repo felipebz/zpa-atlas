@@ -131,7 +131,7 @@ class FileExtractor internal constructor(
         catalog = catalogOf(snapshot)
         runSchemas = catalog.schemas + dictionary.schemas + schemas.all + setOf("SYS", "SYSTEM")
         // One preferred snapshot per unit schema, shared by every lookup by name of the file.
-        val snapshots = UnitSnapshots(snapshot)
+        val snapshots = UnitSnapshots(snapshot, projectAnalysis().externalContext.metadata)
         values = PackageValues(snapshots, catalog)
         calls = CallResolver(snapshots, catalog, values, synonyms, state.entities, state.relations, runSchemas)
         types = TypeReferenceResolver(snapshots, catalog, values, resolver, synonyms, state.entities, state.relations, runSchemas)

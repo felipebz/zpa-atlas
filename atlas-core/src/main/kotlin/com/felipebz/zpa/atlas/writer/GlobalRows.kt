@@ -56,7 +56,11 @@ internal class GlobalRows(private val writer: RowWriter) {
     }
 
     fun insertRelations(facts: List<RelationFact>, ids: Map<String, Long>) {
-        val rows = facts.map { Triple(ids.getValue(it.fromKey), it.kind, ids.getValue(it.toKey)) }.distinct()
+        // A dictionary synonym may name an object neither the files nor the dictionary hold: it relates to nothing.
+        val rows = facts.mapNotNull { fact ->
+            val to = if (fact.kind == RelationKind.SYNONYM_FOR) ids[fact.toKey] ?: return@mapNotNull null else ids.getValue(fact.toKey)
+            Triple(ids.getValue(fact.fromKey), fact.kind, to)
+        }.distinct()
             .sortedWith(compareBy({ it.first }, { it.second }, { it.third }))
         prepare("INSERT INTO relation(from_id, kind, to_id) VALUES (?,?,?)").use { insert ->
             for ((from, kind, to) in rows) {

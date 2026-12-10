@@ -34,7 +34,7 @@ import javax.sql.DataSource
  *
  * The next run replays it when:
  * - it was kept with the same [inputs]: the connection (URL and user, never the password), the requested schemas and
- *   relations, the compilation schema, the JDBC driver and the zpa build;
+ *   relations, the public synonyms asked for, the compilation schema, the JDBC driver and the zpa build;
  * - the database check ([DatabaseCheck]) gives what it gave when the load was kept, over the schemas the load read;
  * - the load makes the very calls recorded: one that asks for anything else (a synonym target a source names now, a
  *   query of another build) stops the replay, and the dictionary is loaded from the database.
@@ -72,8 +72,7 @@ internal object KeptDictionary {
             if (Files.exists(path)) "The kept dictionary $path cannot be used ($unreadable): $REFRESH"
             else "--oracle-offline: there is no kept dictionary $path; $REFRESH"
         )
-        val inputs = inputs(settings, compilationSchema, null)
-        inputs.keys.firstOrNull { kept.inputs[it] != inputs[it] }?.let { input ->
+        differingInput(kept, inputs(settings, compilationSchema, null))?.let { input ->
             throw CliExecutionException("The kept dictionary $path was loaded with another $input: $REFRESH, or give the options it was kept with")
         }
         return Offline(path, kept, settings, compilationSchema)
@@ -105,9 +104,10 @@ internal object KeptDictionary {
         val path = pathFor(index)
         val inputs = inputs(settings, compilationSchema, database.driver)
         val kept = read(path)
+        val other = kept?.let { differingInput(it, inputs) }
         val reason = when {
             kept == null -> if (Files.exists(path)) "the kept dictionary cannot be used" else "no kept dictionary yet"
-            kept.inputs != inputs -> "the kept dictionary was loaded with another ${inputs.keys.first { kept.inputs[it] != inputs[it] }}"
+            other != null -> "the kept dictionary was loaded with another $other"
             else -> {
                 val started = System.nanoTime()
                 val state = check(settings) { DatabaseCheck.state(live, kept.owners) }
@@ -185,12 +185,13 @@ internal object KeptDictionary {
      * What the load depends on besides the database: the password is never one of them. Without a [driver] (a run that
      * does not connect), the JDBC driver is left out.
      */
-    private fun inputs(settings: OracleSettings, compilationSchema: String?, driver: Driver?): Map<String, String> = linkedMapOf(
+    internal fun inputs(settings: OracleSettings, compilationSchema: String?, driver: Driver?): Map<String, String> = linkedMapOf(
         "format" to FORMAT.toString(),
         "URL" to settings.url,
         "user" to settings.user,
         "schemas" to settings.schemas.joinToString(","),
         "relations" to settings.relations.joinToString(",") { "${it.first}.${it.second}" },
+        "public synonyms" to settings.request().publicSynonyms.toString(),
         "compilation schema" to compilationSchema.orEmpty()
     ).apply {
         if (driver != null) put("JDBC driver", "${driver.javaClass.name} ${driver.majorVersion}.${driver.minorVersion} ${jarDigest(driver.javaClass)}")
@@ -198,6 +199,9 @@ internal object KeptDictionary {
         // The calls the load makes depend on what the Atlas of the run asks for: another Atlas must not replay them.
         put("Atlas build", listOf(Indexer::class.java, OracleMetadataLoader::class.java).joinToString(" ") { jarDigest(it) })
     }
+
+    /** The first of [inputs] that [kept] was not kept with: one it lacks is another one. */
+    internal fun differingInput(kept: Kept, inputs: Map<String, String>): String? = inputs.keys.firstOrNull { kept.inputs[it] != inputs[it] }
 
     private fun jarDigest(type: Class<*>): String {
         val location = type.protectionDomain?.codeSource?.location ?: return "unknown"
@@ -209,7 +213,7 @@ internal object KeptDictionary {
     /** A kept dictionary: its inputs, the database check it gave, the schemas the load read, and the calls, compressed. */
     internal class Kept(val inputs: Map<String, String>, val fingerprint: String, val owners: Set<String>, val callCount: Long, val bytes: ByteArray)
 
-    private fun write(target: Path, kept: Kept) {
+    internal fun write(target: Path, kept: Kept) {
         val temporary = Files.createTempFile(target.parent, target.fileName.toString(), ".tmp")
         try {
             DataOutputStream(Files.newOutputStream(temporary).buffered(1 shl 16)).use { out ->

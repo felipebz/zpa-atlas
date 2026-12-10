@@ -5,7 +5,6 @@
 
 package com.felipebz.zpa.atlas.cli.oracle
 
-import com.felipebz.zpa.api.project.ProjectExternalMetadata
 import com.felipebz.zpa.atlas.cli.CliExecutionException
 import com.felipebz.zpa.atlas.cli.CliValidationException
 import com.felipebz.zpa.atlas.dictionary.AtlasDictionary
@@ -41,10 +40,13 @@ class LoadedMetadata(
 )
 
 /**
- * Acquires Oracle metadata once per run, before scanning, exactly as zpa-cli does, plus the synonyms of relations,
- * packages, types, subprograms and sequences (public ones, except those named like a `STANDARD` subprogram, and those
- * of the compilation and requested schemas). The final targets that are relations are added to the request. The
- * database version ([DatabaseVersionReader]) is read once, after the schemas check.
+ * Acquires Oracle metadata once per run, before scanning, exactly as zpa-cli does (the requested schemas and relations
+ * and every public synonym, with the packages and types they reach), plus the relations at which the synonyms the
+ * sources name end. zpa follows the synonyms of that metadata. Atlas also reads, for its own resolution, the synonyms
+ * of relations, packages, types, subprograms and sequences with the `OBJECT_TYPE` of each target, which the metadata's
+ * synonyms lack (public ones and those of the compilation and
+ * requested schemas); they are not added to the metadata. The database version ([DatabaseVersionReader]) is read once,
+ * after the schemas check.
  * Failures abort the run with a message from which the URL and the password are removed: no partial metadata is ever
  * used. A schema that does not exist is rejected up front: the dictionary would otherwise return nothing for it,
  * silently.
@@ -67,9 +69,6 @@ object OracleMetadataLoader {
    WHERE s.owner IN (%s)
      AND s.db_link IS NULL)
  WHERE object_type IS NOT NULL"""
-
-    /** The subprograms of `SYS.STANDARD`: a one-segment name of one of them is never a public synonym (STANDARD wins). */
-    private const val STANDARD_SQL = "SELECT DISTINCT procedure_name FROM all_procedures WHERE owner = 'SYS' AND object_name = 'STANDARD' AND procedure_name IS NOT NULL"
 
     /**
      * The names in the namespace of schema objects Oracle searches before public synonyms. An evolved type has several
@@ -208,17 +207,16 @@ object OracleMetadataLoader {
         }
     }
 
-    /** The synonyms of [owners], without the public synonyms of the standard names. */
+    /** The synonyms of [owners]. */
     private fun readSynonyms(dataSource: DataSource, owners: List<String>, settings: OracleSettings) = try {
-        val standard = standardNames(dataSource)
-        synonyms(dataSource, owners).filterNot { it.owner == AtlasDictionary.PUBLIC && it.name in standard }
+        synonyms(dataSource, owners)
     } catch (e: SQLException) {
         throw CliExecutionException("Reading the synonyms failed${errorCode(e)}: ${redact(e.message, settings)}")
     } catch (e: RuntimeException) {
         throw CliExecutionException("Reading the synonyms failed: ${redact(e.message, settings)}")
     }
 
-    /** The relations and columns of the [settings]' request with the synonym [targets]. */
+    /** The relations, columns and public synonyms of the [settings]' request, with the synonym [targets] among its relations. */
     private fun acquire(dataSource: DataSource, settings: OracleSettings, targets: Set<Pair<String, String>>) = try {
         OracleMetadataAcquisition.acquire(dataSource, settings.request(targets))
     } catch (e: OracleMetadataException) {
@@ -380,24 +378,16 @@ object OracleMetadataLoader {
         return result
     }
 
-    private fun standardNames(dataSource: DataSource): Set<String> {
-        val result = HashSet<String>()
-        dataSource.connection.use { connection ->
-            connection.createStatement().use { statement ->
-                statement.executeQuery(STANDARD_SQL).use { rows -> while (rows.next()) result += rows.getString(1) }
-            }
-        }
-        return result
-    }
-
     /**
      * The final targets that are relations of the [named] synonyms (chains followed through [all], cycles dropped)
-     * outside the [requestedSchemas], which are read completely anyway. Other targets are not acquired.
+     * outside the [requestedSchemas], which are read completely anyway. Other targets are not acquired. Every synonym is
+     * followed here, also a public one named like a routine of `STANDARD`, which the run never reads: requesting its
+     * target costs one relation, and the names of those routines are not known before the metadata is read.
      */
     internal fun synonymTargets(named: List<DictionarySynonym>, all: List<DictionarySynonym>, requestedSchemas: Set<String>): Set<Pair<String, String>> {
-        val table = AtlasDictionary.lookupOnly(ProjectExternalMetadata.none(), emptySet(), all)
+        val byName = all.associateBy { it.owner to it.name }
         return named.mapNotNullTo(LinkedHashSet()) { synonym ->
-            table.synonymChain(synonym.owner, synonym.name)?.last()?.takeIf { it.targetType in SynonymResolver.RELATIONS }
+            AtlasDictionary.chain(byName, synonym.owner, synonym.name)?.lastOrNull()?.takeIf { it.targetType in SynonymResolver.RELATIONS }
                 ?.let { it.targetOwner to it.targetName }
         }.filterTo(LinkedHashSet()) { it.first !in requestedSchemas }
     }
