@@ -30,7 +30,7 @@ jobs:
         # One entry per database version: the image of the service and the service name of its pluggable database.
         oracle:
           - name: Oracle Free 26ai
-            image: gvenzl/oracle-free:23.26.3-slim-faststart@sha256:31aa4d1623c302e495e90a35b5ef809c8e51ba800e5a64dd4c2dd6e346ec6831
+            image: gvenzl/oracle-free:23.26.4-slim-faststart@sha256:cebd977833411a42170777d8e9ccf616a028a2bb137ae96498354ab6c7510268
             service: FREEPDB1
 
     services:
