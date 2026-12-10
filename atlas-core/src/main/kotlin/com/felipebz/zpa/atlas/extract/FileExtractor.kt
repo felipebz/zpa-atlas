@@ -51,6 +51,7 @@ class FileExtractor internal constructor(
     private lateinit var calls: CallResolver
     private lateinit var types: TypeReferenceResolver
     private lateinit var values: PackageValues
+    private lateinit var held: HeldCreations
     private lateinit var runSchemas: Set<String>
     private var result: FileFacts? = null
     private var root: AstNode? = null
@@ -129,6 +130,7 @@ class FileExtractor internal constructor(
     override fun init() {
         snapshot = projectAnalysis().snapshot
         catalog = catalogOf(snapshot)
+        held = HeldCreations.of(snapshot, path)
         runSchemas = catalog.schemas + dictionary.schemas + schemas.all + setOf("SYS", "SYSTEM")
         // One preferred snapshot per unit schema, shared by every lookup by name of the file.
         val snapshots = UnitSnapshots(snapshot, projectAnalysis().externalContext.metadata)
@@ -207,11 +209,8 @@ class FileExtractor internal constructor(
                 PlSqlGrammar.EXECUTE_PLSQL_BUFFER -> inRecovered = false
                 PlSqlGrammar.COMPILATION_UNIT -> {
                     val inner = child.firstChild
-                    if (inner.type != PlSqlGrammar.PROCEDURE_DECLARATION && inner.type != PlSqlGrammar.FUNCTION_DECLARATION &&
-                        inner.type != PlSqlGrammar.ANONYMOUS_BLOCK) {
-                        inRecovered = false
-                    }
-                    compilationUnit(inner, inRecovered)
+                    if (endsRecovery(inner)) inRecovered = false
+                    if (!held.dropped(inner)) compilationUnit(inner, inRecovered)
                 }
                 DmlGrammar.DML_COMMAND -> sqlUnit(child, inRecovered)
                 TclGrammar.TCL_COMMAND -> if (child.hasDirectChildren(TclGrammar.LOCK_TABLE_EXPRESSION)) sqlUnit(child, inRecovered)
@@ -224,6 +223,10 @@ class FileExtractor internal constructor(
             }
         }
     }
+
+    /** Whether the compilation unit [unit] is a complete one: a subprogram or block split off by recovery is not, and stays in the recovered region. */
+    private fun endsRecovery(unit: AstNode): Boolean =
+        unit.type != PlSqlGrammar.PROCEDURE_DECLARATION && unit.type != PlSqlGrammar.FUNCTION_DECLARATION && unit.type != PlSqlGrammar.ANONYMOUS_BLOCK
 
     /**
      * The dynamic statements whose text is a variable: the reason of each one's `DYNAMIC` occurrence, then, when the

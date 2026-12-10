@@ -110,7 +110,9 @@ class ObjectTypeMembers {
     fun collector(fileId: String, schemas: FileSchemas): PlSqlCheck = object : PlSqlCheck() {
         override fun visitFile(node: AstNode) {
             val defaultSchema = schemas.of(fileId)
+            val held = HeldCreations.of(projectAnalysis().snapshot, fileId)
             for (create in node.getDescendants(PlSqlGrammar.CREATE_TYPE)) {
+                if (held.dropped(create)) continue
                 val definition = create.getFirstChildOrNull(PlSqlGrammar.OBJECT_TYPE_DEFINITION) ?: continue
                 val key = typeKey(create.getFirstChildOrNull(PlSqlGrammar.UNIT_NAME), defaultSchema) ?: continue
                 val attributes = definition.getChildren(PlSqlGrammar.TYPE_ATTRIBUTE)
