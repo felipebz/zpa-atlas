@@ -52,14 +52,17 @@ internal class EntityReader(private val connection: Connection) {
         if (total == 0) return SearchPage(0, page.offset, null, emptyList())
         val rows = connection.query(
             """SELECT e.key, e.kind, e.display, e.external,
-                      (SELECT count(*) FROM occurrence o WHERE o.entity_id = e.id AND o.roles NOT IN ('DEFINITION', 'DECLARATION')), e.name
+                      (SELECT count(*) FROM occurrence o WHERE o.entity_id = e.id AND o.roles NOT IN ('DEFINITION', 'DECLARATION')), e.name,
+                      CASE WHEN e.kind IN ('PACKAGE', 'TYPE', 'TABLE', 'VIEW', 'MATERIALIZED_VIEW', 'OBJECT_TABLE')
+                           THEN (SELECT count(*) FROM entity m JOIN occurrence mo ON mo.entity_id = m.id
+                                 WHERE m.parent_id = e.id AND mo.roles NOT IN ('DEFINITION', 'DECLARATION')) END
                FROM entity e $joins
                WHERE $where
                ORDER BY CASE WHEN $exact = ? COLLATE NOCASE THEN (CASE WHEN e.key LIKE 'forms:%' THEN 1 ELSE 0 END) ELSE 2 END,
                         e.external, e.name COLLATE NOCASE, e.display COLLATE NOCASE, e.key
                LIMIT ? OFFSET ?""",
             whereParameters + listOf(exactValue, page.limit, page.offset)
-        ) { SearchHit(it.getString(1), it.getString(2), it.getString(3), it.getInt(4) == 1, it.getLong(5), it.getString(6)) }
+        ) { SearchHit(it.getString(1), it.getString(2), it.getString(3), it.getInt(4) == 1, it.getLong(5), it.getString(6), (it.getObject(7) as Number?)?.toLong()) }
         val next = page.offset + rows.size
         return SearchPage(total, page.offset, next.takeIf { rows.isNotEmpty() && it < total }, rows)
     }

@@ -72,7 +72,7 @@ internal class DependencyReader(private val connection: Connection) {
 
     /** The uses inside the code of [scope] whose entity is not its own, or was not decided, as [filter] keeps them. */
     private fun uses(scope: Scope, filter: DependencyFilter): List<Use> {
-        val files = filter.paths.fileCondition("o.file_id")
+        val files = filter.paths.fileCondition("o.file_id", onlyFilter = true)
         val inCode = if (scope.byDefinition) {
             """FROM occurrence d JOIN occurrence o ON o.file_id = d.file_id AND o.start_line BETWEEN d.start_line AND d.end_line
                WHERE d.entity_id IN (SELECT id FROM code) AND d.roles = 'DEFINITION'

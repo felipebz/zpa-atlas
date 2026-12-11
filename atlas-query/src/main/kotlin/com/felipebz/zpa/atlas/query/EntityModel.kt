@@ -22,7 +22,7 @@ data class FileParse(val path: String, val parseStatus: String)
 data class PackageUses(val entity: EntitySummary, val uses: Long, val topMember: EntitySummary?, val topMemberUses: Long)
 
 @Serializable
-data class SearchHit(val key: String, val kind: String, val display: String, val external: Boolean, val usages: Long, val name: String)
+data class SearchHit(val key: String, val kind: String, val display: String, val external: Boolean, val usages: Long, val name: String, val memberUsages: Long? = null)
 
 /** A page of entity search hits ([AtlasIndex.searchEntities]): [rows] from [offset] of the [total] that match; [nextOffset] is null on the last page. */
 @Serializable

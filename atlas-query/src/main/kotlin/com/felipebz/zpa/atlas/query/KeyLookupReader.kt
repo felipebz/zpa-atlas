@@ -6,11 +6,13 @@
 package com.felipebz.zpa.atlas.query
 
 import java.sql.Connection
+import java.util.*
 
 /**
  * The statements that look a table or view up by a set of its columns `K`: each table reference whose comparisons
  * (`sql_predicate`) cover `K` by equality, with the verdict of a second row with the same values ([KeyLookupVerdicts]).
- * A view's own columns are compared; the rows its query reads are not followed.
+ * A view's own columns are compared; the rows its query reads are not followed. A column that is an argument of a routine
+ * that is no Oracle built-in does not cover the key and is no join.
  */
 internal class KeyLookupReader(private val connection: Connection) {
     private class Key(val table: EntitySummary, val columns: List<Pair<Long, String>>, val from: String)
@@ -19,9 +21,19 @@ internal class KeyLookupReader(private val connection: Connection) {
         val block: Long, val column: Long, val operator: String, val negated: Boolean, val with: String, val other: Long?, val underOr: Boolean,
         val optional: Boolean, val functions: String?
     ) {
-        /** Equality, not negated, with something that is not the row's own column: it looks the row up. */
-        val covers get() = (operator == "EQUAL" || operator == "IN_LIST") && !negated && with != "SAME_ROW" && with != "NONE"
+        var throughRoutine = false
+
+        /**
+         * Equality, not negated, with something that is not the row's own column: it looks the row up. A column that is an
+         * argument of a routine that is no Oracle built-in is no lookup: the routine decides what the row is compared by.
+         */
+        val covers get() = (operator == "EQUAL" || operator == "IN_LIST") && !negated && with != "SAME_ROW" && with != "NONE" && !throughRoutine
     }
+
+    /** A call of a statement, as written (blanks left out, upper-cased unless quoted) and whether it is an Oracle built-in. */
+    private class Call(val name: String, val line: Int, val col: Int, val builtIn: Boolean)
+
+    private class Read(val statement: Long, val comparison: Comparison, val line: Int, val col: Int)
 
     /** A table reference: its statement and place, and the block of its first comparison, should no block hold the place. */
     private class Reference(
@@ -107,18 +119,8 @@ internal class KeyLookupReader(private val connection: Connection) {
     /** Every lookup of the table by `K`, by verdict, file and line. */
     private fun lookups(key: Key): List<Lookup> {
         val ids = key.columns.map { it.first }
-        val references = LinkedHashMap<Long, Reference>()
-        connection.query(
-            """SELECT p.source_occurrence_id, p.block_id, t.roles, c.entity_id, p.operator, p.negated, p.compared_with, p.other_entity_id,
-                      p.under_or, p.optional, p.column_functions, t.statement_id, t.start_line, t.start_col
-               FROM occurrence t JOIN sql_predicate p ON p.source_occurrence_id = t.id JOIN occurrence c ON c.id = p.column_occurrence_id
-               WHERE t.entity_id = (SELECT id FROM entity WHERE key = ?) AND c.entity_id IN (${ids.joinToString(",") { "?" }})
-               ORDER BY p.source_occurrence_id, c.start_line, c.start_col""", listOf(key.table.key) + ids
-        ) { rs ->
-            val reference = references.getOrPut(rs.getLong(1)) { Reference(rs.getLong(12), rs.getInt(13), rs.getInt(14), rs.getLong(2), rs.getString(3)) }
-            reference.comparisons += Comparison(rs.getLong(2), rs.getLong(4), rs.getString(5), rs.getInt(6) == 1, rs.getString(7),
-                rs.getLong(8).takeIf { !rs.wasNull() }, rs.getInt(9) == 1, rs.getInt(10) == 1, rs.getString(11))
-        }
+        val references = references(key, ids)
+
         val candidates = references.filterValues { reference -> reference.comparisons.any { it.covers } }
         val blocks = blocks(candidates.values.map { it.statement }.toSet())
         val byStatement = blocks.values.groupBy { it.statement }
@@ -136,7 +138,7 @@ internal class KeyLookupReader(private val connection: Connection) {
         val names = key.columns.toMap()
         return looked.map { (occurrence, reference) ->
             val own = owned.getValue(occurrence)
-            val best = ids.associateWith { column -> reference.comparisons.filter { it.column == column && it.covers && it.block == own.id }.minByOrNull { (if (it.underOr) 1 else 0) + (if (it.optional) 1 else 0) } }
+            val best = best(reference, own, ids)
             val covered = best.values.count { it != null }
             val full = covered == ids.size
             val target = TARGET_ROLES.any { it in reference.roles.split(',') }
@@ -153,6 +155,66 @@ internal class KeyLookupReader(private val connection: Connection) {
             )
             Lookup(row, decision.verdict, routine, occurrence)
         }.sortedWith(compareBy({ it.verdict.ordinal }, { it.row.path }, { it.row.line }, { it.order }))
+    }
+
+    /** The comparisons of [key]'s table by the columns [ids], by the reference that makes them, with the routine arguments marked. */
+    private fun references(key: Key, ids: List<Long>): LinkedHashMap<Long, Reference> {
+        val references = LinkedHashMap<Long, Reference>()
+        val read = ArrayList<Read>()
+        connection.query(
+            """SELECT p.source_occurrence_id, p.block_id, t.roles, c.entity_id, p.operator, p.negated, p.compared_with, p.other_entity_id,
+                      p.under_or, p.optional, p.column_functions, t.statement_id, t.start_line, t.start_col, c.start_line, c.start_col
+               FROM occurrence t JOIN sql_predicate p ON p.source_occurrence_id = t.id JOIN occurrence c ON c.id = p.column_occurrence_id
+               WHERE t.entity_id = (SELECT id FROM entity WHERE key = ?) AND c.entity_id IN (${ids.joinToString(",") { "?" }})
+               ORDER BY p.source_occurrence_id, c.start_line, c.start_col""", listOf(key.table.key) + ids
+        ) { rs ->
+            val reference = references.getOrPut(rs.getLong(1)) { Reference(rs.getLong(12), rs.getInt(13), rs.getInt(14), rs.getLong(2), rs.getString(3)) }
+            val comparison = Comparison(rs.getLong(2), rs.getLong(4), rs.getString(5), rs.getInt(6) == 1, rs.getString(7),
+                rs.getLong(8).takeIf { !rs.wasNull() }, rs.getInt(9) == 1, rs.getInt(10) == 1, rs.getString(11))
+            reference.comparisons += comparison
+            if (comparison.functions != null) read += Read(reference.statement, comparison, rs.getInt(15), rs.getInt(16))
+        }
+        markRoutineArguments(read)
+        return references
+    }
+
+    /** For each of the columns [ids], the comparison of [reference] in [own] that [shown] shows: the least conditional, then without functions. */
+    private fun best(reference: Reference, own: Block, ids: List<Long>): Map<Long, Comparison?> = ids.associateWith { column ->
+        reference.comparisons.filter { it.column == column && it.covers && it.block == own.id }
+            .minWithOrNull(compareBy({ (if (it.underOr) 1 else 0) + (if (it.optional) 1 else 0) }, { if (it.functions != null) 1 else 0 }))
+    }
+
+    /**
+     * Marks the comparisons in [read] whose column is an argument of a function that is not an Oracle built-in. A
+     * function's call is the nearest one of that name before the column in the same statement; it is a built-in when the
+     * index gives that reason for it (unresolved, or in code parsed only in part), and a routine of the code or the
+     * dictionary, or a name not known, when not.
+     */
+    private fun markRoutineArguments(read: List<Read>) {
+        if (read.isEmpty()) return
+        val calls = HashMap<Long, MutableList<Call>>()
+        for (chunk in read.map { it.statement }.distinct().chunked(500)) {
+            connection.query(
+                """SELECT s.id, o.written, o.status, o.reason, o.start_line, o.start_col FROM sql_statement s
+                   JOIN occurrence o ON o.file_id = s.file_id AND o.start_line BETWEEN s.start_line AND s.end_line AND o.statement_id = s.id
+                   WHERE s.id IN (${chunk.joinToString(",") { "?" }}) AND instr(',' || o.roles || ',', ',CALL,') > 0""", chunk
+            ) {
+                it.getLong(1) to Call(written(it.getString(2)), it.getInt(5), it.getInt(6), it.getString(4) == "ORACLE_BUILT_IN")
+            }.forEach { (statement, call) -> calls.getOrPut(statement) { ArrayList() } += call }
+        }
+        for (item in read) {
+            val here = calls[item.statement].orEmpty()
+            item.comparison.throughRoutine = item.comparison.functions!!.split(',').any { name ->
+                val call = here.filter { it.name == name && (it.line < item.line || it.line == item.line && it.col < item.col) }
+                    .maxWithOrNull(compareBy({ it.line }, { it.col }))
+                call == null || !call.builtIn
+            }
+        }
+    }
+
+    private fun written(text: String): String {
+        val name = text.filterNot { it.isWhitespace() }
+        return if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) name.substring(1, name.length - 1) else name.uppercase(Locale.ROOT)
     }
 
     /** How the column [name] is compared by [comparison], its name alone when not by equality. */

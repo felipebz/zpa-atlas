@@ -92,8 +92,9 @@ internal object McpToolTexts {
         "name (pack.run_job, tab.col, schema.tab.col). The entities named exactly as asked come first (for a dotted name, " +
         "those whose own name is its last part, under the parents it names), a database one before a Forms one, then " +
         "those of the indexed sources before the others, by name; exact true keeps those alone. A page at a time " +
-        "(nextOffset, absent on the last page); total counts every match. Each hit: key, kind, name, external (outside the indexed sources: dictionary only) and " +
-        "usages (its occurrences but definitions and declarations). It finds tables, views, columns, packages, " +
+        "(nextOffset, absent on the last page); total counts every match. Each hit: key, kind, name, external (outside the indexed sources: dictionary only), " +
+        "usages (uses of its own name: occurrences but definitions and declarations) and, for a package, type, table or view, " +
+        "memberUsages (uses of its members, counted alike; a package's callers are there). It finds tables, views, columns, packages, " +
         "procedures, functions, parameters, types, object type attributes, package variables and constants (a body's own " +
         "included), sequences, synonyms, triggers and Forms objects (modules, blocks, items, parameters, globals, " +
         "triggers, program units); a routine's own variables only with kind, or under their routine's dotted name. $KEYS"

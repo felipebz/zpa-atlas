@@ -121,15 +121,20 @@ internal class UsageReader(private val connection: Connection) {
     }
 
     fun values(key: String, paths: PathFilter = PathFilter()): List<ValueGroup>? {
-        val source = valueSource(key, paths) ?: return null
+        val statement = valuesStatement(key, paths) ?: return null
         val summaries = HashMap<Long, EntitySummary>()
         fun entityOf(id: Long?): EntitySummary? = id?.let { summaries.getOrPut(it) { summary(connection, it) } }
-        return connection.query(
+        return connection.query(statement.sql, statement.parameters) { ValueGroup(it.getString(1), it.getString(2), it.getLong(3), entityOf(longOrNull(it, 4)), it.getString(5), entityOf(longOrNull(it, 6)), it.getString(7)) }
+    }
+
+    /** The statement [values] runs; null when there is no entity [key]. */
+    internal fun valuesStatement(key: String, paths: PathFilter): Statement? = valueSource(key, paths)?.let { source ->
+        Statement(
             """SELECT value_kind, CASE WHEN value_kind IN ('BIND', 'EXPRESSION') THEN NULL ELSE value END AS shown, count(*) AS n,
                       entity_id, field, column_id, column_reason
                FROM (${source.sql}) GROUP BY value_kind, shown, entity_id, field, column_id, column_reason
                ORDER BY n DESC, value_kind, shown, entity_id, field, column_id, column_reason""", source.parameters
-        ) { ValueGroup(it.getString(1), it.getString(2), it.getLong(3), entityOf(longOrNull(it, 4)), it.getString(5), entityOf(longOrNull(it, 6)), it.getString(7)) }
+        )
     }
 
     /**
@@ -140,8 +145,18 @@ internal class UsageReader(private val connection: Connection) {
 
     /** [AtlasIndex.valueSites] after its checks. */
     fun valueSites(key: String, match: ValueMatch, after: Long?, limit: Int, paths: PathFilter = PathFilter()): OccurrencePage? {
-        val source = valueSource(key, paths) ?: return null
-        val hits = connection.query(
+        val statement = valueSitesStatement(key, match, paths) ?: return null
+        val hits = connection.query(statement.sql, statement.parameters) { Hit(it.getLong(1), it.getLong(2), false, false, roles(it.getString(3)), it.getString(4)) }
+        val remaining = hits.filter { after == null || it.id > after }
+        val page = remaining.take(limit)
+        val nextAfter = if (remaining.size > limit) page.last().id else null
+        return OccurrencePage(rows(connection, page), nextAfter, hits.size.toLong(),
+            Facets(tally(hits.flatMap { it.roles }), tally(hits.map { it.status })))
+    }
+
+    /** The statement [valueSites] runs; null when there is no entity [key]. */
+    internal fun valueSitesStatement(key: String, match: ValueMatch, paths: PathFilter): Statement? = valueSource(key, paths)?.let { source ->
+        Statement(
             """SELECT DISTINCT o.id, o.entity_id, o.roles, o.status FROM (${source.sql}) v JOIN occurrence o ON o.id = v.occurrence_id
                WHERE v.value_kind = ? AND (? OR v.value = ?)
                  AND CASE WHEN ? IS NULL THEN v.entity_id IS NULL ELSE v.entity_id IS (SELECT id FROM entity WHERE key = ?) END
@@ -150,12 +165,7 @@ internal class UsageReader(private val connection: Connection) {
                  AND v.column_reason IS ?
                ORDER BY o.id""", source.parameters + listOf(match.valueKind, match.anyValue, match.value) +
                 with(match.name) { listOf(entity, entity, field, column, column, columnReason) }
-        ) { Hit(it.getLong(1), it.getLong(2), false, false, roles(it.getString(3)), it.getString(4)) }
-        val remaining = hits.filter { after == null || it.id > after }
-        val page = remaining.take(limit)
-        val nextAfter = if (remaining.size > limit) page.last().id else null
-        return OccurrencePage(rows(connection, page), nextAfter, hits.size.toLong(),
-            Facets(tally(hits.flatMap { it.roles }), tally(hits.map { it.status })))
+        )
     }
 
     companion object {
@@ -205,16 +215,20 @@ internal class UsageReader(private val connection: Connection) {
               AND instr(',' || t.roles || ',', ',SQL_' || e.event || ',') > 0)"""
     }
 
-    /** The rows `(occurrence_id, value_kind, value, entity_id, field, column_id, column_reason)` of the values [values] reads for an entity. */
-    private class ValueSource(val sql: String, val parameters: List<Any?>)
+    /** A statement with its parameters. */
+    internal class Statement(val sql: String, val parameters: List<Any?>)
 
-    /** The values of the entity [key] by its kind, in the files [paths] keeps; null when there is no such entity. */
-    private fun valueSource(key: String, paths: PathFilter): ValueSource? = valueSource(key)?.let { source ->
-        val (condition, parameters) = paths.fileCondition("o.file_id") ?: return@let source
-        ValueSource("SELECT v.* FROM (${source.sql}) v JOIN occurrence o ON o.id = v.occurrence_id WHERE $condition", source.parameters + parameters)
+    /**
+     * The rows `(occurrence_id, value_kind, value, entity_id, field, column_id, column_reason)` of the values of the
+     * entity [key] by its kind, in the files [paths] keeps; null when there is no such entity. The files only drop rows
+     * of the values read: they never decide where the statement starts.
+     */
+    private fun valueSource(key: String, paths: PathFilter): Statement? = valueSource(key)?.let { source ->
+        val (condition, parameters) = paths.fileCondition("o.file_id", onlyFilter = true) ?: return@let source
+        Statement("SELECT v.* FROM (${source.sql}) v JOIN occurrence o ON o.id = v.occurrence_id WHERE $condition", source.parameters + parameters)
     }
 
-    private fun valueSource(key: String): ValueSource? {
+    private fun valueSource(key: String): Statement? {
         val (id, kind) = connection.query("SELECT id, kind FROM entity WHERE key = ?", listOf(key)) { it.getLong(1) to it.getString(2) }.singleOrNull() ?: return null
         return when (kind) {
             "PARAMETER" -> {
@@ -224,12 +238,12 @@ internal class UsageReader(private val connection: Connection) {
                        WHERE p.id = ?""", listOf(id)
                 ) { it.getLong(1) }
                 val ids = listOf(id) + twins
-                ValueSource("SELECT $VALUE_COLUMNS FROM call_argument WHERE parameter_entity_id IN (${ids.joinToString(",") { "?" }})", ids)
+                Statement("SELECT $VALUE_COLUMNS FROM call_argument WHERE parameter_entity_id IN (${ids.joinToString(",") { "?" }})", ids)
             }
             // The column's own writes, and the writes to every view column that reaches it by the kind of write
             // ([ViewWrite]): a MERGE column through every view, an INSERT column through the views that let an INSERT
             // through, and so on. A MERGE Oracle refuses ([refusedMerge]) writes nothing through the view.
-            "COLUMN" -> ValueSource(
+            "COLUMN" -> Statement(
                 """WITH RECURSIVE
                      reach_insert(id, base) AS (SELECT ?1, ?1 UNION ${writtenThroughViews("reach_insert", ViewWrite.INSERT)}),
                      reach_update(id, base) AS (SELECT ?1, ?1 UNION ${writtenThroughViews("reach_update", ViewWrite.UPDATE)}),
@@ -244,7 +258,7 @@ internal class UsageReader(private val connection: Connection) {
                                ELSE o.entity_id IN (SELECT id FROM reach_other) END
                           AND NOT ${refusedMerge("o")})""", listOf(id)
             )
-            else -> ValueSource("SELECT $VALUE_COLUMNS FROM call_argument WHERE 0", emptyList())
+            else -> Statement("SELECT $VALUE_COLUMNS FROM call_argument WHERE 0", emptyList())
         }
     }
 }

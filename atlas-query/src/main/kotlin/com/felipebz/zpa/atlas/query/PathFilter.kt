@@ -15,11 +15,16 @@ import java.sql.Connection
 data class PathFilter(val keep: List<String> = emptyList(), val leaveOut: List<String> = emptyList(), val path: String? = null) {
     val isEmpty: Boolean get() = keep.isEmpty() && leaveOut.isEmpty() && path == null
 
-    /** The condition that a file id [fileId] is of a file kept, with its parameters; null when the filter is empty. */
-    fun fileCondition(fileId: String): Pair<String, List<String>>? {
+    /**
+     * The condition that a file id [fileId] is of a file kept, with its parameters; null when the filter is empty.
+     * With [onlyFilter] the condition cannot be what a statement starts from (an index on the file id): it drops rows of
+     * what the statement reads by its other conditions, where the kept files alone would send it through every
+     * occurrence of every file kept.
+     */
+    fun fileCondition(fileId: String, onlyFilter: Boolean = false): Pair<String, List<String>>? {
         if (isEmpty) return null
         val (condition, parameters) = pathCondition("path")
-        return "$fileId IN (SELECT id FROM source_file WHERE $condition)" to parameters
+        return "${if (onlyFilter) "+" else ""}$fileId IN (SELECT id FROM source_file WHERE $condition)" to parameters
     }
 
     /** The paths of the indexed files kept; null when the filter is empty (every file). */

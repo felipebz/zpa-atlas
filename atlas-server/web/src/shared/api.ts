@@ -114,6 +114,7 @@ export interface SearchHit {
   external: boolean;
   usages: number;
   name: string;
+  memberUsages: number | null;
 }
 
 /** A page of entity search hits (`api/entities`): [rows] from [offset] of the [total] that match; [nextOffset] is null on the last page. */
