@@ -319,6 +319,8 @@ export interface ReferencingColumn {
   name: string;
   column: EntitySummary | null;
   references: string | null;
+  /** Its type as the index knows it; null when it does not. */
+  type: ColumnSize | null;
 }
 
 /** A foreign key that references a key of the page's relation or column; [references] names that key (`OWNER.NAME`), one of the page's keys. */
@@ -331,6 +333,19 @@ export interface ReferencingKey {
   enabled: boolean;
   deleteRule: string | null;
   references: string;
+  /** Listed by find_referencing_keys: 1 for a key of the entity asked about, 2 for a key of a level 1 table, …; null elsewhere. */
+  level: number | null;
+  /** The primary and unique keys of its table that hold its columns; null elsewhere. */
+  childKeys: ChildKey[] | null;
+}
+
+/** A primary or unique key of a referencing foreign key's table: [holds] `ALL` its columns, or `PART`, those in [inside]. */
+export interface ChildKey {
+  name: string;
+  kind: string;
+  columns: string[];
+  holds: string;
+  inside: string[] | null;
 }
 
 export interface EntityDetail {
@@ -530,6 +545,16 @@ export interface WrittenColumnsPage {
   /** Where the next page starts; null on the last. */
   nextOffset: number | null;
   notFollowed: { value: string; count: number }[];
+  /** The columns the column's foreign keys reference; null when it is in none. */
+  parents: ParentColumn[] | null;
+}
+
+/** A column a foreign key of the page's column references: by [foreignKey], the column it [references], and its type. */
+export interface ParentColumn {
+  foreignKey: string;
+  references: string | null;
+  column: EntitySummary | null;
+  type: ColumnSize | null;
 }
 
 /** How a place's target is declared, in the order the backend sorts places in. */
@@ -604,6 +629,8 @@ export interface ColumnPlace {
   reason: string | null;
   /** What the target means for the size compared. */
   verdict: Verdict;
+  /** The largest size S at which the place fits: FITS up to it; null when the verdict does not depend on S. */
+  fitsUpTo: number | null;
   /** Why the verdict is UNKNOWN when the target's declaration is known: a unit, a length or a kind that does not compare. */
   verdictReason: "UNIT_MISMATCH" | "OTHER_COLUMN_UNKNOWN" | "NO_LENGTH" | "OTHER_KIND" | null;
   /** The size compared: the target's own, or the other column's for ANCHORED_ELSEWHERE. */
@@ -696,6 +723,16 @@ export interface PlaceGroupsPage {
   groups: PlaceGroup[];
   nextOffset: number | null;
   groupsLeft: number;
+  /** How many places fit up to each size. */
+  fitsUpTo: SizeCount[];
+  /** The columns the column's foreign keys reference; null when it is in none. */
+  parents: ParentColumn[] | null;
+}
+
+/** How many places fit up to [size]. */
+export interface SizeCount {
+  size: number;
+  count: number;
 }
 
 /**
@@ -802,6 +839,8 @@ export interface GroupPage {
   dimensions: string[];
   groups: OccurrenceGroup[];
   totalGroups: number;
+  offset: number;
+  nextOffset: number | null;
 }
 
 /** A stored code, and whether only a later phase of the indexer produces it. */
@@ -824,6 +863,11 @@ export interface Codes {
   parseStatuses: Code[];
   /** What a second row with the same key does to a statement that looks the table up by it, in [KeyLookupRow.verdict]'s order. */
   lookupVerdicts: Code[];
+  relationKinds: Code[];
+  formsDataTypes: Code[];
+  formsItemKinds: Code[];
+  formsOperations: Code[];
+  formsOperationStates: Code[];
 }
 
 /** How one column of the key is compared by a lookup: its name alone when not by equality. */

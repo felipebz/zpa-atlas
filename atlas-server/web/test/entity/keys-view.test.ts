@@ -43,9 +43,9 @@ describe("referencingColumn", () => {
   // A referencing foreign key as "Referenced by" gives it: each column names the column it references.
   const referencing: ReferencingKey = {
     owner: "HR", name: "FK_LINES_ORDER", table: "HR.ORDER_LINES", relation: summary("HR.ORDER_LINES", "TABLE"), enabled: true,
-    deleteRule: "CASCADE", references: "HR.PK_ORDERS",
+    deleteRule: "CASCADE", references: "HR.PK_ORDERS", level: null, childKeys: null,
     columns: [["ORDER_ID", "ORDER_ID"], ["LINE_NO", "LINE_NO"]].map(([name, references]) =>
-      ({ name, column: summary("HR.ORDER_LINES." + name, "COLUMN"), references }))
+      ({ name, column: summary("HR.ORDER_LINES." + name, "COLUMN"), references, type: null }))
   };
 
   it("finds the foreign key's column that references the page's column, with its position", () => {

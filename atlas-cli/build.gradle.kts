@@ -49,6 +49,17 @@ tasks.test {
     useJUnitPlatform()
 }
 
+// A local install keeps the Forms readers and JDBC drivers of the checkout (`readers/*.jar`, `drivers/*.jar` at its root,
+// outside Git): installDist syncs the folder and would delete them. The distribution archives and the image never take them.
+tasks.installDist {
+    for (folder in listOf("readers", "drivers")) {
+        from(rootProject.layout.projectDirectory.dir(folder)) {
+            include("*.jar")
+            into(folder)
+        }
+    }
+}
+
 /**
  * `THIRD-PARTY.md`: every JAR of the distribution's `lib/` (the runtime classpath plus this project's JAR), with its
  * license and where its source code is, read from the Maven POMs (parents followed for inherited licenses and URLs).

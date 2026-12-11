@@ -38,6 +38,8 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // WebApiTypesTest compares the page's API types with the answers' classes.
+    inputs.file("web/src/shared/api.ts").withPropertyName("webApiTypes").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // ---- the web page: TypeScript modules in `web/`, bundled by Vite into the jar's `web/` folder ------------------------

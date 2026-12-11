@@ -14,7 +14,8 @@ export function loadCodes(): Promise<Codes> {
 /** The lists a page shows when the codes could not be read: every picker stays empty. */
 export const NO_CODES: Codes = {
   roles: [], statuses: [], entityKinds: [], unitKinds: [], origins: [], statementKinds: [], valueKinds: [], groupDimensions: [],
-  reasons: [], parseStatuses: [], lookupVerdicts: []
+  reasons: [], parseStatuses: [], lookupVerdicts: [], relationKinds: [], formsDataTypes: [], formsItemKinds: [], formsOperations: [],
+  formsOperationStates: []
 };
 
 /** The codes of [list], reserved ones included, in its order. */

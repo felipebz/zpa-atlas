@@ -62,7 +62,7 @@ function place(over: Partial<ColumnPlace>): ColumnPlace {
     container: summary("SHOP.PK_ORD.LOAD", "PROCEDURE"), targetWritten: "l_code", target: L_CODE, field: null,
     placeClass: "FIXED_SIZE", declaredType: "varchar2(12)", length: 12, unit: "CHAR", scale: null, typeSource: L_CODE,
     parameterMode: null, reason: null, functions: [], argumentOf: null, routine: null, callCount: null, callPath: null, callLine: null, concatenated: false,
-    verdict: "FITS", verdictReason: null, comparedSize: 12, comparedUnit: "CHAR", unitSource: "WRITTEN", unitCompiledIn: null, room: null, shown: null, ...over
+    verdict: "FITS", fitsUpTo: null, verdictReason: null, comparedSize: 12, comparedUnit: "CHAR", unitSource: "WRITTEN", unitCompiledIn: null, room: null, shown: null, ...over
   };
 }
 

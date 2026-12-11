@@ -16,7 +16,8 @@ const CODES: Codes = {
   groupDimensions: [code("ENTITY"), code("ROLE")],
   reasons: [code("NOT_IN_PROJECT")],
   parseStatuses: [code("OK"), code("RECOVERED")],
-  lookupVerdicts: [code("RAISES")]
+  lookupVerdicts: [code("RAISES")],
+  relationKinds: [], formsDataTypes: [], formsItemKinds: [], formsOperations: [], formsOperationStates: []
 };
 
 describe("codesOf", () => {
