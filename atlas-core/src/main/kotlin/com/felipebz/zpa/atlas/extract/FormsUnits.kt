@@ -47,6 +47,8 @@ internal class FormsUnits(
     fun units(root: AstNode) {
         for (child in root.children) {
             val unit = layout.unitAt(child.tokenLine)
+            // An item's Column Name is read only when Forms queries its block.
+            if (unit?.kind == FormsLayout.Kind.ITEM_COLUMN_EXPRESSION && !FormsDataBlocks.queries(layout, layout.blocks[unit.blockIndex])) continue
             when (child.type) {
                 PlSqlGrammar.RECOVERY -> recoveredRegion(child)
                 PlSqlGrammar.COMPILATION_UNIT -> walkUnit(child.firstChild, unit)
@@ -84,15 +86,16 @@ internal class FormsUnits(
 
     /**
      * One unit of the module: a trigger or a program unit, whose entity the module gives, defined by its code (a
-     * package specification declares it), with its parameters and declarations; or a record group query, an SQL
-     * statement. Its database names resolve as in an anonymous block: no enclosing package, the run's compilation schema.
+     * package specification declares it), with its parameters and declarations; or a record group query or the query of
+     * an item's Column Name (whose uses are the item's), an SQL statement. Its database names resolve as in an anonymous
+     * block: no enclosing package, the run's compilation schema.
      */
     private fun walkUnit(node: AstNode, unit: FormsLayout.Unit?) {
         val key = unit?.let { entities.keyOf(it) }
         val kind = when (unit?.kind) {
             FormsLayout.Kind.TRIGGER -> UnitKind.FORMS_TRIGGER
             FormsLayout.Kind.PROGRAM_UNIT -> UnitKind.FORMS_PROGRAM_UNIT
-            FormsLayout.Kind.RECORD_GROUP_QUERY -> UnitKind.SQL_STATEMENT
+            FormsLayout.Kind.RECORD_GROUP_QUERY, FormsLayout.Kind.ITEM_COLUMN_EXPRESSION -> UnitKind.SQL_STATEMENT
             null -> {
                 state.coverage += CoverageFact(
                     "FORMS_CODE_OUTSIDE_UNIT",
@@ -103,7 +106,7 @@ internal class FormsUnits(
         }
         val span = spanOf(node)
         val index = state.addUnit(UnitFact(kind, unit?.path.orEmpty(), key, span, schema), partial = false)
-        if (key != null) {
+        if (key != null && unit.kind != FormsLayout.Kind.ITEM_COLUMN_EXPRESSION) {
             val name = when (node.type) {
                 PlSqlGrammar.CREATE_PACKAGE, PlSqlGrammar.CREATE_PACKAGE_BODY -> node.getFirstChildOrNull(PlSqlGrammar.UNIT_NAME)
                 PlSqlGrammar.PROCEDURE_DECLARATION, PlSqlGrammar.FUNCTION_DECLARATION -> node.getFirstChildOrNull(

@@ -98,6 +98,11 @@ internal class FormsEntities(private val layout: FormsLayout) {
                     entity(EntityKind.FORMS_PROGRAM_UNIT, unit.path, unit.name, moduleKey)
                 }
                 FormsLayout.Kind.RECORD_GROUP_QUERY -> entity(EntityKind.FORMS_RECORD_GROUP, unit.path, unit.name, moduleKey)
+                FormsLayout.Kind.ITEM_COLUMN_EXPRESSION -> {
+                    // An item's Column Name: its uses are the item's, which has its object already.
+                    unitKeys[unit] = itemKeys[unit.blockIndex][unit.itemIndex]
+                    continue
+                }
             }
             unitKeys[unit] = key
             val unitKind = when (unit.programUnitKind) {

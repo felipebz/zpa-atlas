@@ -5,6 +5,7 @@
 
 package com.felipebz.zpa.atlas.extract
 
+import com.felipebz.zpa.atlas.forms.FormsBlock
 import com.felipebz.zpa.atlas.forms.FormsDataType
 import com.felipebz.zpa.atlas.forms.FormsLayout
 import com.felipebz.zpa.atlas.forms.FormsTriggerLevel
@@ -19,7 +20,10 @@ import java.util.*
  * An item on a column (a database item that holds a value, in a block on a table; its column is its `ColumnName`, else
  * its own name, and a `ColumnName` qualified by the block's source or DML target, `[schema.]table.column`, names that
  * column) reads its column of the source when the block queries, and writes the target's column of that name in the
- * inserts and updates the item allows. `DUAL` (or `SYS.DUAL`) is no table, as in SQL: a block on it uses nothing.
+ * inserts and updates the item allows. A `ColumnName` that is not a column name (`column`, `table.column`,
+ * `schema.table.column`) is an expression Forms puts in the select list of the block's query: its item stands for no
+ * column and writes nothing; what the expression names is read by its text in the module text ([FormsModuleText]).
+ * `DUAL` (or `SYS.DUAL`) is no table, as in SQL: a block on it uses nothing.
  *
  * The tables and columns resolve as the module's own SQL does: in the run's compilation schema, through synonyms,
  * against the dictionary. Each table is a `FORMS_BLOCK_TABLE` relation of its block (the source, and the target when
@@ -69,9 +73,7 @@ internal class FormsDataBlocks(layout: FormsLayout, entities: FormsEntities, pri
                 }
             }
             // The block's own transactional triggers, then the module's, which fire for every block without its own.
-            val replaced = layout.units.filter {
-                it.kind == FormsLayout.Kind.TRIGGER && (it.level == FormsTriggerLevel.BLOCK && it.owner == listOf(block.name.value) || it.level == FormsTriggerLevel.MODULE)
-            }.mapTo(HashSet()) { it.name.uppercase(Locale.ROOT) }
+            val replaced = replacedTriggers(layout, block)
             val query = source != null && block.queryAllowed && "ON-SELECT" !in replaced
             val insert = target != null && block.insertAllowed && "ON-INSERT" !in replaced
             val update = target != null && block.updateAllowed && "ON-UPDATE" !in replaced
@@ -87,8 +89,8 @@ internal class FormsDataBlocks(layout: FormsLayout, entities: FormsEntities, pri
                 val itemKey = entities.itemKeys[index][position]
                 var column: ResolvedColumn? = null
                 var targetColumn: ResolvedColumn? = null
-                if (source != null && item.database && item.kind.holdsValue) {
-                    val written = item.columnName.ifBlank { item.name.value }
+                val written = item.columnName.ifBlank { item.name.value }
+                if (source != null && item.database && item.kind.holdsValue && isColumnName(written)) {
                     val name = columnOf(written, listOfNotNull(sourceName?.let { it to source }, targetName?.let { it to target }))
                     column = resolver.resolveColumn(source, name).also { relations += RelationFact(itemKey, RelationKind.FORMS_ITEM_COLUMN, it.entityKey!!) }
                     if (target != null && target.entityKey != source.entityKey && (item.insertAllowed || item.updateAllowed)) {
@@ -132,14 +134,33 @@ internal class FormsDataBlocks(layout: FormsLayout, entities: FormsEntities, pri
 
         private val SIMPLE_NAME = Regex("[A-Za-z][A-Za-z0-9_$#]*")
 
+        /** Whether Forms queries [block] of [layout] by itself: a block on a table that allows queries, without an `ON-SELECT` trigger. */
+        fun queries(layout: FormsLayout, block: FormsBlock): Boolean =
+            queriedTable(block) != null && block.queryAllowed && "ON-SELECT" !in replacedTriggers(layout, block)
+
+        /** The table a database [block] queries, as it writes it: null when its source is not a table name, or is `DUAL`. */
+        fun queriedTable(block: FormsBlock): WrittenRelation? =
+            if (block.database && block.source.type == FormsDataType.TABLE && block.source.name.isNotBlank()) written(block.source.name)?.takeUnless { it.isDual } else null
+
+        /**
+         * Whether [text] is a column name, `column`, `table.column` or `schema.table.column`, each part plain (its letters
+         * those of the database character set, as Oracle allows) or quoted, with blanks around a dot as SQL allows.
+         */
+        fun isColumnName(text: String): Boolean = split(text)?.let { parts -> parts.size in 1..3 && parts.all(::isColumnPart) } == true
+
+        /** The transactional triggers that replace what Forms does for [block]: its own, then the module's, which fire for every block without its own. */
+        private fun replacedTriggers(layout: FormsLayout, block: FormsBlock): Set<String> = layout.units.filter {
+            it.kind == FormsLayout.Kind.TRIGGER && (it.level == FormsTriggerLevel.BLOCK && it.owner == listOf(block.name.value) || it.level == FormsTriggerLevel.MODULE)
+        }.mapTo(HashSet()) { it.name.uppercase(Locale.ROOT) }
+
         /**
          * The column an item's Column Name names, normalized: a name qualified by the block's source or DML target
-         * (`[schema.]table.column`, the table as the block writes it or as it resolved) is that table's column; any
-         * other text is taken whole, as one name.
+         * (`[schema.]table.column`, the table as the block writes it or as it resolved) is that table's column; another
+         * name is taken whole, as one name.
          */
         fun columnOf(text: String, tables: List<Pair<WrittenRelation, ResolvedRelation?>>): String {
-            val parts = split(text) ?: return normalizeIdentifier(text)
-            if (parts.size !in 2..3 || parts.any { !isName(it) }) return normalizeIdentifier(text)
+            val parts = split(text)?.map(String::trim) ?: return normalizeIdentifier(text)
+            if (parts.size !in 2..3 || parts.any { !isColumnPart(it) }) return normalizeIdentifier(text)
             val schema = parts.getOrNull(parts.size - 3)?.let(::normalizeIdentifier)
             val table = normalizeIdentifier(parts[parts.size - 2])
             val qualifies = tables.any { (written, resolved) ->
@@ -209,5 +230,9 @@ internal class FormsDataBlocks(layout: FormsLayout, entities: FormsEntities, pri
 
         private fun isName(part: String) =
             part.matches(SIMPLE_NAME) || part.length > 2 && part.startsWith('"') && part.endsWith('"') && part.indexOf('"', 1) == part.length - 1
+
+        private val NATIONAL_NAME = Regex("\\p{L}[\\p{L}\\p{N}_$#]*")
+
+        private fun isColumnPart(part: String) = part.trim().let { it.matches(NATIONAL_NAME) || isName(it) }
     }
 }

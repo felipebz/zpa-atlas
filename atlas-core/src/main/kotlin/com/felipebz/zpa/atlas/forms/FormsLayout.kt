@@ -6,9 +6,9 @@
 package com.felipebz.zpa.atlas.forms
 
 import com.felipebz.zpa.metadata.Block
-import com.felipebz.zpa.metadata.FormsItem as ZpaFormsItem
 import com.felipebz.zpa.metadata.FormsMetadata
 import com.felipebz.zpa.metadata.FormsParameter
+import com.felipebz.zpa.metadata.FormsItem as ZpaFormsItem
 
 /**
  * What the walk of a module's text needs of the module besides the text: its name, blocks (with their items and data
@@ -27,16 +27,17 @@ internal class FormsLayout(
     /** The module's parameters. */
     val parameters: List<FormsModuleParameter> = emptyList()
 ) {
-    enum class Kind { TRIGGER, PROGRAM_UNIT, RECORD_GROUP_QUERY }
+    enum class Kind { TRIGGER, PROGRAM_UNIT, RECORD_GROUP_QUERY, ITEM_COLUMN_EXPRESSION }
 
     /**
      * One unit of the text: its [kind], [path] and [name], the objects it is on below the module ([owner], a trigger's),
      * a trigger's [level], a program unit's [programUnitKind], its lines (the header line first) and the lines of its own
-     * text ([FormsModuleText.Unit.codeFirstLine]).
+     * text ([FormsModuleText.Unit.codeFirstLine]); an item's Column Name, its block's and its own indexes.
      */
     class Unit(
         val kind: Kind, val path: String, val name: String, val owner: List<String>, val level: FormsTriggerLevel?,
-        val programUnitKind: FormsProgramUnitKind?, val firstLine: Int, val lastLine: Int, val codeFirstLine: Int, val codeLastLine: Int
+        val programUnitKind: FormsProgramUnitKind?, val firstLine: Int, val lastLine: Int, val codeFirstLine: Int, val codeLastLine: Int,
+        val blockIndex: Int = -1, val itemIndex: Int = -1
     )
 
     fun metadata(): FormsMetadata = FormsMetadata().also { metadata ->
@@ -69,6 +70,12 @@ internal class FormsLayout(
             module.blocks,
             module.libraries.map { it.name.value },
             text.units.map { unit ->
+                if (unit.codeIndex < 0) {
+                    val block = module.blocks[unit.blockIndex]
+                    val item = block.items[unit.itemIndex]
+                    return@map Unit(Kind.ITEM_COLUMN_EXPRESSION, unit.path, item.name.value, listOf(block.name.value, item.name.value), null, null,
+                        unit.firstLine, unit.lastLine, unit.codeFirstLine, unit.codeLastLine, unit.blockIndex, unit.itemIndex)
+                }
                 when (val code = module.code[unit.codeIndex]) {
                     is FormsTrigger -> Unit(Kind.TRIGGER, unit.path, code.name.value, code.owner, code.level, null, unit.firstLine, unit.lastLine,
                         unit.codeFirstLine, unit.codeLastLine)
