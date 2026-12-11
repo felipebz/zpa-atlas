@@ -145,10 +145,10 @@ internal object McpToolTexts {
             "UNKNOWN, OWN_SIZE without S; ANCHORED_ELSEWHERE (other column's %TYPE, typeSource): its size vs S (none: " +
             "FITS), FOLLOWS in growing (together: find_written_columns' set and the asked column, places too: alsoReads, " +
             "sharedPlaces, together); NO_SIZE (NUMBER, CLOB, DATE): FITS; ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor " +
-            "record): FOLLOWS; CALLER_DECIDES (OUT, IN OUT parameter: callers' arguments: rows; callersNotFollowed " +
+            "record): FOLLOWS; CALLER_DECIDES (OUT, IN OUT parameter of no size: callers' arguments: rows; callersNotFollowed " +
             "FORMS_CODE: a call binds none; find_usages on its container): CALLER_DECIDES; UNKNOWN (reason): UNKNOWN. " +
-            "verdict: SMALLER (< S; number to text, Forms number item: < chars S needs (+ point, scale; a minus sign not " +
-            "counted)), MASKED (fits; mask: maskDigits < S), FITS (>= S, or SUBSTR keeps fit), UNKNOWN, verdictReason " +
+            "verdict: SMALLER (< S; number to text, Forms number: < chars S needs (+ point, scale; a minus sign not " +
+            "counted)), MASKED (fits; maskDigits < S), FITS (>= S, or SUBSTR keeps fit), UNKNOWN, verdictReason " +
             "UNIT_MISMATCH (< 4 bytes/CHAR), OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (text to number). source: " +
             "SELECT_INTO, FETCH, RETURNING, ASSIGNMENT, OUT_ARGUMENT, IN_ARGUMENT (argumentOf, routine; callCount, one at " +
             "callPath:callLine), RETURNED (callCount), BLOCK_QUERY (Forms item, no line). line (where it lands), " +

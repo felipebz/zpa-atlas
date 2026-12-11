@@ -7,6 +7,7 @@ package com.felipebz.zpa.atlas.index
 
 import com.felipebz.zpa.api.project.ProjectExternalRelation
 import com.felipebz.zpa.atlas.dictionary.AtlasDictionary
+import com.felipebz.zpa.atlas.dictionary.ColumnDatatypes
 import com.felipebz.zpa.atlas.extract.exact
 import com.felipebz.zpa.atlas.model.*
 import java.util.*
@@ -33,7 +34,11 @@ internal object ColumnPlaces {
         for (entity in globalEntities) kinds.putIfAbsent(entity.key, entity.kind)
         facts.forEach { file -> for (entity in file.entities) kinds.putIfAbsent(entity.key, entity.kind) }
         val relationColumns = resolved.mapValues { (key, relation) -> relation.rowFields.sortedBy { it.position.asInt }.map { "$key.${it.name.exact()}" } }
-        val types = PlaceTypes(facts, kinds, relationColumns)
+        val dictionaryTexts = HashMap<String, String>()
+        for ((key, relation) in resolved) for (column in relation.columns) column.datatype.ifPresent {
+            dictionaryTexts["$key.${column.name.exact()}"] = ColumnDatatypes.text(it)
+        }
+        val types = PlaceTypes(facts, kinds, relationColumns, dictionaryTexts)
         val direct = DirectPlaces(types, PlaceLengths(facts, types, dictionary.lengthSemantics, lengthSemantics))
         val places = HashMap<String, List<ColumnPlaceFact>>()
         val placesLeftOut = HashMap<String, Map<String, Int>>()

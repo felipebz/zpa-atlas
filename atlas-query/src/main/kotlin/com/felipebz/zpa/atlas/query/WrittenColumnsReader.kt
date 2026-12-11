@@ -159,7 +159,7 @@ internal class WrittenColumnsReader(
     /** A place of the column: its target and field, and what the value goes through on the way. */
     private class Place(
         val column: Long, val target: Long?, val targetKey: String?, val targetKind: String?, val field: String?, val placeClass: String,
-        val functions: List<String>, val concatenated: Boolean, val kept: Kept?
+        val functions: List<String>, val concatenated: Boolean, val kept: Kept?, val parameter: Boolean
     ) {
         val changed: Boolean get() = functions.isNotEmpty() || concatenated
     }
@@ -192,7 +192,7 @@ internal class WrittenColumnsReader(
 
         fun links(): List<Link> {
             notFollowed.mergeCount(NotFollowed.TARGET_NOT_KNOWN, places.count { it.target == null })
-            notFollowed.mergeCount(NotFollowed.CALLERS_NOT_FOLLOWED, places.count { it.placeClass == "CALLER_DECIDES" && it.targetKey?.let { key -> key.startsWith("forms:") && formsCallers.notFollowed(key) } == true })
+            notFollowed.mergeCount(NotFollowed.CALLERS_NOT_FOLLOWED, places.count { it.parameter && it.targetKey?.let { key -> key.startsWith("forms:") && formsCallers.notFollowed(key) } == true })
             val candidates = own() + throughTargets() + recordFields() + throughParameters(targets, byTarget, viewed, doubts, notFollowed, ::viaView) +
                 formsBlocks(targets.filter { target -> byTarget[target]?.first()?.targetKind == "FORMS_ITEM" }, byTarget, doubts, ::viaView) +
                 expressions(viewed, targets, byTarget, doubts, notFollowed, ::viaView)
@@ -540,12 +540,12 @@ internal class WrittenColumnsReader(
 
     private fun places(columns: Set<Long>): List<Place> = columns.toList().chunked(CHUNK).flatMap { chunk ->
         connection.query(
-            """SELECT p.column_id, p.target_entity_id, t.key, t.kind, p.field, p.class, p.functions, p.concatenated, p.kept_length, p.kept_unit, p.skipped, p.skipped_unit
+            """SELECT p.column_id, p.target_entity_id, t.key, t.kind, p.field, p.class, p.functions, p.concatenated, p.kept_length, p.kept_unit, p.skipped, p.skipped_unit, p.parameter_mode
                FROM column_place p LEFT JOIN entity t ON t.id = p.target_entity_id WHERE p.column_id IN (${marks(chunk)})""", chunk
         ) { rs ->
             val kept = Kept(longOrNull(rs, 9)?.toInt(), rs.getString(10), longOrNull(rs, 11)?.toInt(), rs.getString(12)).takeIf { it.length != null || it.skipped != null }
             Place(rs.getLong(1), longOrNull(rs, 2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6),
-                rs.getString(7)?.split(',').orEmpty(), rs.getInt(8) == 1, kept)
+                rs.getString(7)?.split(',').orEmpty(), rs.getInt(8) == 1, kept, rs.getString(13) != null)
         }
     }
 

@@ -30,6 +30,9 @@ import kotlin.collections.ArrayDeque
  * argument an `OUT` parameter gave it) goes on to where the routine writes it: what it returns, its own `OUT`
  * parameters.
  *
+ * A function whose return type keeps a numeric precision ([PlaceTypes.keepsNumericPrecision]) has a place of the column
+ * at each `RETURN` statement the value reaches ([DirectPlaces.returned]): the value is passed back to the calls as well.
+ *
  * What is not followed is counted by shape, in the file of the call or of the routine's statement: the routine not
  * decided (`ARGUMENT_ROUTINE_UNDECIDED`), outside the index ([PlaceShapes.ARGUMENT_ROUTINE_OUTSIDE]: a call the
  * dictionary resolves, a routine whose body the sources do not have, or one whose body is not PL/SQL), the argument
@@ -166,6 +169,7 @@ internal class RoutineFlow(
     /** The calls each place of a function's result was written by: another call of it into the same target counts once more. */
     private val placedCalls = HashMap<PlaceKey, MutableSet<SourceSpan?>>()
     private val outPlaced = HashSet<PlaceKey>()
+    private val returnPlaced = HashSet<PlaceKey>()
     private val counted = HashSet<Site>()
     private val notFollowedOut = HashSet<PlaceKey>()
     private val notFollowed = HashSet<PlaceKey>()
@@ -337,7 +341,7 @@ internal class RoutineFlow(
     private fun follow(path: String, place: ColumnPlaceFact, entries: Collection<Entry?>) {
         val parameter = place.targetKey ?: place.localParameter
         if (parameter == null) {
-            // A CALLER_DECIDES place whose parameter can be told neither by its entity nor by its declaration.
+            // An OUT parameter place whose parameter can be told neither by its entity nor by its declaration.
             if (notFollowedOut.add(placeKey(path, place))) count(path, PlaceShapes.OUT_PARAMETER_NOT_FOLLOWED)
             return
         }
@@ -393,7 +397,7 @@ internal class RoutineFlow(
     private fun enterFound() {
         for ((path, list) in found) for (place in list) {
             held(path, null, place, null, null, emptyList())
-            if (place.placeClass == PlaceClass.CALLER_DECIDES) follow(path, place, listOf(null))
+            if (place.parameterMode != null) follow(path, place, listOf(null))
         }
     }
 
@@ -437,6 +441,7 @@ internal class RoutineFlow(
         val returns = reached.parameter.endsWith(".$RETURN")
         // A function's result passed to a parameter: that call is the one that passes the column.
         val calls = if (returns && !next.endsWith(".$RETURN")) listOf(path to flow) else reached.calls
+        if (next.endsWith(".$RETURN") && isDefined(next)) returnPlace(path, flow, next, reached.column, functions)
         // A cycle (a routine passing its parameter to itself, a function returning its own result) only
         // wraps the value in more functions on each turn: what it reaches, the path without it reached.
         val again = if (isDefined(next)) previous.at(next) else null
@@ -467,6 +472,18 @@ internal class RoutineFlow(
         }
     }
 
+    /**
+     * The place of the column at the `RETURN` statement [flow] of [path], in the function whose result is [returned]: its
+     * return type keeps a numeric precision, which Oracle checks the value against as it does for a variable. Once per
+     * statement, column and functions, however many calls or returns bring the value there; the value is passed back to
+     * the calls as before. A nested function has no entity: none.
+     */
+    private fun returnPlace(path: String, flow: IntoFact, returned: String, column: String, functions: List<String>) {
+        val function = flow.containerKey?.takeIf { '|' !in returned } ?: return
+        if (!returnPlaced.add(placeKey(path, flow.targets.single().span, column, functions))) return
+        direct.returned(path, flow, function, returned, column, functions)?.let { places.getOrPut(path) { ArrayList() } += it }
+    }
+
     /** [flow] of [path] writing the value [reached] has, through [functions], into its target, as [along] takes it: a place. */
     private fun intoTarget(
         path: String,
@@ -487,7 +504,7 @@ internal class RoutineFlow(
             functions,
             key
         )
-        if (place.placeClass == PlaceClass.CALLER_DECIDES) follow(path, place, listOf(entry))
+        if (place.parameterMode != null) follow(path, place, listOf(entry))
         held(path, flow, place, entry, previous, if (returns) listOf(path to flow) else reached.calls)
     }
 
@@ -602,7 +619,7 @@ internal class RoutineFlow(
         }
         val place = direct.place(path, into, target, null, column, functions)
         if (outPlaced.add(placeKey(path, place))) places.getOrPut(path) { ArrayList() } += place
-        if (place.placeClass == PlaceClass.CALLER_DECIDES) follow(
+        if (place.parameterMode != null) follow(
             path,
             place,
             back.mapTo(LinkedHashSet()) { it?.entry })

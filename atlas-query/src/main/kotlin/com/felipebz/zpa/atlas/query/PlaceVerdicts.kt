@@ -16,7 +16,7 @@ package com.felipebz.zpa.atlas.query
  *   separator than `S`: Forms shows such a value as `######`;
  * - [FITS]: it is `S` or more, or the target's type has no size (`CLOB`, `NUMBER` without precision, `DATE`), or it holds
  *   all that `SUBSTR` or `SUBSTRB` keep of the value ([Kept]);
- * - [CALLER_DECIDES]: an `OUT` or `IN OUT` parameter, whose callers' arguments hold the value;
+ * - [CALLER_DECIDES]: an `OUT` or `IN OUT` parameter whose type keeps no size, whose callers' arguments hold the value;
  * - [UNKNOWN]: the target's type is not known, or its size does not compare with `S` ([VerdictReason]);
  * - [FOLLOWS]: anchored to the column itself;
  * - [OWN_SIZE]: a size of its own, with no `S` to compare it with (the column's size is not known and none was given).

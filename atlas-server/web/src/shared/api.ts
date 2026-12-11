@@ -610,7 +610,7 @@ export interface ColumnPlace {
   scale: number | null;
   /** The entity whose declaration decides the type: the column an anchor ends at, or the variable, field or type that writes the size. */
   typeSource: EntitySummary | null;
-  /** `OUT` or `IN OUT` for a parameter target (CALLER_DECIDES): each caller's argument decides its type and size. */
+  /** `OUT` or `IN OUT` for a parameter target: each caller's argument holds the value too, and decides its type and size when the class is CALLER_DECIDES. */
   parameterMode: string | null;
   /** The value functions the column is read through, outer first (`NVL`; `UPPER`, `TRIM`); empty when read directly. */
   functions: string[];
@@ -652,7 +652,7 @@ export interface ColumnPlace {
   code?: CodeAt | null;
   /** Likewise for [callLine]. */
   callCode?: CodeAt | null;
-  /** For a CALLER_DECIDES place whose callers are not all listed: why (FORMS_CODE, a call of its Forms routine binds no argument); null where they are. */
+  /** For a parameter place ([parameterMode]) whose callers are not all listed: why (FORMS_CODE, a call of its Forms routine binds no argument); null where they are. */
   callersNotFollowed?: "FORMS_CODE" | null;
   /** For a Forms numeric item with a format mask the index reads: the digits it shows before the decimal separator. */
   maskDigits?: number | null;

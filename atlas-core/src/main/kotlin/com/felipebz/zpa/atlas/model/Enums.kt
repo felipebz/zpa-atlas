@@ -264,8 +264,9 @@ enum class KeyKind(val constraintType: String) : StoredEnum {
 /**
  * How the PL/SQL target a column's value is read into is declared ([com.felipebz.zpa.atlas.index.ColumnPlaces]), in
  * the order a page lists them: [FIXED_SIZE] a length or precision of its own (or a
- * predefined bounded type, `PLS_INTEGER`), [UNKNOWN] not decided, [CALLER_DECIDES] an `OUT` or `IN OUT` parameter, whose
- * callers' arguments hold the value, [ANCHORED_ELSEWHERE] anchored to another column, [NO_SIZE] a type without a size
+ * predefined bounded type, `PLS_INTEGER`), [UNKNOWN] not decided, [CALLER_DECIDES] an `OUT` or `IN OUT` parameter whose
+ * type keeps no size (a character or raw type, `NUMBER` without precision), whose callers' arguments hold the value (a
+ * parameter whose type keeps a numeric precision is classed by its type, as a variable is), [ANCHORED_ELSEWHERE] anchored to another column, [NO_SIZE] a type without a size
  * (`NUMBER`, `CLOB`, `DATE`), [ANCHORED_TO_COLUMN] anchored to the column itself (`%TYPE`, a `%ROWTYPE` of its table, a
  * cursor record over it, or an anchor to something so anchored).
  */
@@ -291,7 +292,9 @@ enum class UnitSource : StoredEnum {
 
 /**
  * What reads a column's value into a PL/SQL target: `SELECT … INTO`, `FETCH … INTO`, `RETURNING … INTO`, or an
- * assignment `target := r.f` of a field of a row record (a cursor `FOR` loop record or a `%ROWTYPE` variable).
+ * assignment `target := r.f` of a field of a row record (a cursor `FOR` loop record or a `%ROWTYPE` variable), or the
+ * `RETURN` of a function, whose return type keeps a numeric precision, giving back a value a column holds (an assignment
+ * to the function's result: the target is the function, written `RETURN`).
  */
 enum class PlaceSource : StoredEnum {
     SELECT_INTO,

@@ -439,7 +439,7 @@ export default {
   "places.verdictTitle.FITS": "Recebe um valor de {size}: tamanho {size} ou maior, sem limite de tamanho, ou espaço para tudo o que o SUBSTR deixa do valor.",
   "places.classTitle.FIXED_SIZE": "Tem tamanho ou precisão próprios.",
   "places.classTitle.UNKNOWN": "O índice não soube dizer o tipo ou o tamanho do destino.",
-  "places.classTitle.CALLER_DECIDES": "Um parâmetro OUT ou IN OUT: o valor vai para o argumento de cada chamada, cuja declaração decide o tipo e o tamanho.",
+  "places.classTitle.CALLER_DECIDES": "Um parâmetro OUT ou IN OUT cujo tipo não tem tamanho próprio: o valor vai para o argumento de cada chamada, cuja declaração decide o tipo e o tamanho.",
   "places.classTitle.ANCHORED_TO_COLUMN": "Ancorado nesta coluna (%TYPE, %ROWTYPE ou registro de CURSOR): o seu tipo segue a coluna.",
   "places.verdictReason.UNIT_MISMATCH": "a coluna conta caracteres, o destino conta bytes",
   "places.verdictReason.OTHER_COLUMN_UNKNOWN": "o tamanho da outra coluna não é conhecido",
@@ -519,6 +519,7 @@ export default {
     other: "por {functions}: pode ser lido outro argumento no lugar, e no máximo {count} bytes do valor"
   },
   "places.parameter": "parâmetro {mode}: o argumento de cada chamada decide o tipo e o tamanho",
+  "places.parameterHolds": "parâmetro {mode}: o argumento de cada chamada também recebe o valor",
   "places.typeSource.anchor": "ancorado em {source}",
   "places.typeSource.size": "tamanho escrito em {source}",
   "places.typeSource.type": "tipo declarado em {source}",

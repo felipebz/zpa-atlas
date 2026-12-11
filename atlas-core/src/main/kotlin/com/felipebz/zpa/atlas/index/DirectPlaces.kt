@@ -261,11 +261,12 @@ internal class DirectPlaces(private val types: PlaceTypes, private val lengths: 
             reason = target.reason ?: "TARGET_UNDECIDED"
         )
         else types.classify(node, column, 0)
-        // The parameter itself, not a field or an element of it, whose type is the caller's argument's.
+        // The parameter itself, not a field or an element of it. Its size is the caller's argument's, except a numeric
+        // precision its type keeps: Oracle raises on a value that has more digits, as for a variable of that type.
         val mode = (node as? Node.Shape)?.shape.let { it as? TypeShape.OutParameter }
             ?.takeIf { field == null && target.path.isEmpty() && !target.element && !into.bulk }?.mode
-        val placeClass = if (mode != null) PlaceClass.CALLER_DECIDES else decision.placeClass
-        val sized = mode == null
+        val sized = mode == null || types.keepsNumericPrecision(decision)
+        val placeClass = if (sized) decision.placeClass else PlaceClass.CALLER_DECIDES
         val unit = if (sized) lengths.unitOf(decision, path, into.unitIndex) else LengthUnit(null)
         // The type source is another entity whose declaration decides the type; the target's own declaration is not repeated.
         return ColumnPlaceFact(
@@ -298,6 +299,51 @@ internal class DirectPlaces(private val types: PlaceTypes, private val lengths: 
     }
 
     /**
+     * The place of [column] at the `RETURN` statement [into] of the file [path], in the function [function] (its entity
+     * key) whose return type is declared under [returnKey]. A function's result is checked against the precision its
+     * return type keeps, as a variable of that type is: the place is the function's, as the type decides it. Null when
+     * the return type keeps no numeric precision (character, raw, `NUMBER` without precision, a type not known).
+     */
+    fun returned(
+        path: String,
+        into: IntoFact,
+        function: String,
+        returnKey: String,
+        column: String,
+        functions: List<String>
+    ): ColumnPlaceFact? {
+        val shape = types.shapeOf(returnKey) ?: return null
+        val decision = types.classify(Node.Shape(shape, null), column, 0)
+        if (!types.keepsNumericPrecision(decision)) return null
+        val unit = lengths.unitOf(decision, path, into.unitIndex)
+        return ColumnPlaceFact(
+            into.unitIndex,
+            into.containerKey,
+            into.statementLocalId,
+            into.targets.single().span,
+            column,
+            PlaceSource.ASSIGNMENT,
+            false,
+            function,
+            RETURN_WRITTEN,
+            null,
+            decision.placeClass,
+            null,
+            decision.length,
+            unit.unit,
+            decision.scale,
+            decision.source?.takeIf { it != function },
+            null,
+            decision.reason,
+            functions,
+            unitSource = unit.source,
+            unitCompiledIn = unit.compiledIn,
+            number = decision.number,
+            maskDigits = decision.maskDigits
+        )
+    }
+
+    /**
      * The shape a FETCH whose cursor's query is not known is counted under, by the cursor: `_STRONG` for a variable of
      * a `REF CURSOR` type with `RETURN` (its own entity [cursorKey], or the type the extraction found), else what the
      * extraction told ([IntoFact.cursorKind]: opened in the routine, or a parameter), else `_OTHER`.
@@ -317,6 +363,9 @@ internal class DirectPlaces(private val types: PlaceTypes, private val lengths: 
 
     companion object {
         private const val STRONG = "STRONG"
+
+        /** What a function's return place is written as: the keyword of the statement that gives the value back. */
+        private const val RETURN_WRITTEN = "RETURN"
 
         private const val FUNCTION_RESULT = "FUNCTION_RESULT"
         private const val SEVERAL_COLUMNS = "SEVERAL_COLUMNS"

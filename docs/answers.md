@@ -53,7 +53,7 @@ declared. The declaration says whether the target changes with the column or kee
 | Anchored elsewhere | `l_code customers.code%type` | Follows another column. |
 | Fixed size | `l_code varchar2(12)` | Written on its own, with a size. |
 | No size | `NUMBER`, `DATE`, `CLOB` | Written on its own, without a size. |
-| Caller decides | an `OUT` parameter | Each caller's variable decides; those are listed too. |
+| Caller decides | an `OUT` parameter of a type with no size, such as `VARCHAR2` or `%TYPE` of a text column | Each caller's variable decides; those are listed too. An `OUT` parameter whose type keeps a numeric precision is classed by its type, and its callers' variables are listed too. |
 | Unknown | | Atlas could not tell; the reason says why. |
 
 ![A column's Read into section](images/read-into.png)

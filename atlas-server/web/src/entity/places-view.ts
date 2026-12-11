@@ -190,9 +190,13 @@ export function roomText(say: Say, place: Pick<ColumnPlace, "concatenated" | "ro
   return place.concatenated && place.room !== null ? say("places.room", { count: place.room }) : null;
 }
 
-/** What an `OUT` or `IN OUT` parameter target leaves to its callers, in words; null for any other target. */
-export function parameterText(say: Say, place: Pick<ColumnPlace, "parameterMode">): string | null {
-  return place.parameterMode === null ? null : say("places.parameter", { mode: place.parameterMode });
+/**
+ * What an `OUT` or `IN OUT` parameter target leaves to its callers, in words; null for any other target. Its callers'
+ * arguments decide its size unless its type keeps one of its own (a numeric precision), which the place's class then says.
+ */
+export function parameterText(say: Say, place: Pick<ColumnPlace, "parameterMode" | "placeClass">): string | null {
+  if (place.parameterMode === null) return null;
+  return say(place.placeClass === "CALLER_DECIDES" ? "places.parameter" : "places.parameterHolds", { mode: place.parameterMode });
 }
 
 /** That the column's value was concatenated into the target with other text; null when it lands alone. */

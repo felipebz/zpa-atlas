@@ -288,7 +288,7 @@ internal class PlaceReader(private val connection: Connection) {
             decided.verdict.name, decided.reason?.name, shown, shownUnit, unitSource, compiledIn, decided.room, kept = limit?.length, keptUnit = limit?.unit,
             fitsUpTo = fitsUpTo,
             maskDigits = maskDigits,
-            callersNotFollowed = FORMS_CODE.takeIf { placeClass == "CALLER_DECIDES" && rs.getString(18)?.let { it.startsWith("forms:") && formsCallers.notFollowed(it) } == true }
+            callersNotFollowed = FORMS_CODE.takeIf { rs.getString(35) != null && rs.getString(18)?.let { it.startsWith("forms:") && formsCallers.notFollowed(it) } == true }
         )
         return Row(rs.getLong(57), place, rs.getString(56), rs.getString(65), rs.getLong(66)).also { placeIds[place] = it.id }
     }

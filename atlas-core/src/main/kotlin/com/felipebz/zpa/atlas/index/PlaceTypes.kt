@@ -21,7 +21,9 @@ internal class PlaceTypes(
     /** The kind of each entity, by key. */
     val kinds: Map<String, EntityKind>,
     /** The columns of each dictionary relation, in their position order. */
-    private val relationColumns: Map<String, List<String>>
+    private val relationColumns: Map<String, List<String>>,
+    /** The datatype text of each dictionary column, by column key: what an anchor ending at a column the sources do not declare keeps. */
+    private val dictionaryTexts: Map<String, String>
 ) {
     private val shapes = HashMap<String, TypeShape>()
     private val texts = HashMap<String, String>()
@@ -339,8 +341,44 @@ internal class PlaceTypes(
         }
     }
 
+    /**
+     * Whether the type [decision] ends at keeps a numeric precision a value assigned to it is checked against: a
+     * declared `NUMBER(p,s)` or `INTEGER` (digits as its unit), an anchor ending at a column whose datatype is one, or
+     * a predefined type bounded by a range (`PLS_INTEGER`, `NATURAL`: no length, but a value out of the range raises
+     * as it does for a variable). A character or raw type, a `NUMBER` without precision, a floating type and a type
+     * not decided keep none.
+     */
+    fun keepsNumericPrecision(decision: Decision): Boolean = when (decision.placeClass) {
+        PlaceClass.FIXED_SIZE -> decision.unit == DIGITS && decision.length != null || decision.unit == null && decision.length == null
+        PlaceClass.ANCHORED_TO_COLUMN, PlaceClass.ANCHORED_ELSEWHERE ->
+            decision.source?.let { texts[it] ?: dictionaryTexts[it] }?.let(::numberWithPrecision) == true
+        else -> false
+    }
+
+    private fun numberWithPrecision(datatype: String): Boolean {
+        if (WHOLE_NUMBER.containsMatchIn(datatype)) return true
+        val number = NUMBER.find(datatype) ?: return false
+        val name = number.groupValues[1]
+        val precision = PRECISION.find(datatype.substring(number.range.last + 1))
+            ?: return !name.equals("NUMBER", ignoreCase = true)
+        val (digits, scale) = precision.destructured
+        return digits != "*" || scale.isNotEmpty()
+    }
+
     private companion object {
         const val MAX_DEPTH = 20
+
+        /** The unit of a number's length: the digits before the point. */
+        const val DIGITS = "DIGITS"
+
+        /** A number type name, at the start of a datatype: `NUMBER`, `NUMERIC`. */
+        val NUMBER = Regex("""^\s*(NUMBER|NUMERIC|DECIMAL|DEC)\b""", RegexOption.IGNORE_CASE)
+
+        /** The precision after a number type name, if any: `(10,2)`, `(*,0)`. */
+        val PRECISION = Regex("""^\s*\(\s*(\d+|\*)\s*(?:,\s*(-?\d+)\s*)?\)""")
+
+        /** The predefined subtypes of `NUMBER(38,0)`. */
+        val WHOLE_NUMBER = Regex("""^\s*(INTEGER|INT|SMALLINT)\b""", RegexOption.IGNORE_CASE)
 
         /** The reason of the shape of a `REF CURSOR` type ([TypeShape.Unknown]). */
         const val CURSOR_VARIABLE = "CURSOR_VARIABLE"

@@ -439,7 +439,7 @@ export default {
   "places.verdictTitle.FITS": "Takes a value of {size}: a size of {size} or more, no size limit, or room for all that SUBSTR keeps of the value.",
   "places.classTitle.FIXED_SIZE": "Has a length or precision of its own.",
   "places.classTitle.UNKNOWN": "The index could not tell the target's type or size.",
-  "places.classTitle.CALLER_DECIDES": "An OUT or IN OUT parameter: the value lands in each caller's argument, whose declaration decides its type and size.",
+  "places.classTitle.CALLER_DECIDES": "An OUT or IN OUT parameter whose type has no size of its own: the value lands in each caller's argument, whose declaration decides its type and size.",
   "places.classTitle.ANCHORED_TO_COLUMN": "Anchored to this column (%TYPE, %ROWTYPE or a cursor record): its type follows the column.",
   "places.verdictReason.UNIT_MISMATCH": "the column counts characters, the target counts bytes",
   "places.verdictReason.OTHER_COLUMN_UNKNOWN": "the other column's size is not known",
@@ -511,6 +511,7 @@ export default {
     other: "through {functions}: another argument may be read instead, and at most {count} bytes of the value"
   },
   "places.parameter": "{mode} parameter: each caller's argument decides its type and size",
+  "places.parameterHolds": "{mode} parameter: each caller's argument holds the value too",
   "places.typeSource.anchor": "anchored to {source}",
   "places.typeSource.size": "size written in {source}",
   "places.typeSource.type": "type declared in {source}",

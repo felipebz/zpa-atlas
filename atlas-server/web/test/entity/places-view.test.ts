@@ -317,9 +317,13 @@ describe("functionsText", () => {
 
 describe("parameterText", () => {
   it("leaves the size of an OUT or IN OUT parameter to its callers, and says nothing for other targets", () => {
-    expect(parameterText(say, { parameterMode: "IN OUT" })).toBe("IN OUT parameter: each caller's argument decides its type and size");
-    expect(parameterText(sayPt, { parameterMode: "OUT" })).toBe("parâmetro OUT: o argumento de cada chamada decide o tipo e o tamanho");
-    expect(parameterText(say, { parameterMode: null })).toBeNull();
+    expect(parameterText(say, { parameterMode: "IN OUT", placeClass: "CALLER_DECIDES" })).toBe("IN OUT parameter: each caller's argument decides its type and size");
+    expect(parameterText(sayPt, { parameterMode: "OUT", placeClass: "CALLER_DECIDES" })).toBe("parâmetro OUT: o argumento de cada chamada decide o tipo e o tamanho");
+    expect(parameterText(say, { parameterMode: null, placeClass: "FIXED_SIZE" })).toBeNull();
+  });
+  it("says only that the callers hold the value too when the parameter's type keeps a size of its own", () => {
+    expect(parameterText(say, { parameterMode: "OUT", placeClass: "ANCHORED_ELSEWHERE" })).toBe("OUT parameter: each caller's argument holds the value too");
+    expect(parameterText(sayPt, { parameterMode: "IN OUT", placeClass: "FIXED_SIZE" })).toBe("parâmetro IN OUT: o argumento de cada chamada também recebe o valor");
   });
 });
 

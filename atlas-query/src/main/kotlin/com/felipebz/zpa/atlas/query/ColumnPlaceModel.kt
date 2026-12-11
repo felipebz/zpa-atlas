@@ -10,7 +10,8 @@ import kotlinx.serialization.Serializable
 
 /**
  * A place a column's value is read into in PL/SQL: the column read ([read], the page's column or a view column computed
- * from it, then [viaView]), by [source] (`SELECT_INTO`, `FETCH`, `RETURNING`, `ASSIGNMENT` of a row record's field; [bulk] for `BULK COLLECT`), at [path]
+ * from it, then [viaView]), by [source] (`SELECT_INTO`, `FETCH`, `RETURNING`, `ASSIGNMENT` of a row record's field, or of a
+ * function's `RETURN`, its target the function and [targetWritten] `RETURN`; [bulk] for `BULK COLLECT`), at [path]
  * and [line], [column] in [container]; the target as written ([targetWritten]), its entity ([target], absent for a
  * declaration without one) and the [field] of a record target. A Forms item a data block's query reads the column into
  * (`BLOCK_QUERY`) is in no code: no [line] or [column], the item its [container] and [target], its path [targetWritten].
@@ -19,7 +20,7 @@ import kotlinx.serialization.Serializable
  * point and [scale] its scale; a Forms numeric item's is its maximum length in `CHAR`, and [maskDigits] the digits its
  * format mask shows before the decimal separator), [typeSource] the entity whose declaration decides it (the column an anchor ends at, the
  * variable, field or type that writes the size), [parameterMode] (`OUT`, `IN OUT`) for a parameter target, whose
- * callers' arguments decide the size, and [reason] for `UNKNOWN`.
+ * callers' arguments hold the value (and decide its size unless the parameter's type keeps a numeric precision), and [reason] for `UNKNOWN`.
  *
  * Against the size `S` of the page ([PlaceGroupsPage.size]): its [verdict] ([Verdict]), [verdictReason] ([VerdictReason])
  * for an `UNKNOWN` one whose declaration is known, the [comparedSize] in [comparedUnit] (the target's own, or the other
@@ -88,7 +89,7 @@ data class ColumnPlace(
      */
     val fitsUpTo: Int? = null,
     /**
-     * For a [Verdict.CALLER_DECIDES] place whose callers' arguments are not all listed as places of their own, why
+     * For a place of an `OUT` or `IN OUT` parameter ([parameterMode]) whose callers' arguments are not all listed as places of their own, why
      * ([FORMS_CODE]: a call of its Forms routine binds no argument to it); null where the callers are followed.
      */
     val callersNotFollowed: String? = null,
