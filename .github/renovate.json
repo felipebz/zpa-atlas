@@ -28,6 +28,17 @@
             "depNameTemplate": "utPLSQL/utPLSQL",
             "datasourceTemplate": "github-releases",
             "versioningTemplate": "regex:^v\\.?(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+        },
+        {
+            "customType": "regex",
+            "description": "Node.js the Gradle node plugin downloads to build the web page",
+            "managerFilePatterns": ["/(^|/)atlas-server/build\\.gradle\\.kts$/"],
+            "matchStrings": [
+                "node \\{[^}]*?version\\.set\\(\"(?<currentValue>[^\"]+)\"\\)"
+            ],
+            "depNameTemplate": "node",
+            "datasourceTemplate": "node-version",
+            "versioningTemplate": "node"
         }
     ]
 }
