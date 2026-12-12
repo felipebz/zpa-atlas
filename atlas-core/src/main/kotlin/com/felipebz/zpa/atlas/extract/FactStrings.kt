@@ -33,7 +33,8 @@ class FactStrings {
         arguments = if (fact.arguments.isEmpty()) fact.arguments else fact.arguments.map {
             it.copy(label = ofNullable(it.label), parameterKey = ofNullable(it.parameterKey), value = ofNullable(it.value), name = name(it.name))
         },
-        writtenValues = if (fact.writtenValues.isEmpty()) fact.writtenValues else fact.writtenValues.map { it.copy(name = name(it.name)) }
+        writtenValues = if (fact.writtenValues.isEmpty()) fact.writtenValues else fact.writtenValues.map { it.copy(name = name(it.name)) },
+        unvaluedReason = ofNullable(fact.unvaluedReason)
     )
 
     private fun name(name: ValueName?): ValueName? = name?.copy(entityKey = ofNullable(name.entityKey), field = ofNullable(name.field))

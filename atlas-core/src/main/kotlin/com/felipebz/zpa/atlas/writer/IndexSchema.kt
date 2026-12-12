@@ -200,6 +200,13 @@ internal fun tableDdl(): List<String> = listOf(
         PRIMARY KEY (occurrence_id, row_number)
     )
     """,
+    // A column write whose statement gives no value, and why.
+    """
+    CREATE TABLE unvalued_write (
+        occurrence_id INTEGER PRIMARY KEY REFERENCES occurrence(id),
+        reason TEXT NOT NULL
+    )
+    """,
     """
     CREATE TABLE coverage_note (
         id INTEGER PRIMARY KEY,

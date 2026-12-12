@@ -52,6 +52,29 @@ data class ValueGroup(
 )
 
 /**
+ * What could give a parameter or column a value that its value groups do not compare with a literal, counted; a count
+ * of zero is null (an empty map). [names]: the `NAME` and `FIELD` values by what they name (`PARAMETER`, `VARIABLE`,
+ * `CONSTANT`, `COLUMN`, `RECORD`, `FORMS` for a Forms item, parameter or global, `UNRESOLVED`, `OTHER`). For a column,
+ * [withoutValue]: its writes whose statement gives no value, by reason; [formsItems]: the Forms items that write it
+ * when their block saves, whatever the code assigns to them. For a parameter, [parameterDefault]: it has a default,
+ * which a call that leaves it out passes.
+ */
+@Serializable
+data class NotCompared(
+    val names: Map<String, Long> = emptyMap(),
+    val expressions: Long? = null,
+    val binds: Long? = null,
+    val defaults: Long? = null,
+    val withoutValue: Map<String, Long> = emptyMap(),
+    val formsItems: Long? = null,
+    val parameterDefault: Boolean? = null
+) {
+    val isEmpty: Boolean
+        get() = names.isEmpty() && expressions == null && binds == null && defaults == null && withoutValue.isEmpty() &&
+            formsItems == null && parameterDefault == null
+}
+
+/**
  * One occurrence of a listing. A use Forms makes without code ([origin] `FORMS_IMPLICIT`: a data block's query, insert,
  * update or delete of its table, an item's read or write of its column) has no line: its [span], [unit],
  * [statementKind], [statement] and [code] are null, [path] is the module's file and [container] the block or the item.

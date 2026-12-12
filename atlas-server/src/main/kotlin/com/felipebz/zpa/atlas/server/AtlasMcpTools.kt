@@ -503,8 +503,9 @@ internal class AtlasMcpTools(
         if (answer.result == null) throw unknownEntity(key)
         val full = toolAnswer(answer)
         val groups = full.getValue(RESULT).jsonArray
-        val page =
-            JsonObject(mapOf(GROUPS to JsonArray(groups.take(limit)), "totalGroups" to JsonPrimitive(groups.size)))
+        val page = JsonObject(
+            mapOf(GROUPS to JsonArray(groups.take(limit)), "totalGroups" to JsonPrimitive(groups.size)) + notCompared(key, args)
+        )
         return fitResultList(args, JsonObject(full + (RESULT to page)), GROUPS)
     }
 
@@ -524,7 +525,19 @@ internal class AtlasMcpTools(
             answer.copy(result = page.copy(rows = page.rows.map { row -> row.copy(arguments = row.arguments.filter { it.parameter?.key in keys }) }))
         }
         // after is an occurrence id here too (rows in id order), so a cut page goes on right after its last row kept.
-        return fitResultList(args, toolAnswer(kept), ROWS, nextAfter)
+        val told = toolAnswer(kept)
+        val withPending = JsonObject(told + (RESULT to JsonObject(told.getValue(RESULT).jsonObject + notCompared(key, args))))
+        return fitResultList(args, withPending, ROWS, nextAfter)
+    }
+
+    /**
+     * The answer's notCompared ([com.felipebz.zpa.atlas.query.AtlasIndex.notCompared]) for [key], each zero count left
+     * out; nothing when no write or argument could carry a value other than the ones the groups list.
+     */
+    private fun notCompared(key: String, args: Arguments): Map<String, JsonElement> {
+        val counts = index.notCompared(key, args.paths()).result?.takeUnless { it.isEmpty } ?: return emptyMap()
+        val encoded = ToolJson.encodeToJsonElement(counts).jsonObject.filterValues { it !is JsonObject || it.isNotEmpty() }
+        return mapOf(NOT_COMPARED to JsonObject(encoded))
     }
 
     /**
@@ -756,6 +769,7 @@ internal class AtlasMcpTools(
         private const val RESULT = "result"
         private const val ROWS = "rows"
         private const val GROUPS = "groups"
+        private const val NOT_COMPARED = "notCompared"
         private const val NODES = "nodes"
         private const val NEXT_AFTER = "nextAfter"
         private const val NEXT_OFFSET = "nextOffset"

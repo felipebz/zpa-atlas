@@ -9,7 +9,10 @@ import com.felipebz.flr.api.AstNode
 import com.felipebz.zpa.api.DmlGrammar
 import com.felipebz.zpa.api.PlSqlGrammar
 import com.felipebz.zpa.api.PlSqlPunctuator
-import com.felipebz.zpa.atlas.model.*
+import com.felipebz.zpa.atlas.model.OccurrenceFact
+import com.felipebz.zpa.atlas.model.Role
+import com.felipebz.zpa.atlas.model.SourceSpan
+import com.felipebz.zpa.atlas.model.Status
 import java.util.*
 
 /**
@@ -45,19 +48,19 @@ internal class Statement(val root: AstNode, val context: Context, val id: Int, p
     val following = IdentityHashMap<AstNode, MutableSet<String>>()
 
     /**
-     * The values a column write writes: the expressions of [values] for one column, classified, one per row; none,
-     * counted under their reason, when the statement gives none.
+     * What a column write writes: the expressions of [values] for one column, classified, one per row; none, counted
+     * under their reason, when the statement gives none.
      */
-    fun writtenValues(values: ColumnValues, position: Int): List<WrittenValueFact> = WrittenValues.facts(values, position, context, state)
+    fun writtenValues(values: ColumnValues, position: Int): Written = WrittenValues.written(values, position, context, state)
 
     fun unvalued(reason: String) = WrittenValues.unvalued(state, reason)
 
     fun occurrence(
         node: AstNode, entityKey: String?, roles: Set<Role>, status: Status, reason: String?, candidates: List<String> = emptyList(),
-        span: SourceSpan = spanOf(node), written: String = writtenText(node), values: List<WrittenValueFact> = emptyList()
+        span: SourceSpan = spanOf(node), written: String = writtenText(node), values: Written = Written.NONE
     ) {
         val fact = OccurrenceFact(context.unitIndex, context.container, id, span, written, entityKey,
-            roles, status(status, context.partial), context.origin, reason, candidates, writtenValues = values)
+            roles, status(status, context.partial), context.origin, reason, candidates, writtenValues = values.values, unvaluedReason = values.unvalued)
         state.occurrences += fact
         if (roles == COLUMN_READ) columnReads.getOrPut(node) { ArrayList() } += state.occurrences.last()
     }

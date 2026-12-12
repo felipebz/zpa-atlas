@@ -56,6 +56,7 @@ internal class FileRows(private val writer: RowWriter) {
         private val statementInsert = prepare("INSERT INTO sql_statement(id, file_id, unit_id, container_entity_id, kind, start_line, start_col, end_line, end_col, normalized_hash) VALUES (?,?,?,?,?,?,?,?,?,?)")
         private val occurrenceInsert = prepare("INSERT INTO occurrence(id, file_id, unit_id, container_entity_id, statement_id, start_line, start_col, end_line, end_col, written, entity_id, roles, status, origin, reason, name_start_line, name_start_col, name_end_line, name_end_col) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
         private val candidateInsert = prepare("INSERT INTO occurrence_candidate(occurrence_id, entity_id) VALUES (?,?)")
+        private val unvaluedInsert = prepare("INSERT INTO unvalued_write(occurrence_id, reason) VALUES (?,?)")
         private val writtenValueInsert = prepare(
             "INSERT INTO written_value(occurrence_id, row_number, value_kind, value, start_line, start_col, end_line, end_col, entity_id, field, column_id, column_reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
         )
@@ -240,6 +241,11 @@ internal class FileRows(private val writer: RowWriter) {
             }
             for (argument in occurrence.arguments) writeArgument(argument, valueFields[ValueAt(argument.span)])
             for (written in occurrence.writtenValues) writeWrittenValue(written, valueFields[ValueAt(written.span, written.name?.position)])
+            occurrence.unvaluedReason?.let {
+                unvaluedInsert.setLong(1, occurrenceId)
+                unvaluedInsert.setString(2, it)
+                unvaluedInsert.add()
+            }
         }
 
         /** Writes [argument] of the last occurrence written. */

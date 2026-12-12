@@ -108,7 +108,7 @@ RowWriter(connection, "atlas-index rows").use { writer ->
     }
 
     companion object {
-        const val SCHEMA_VERSION = 40
+        const val SCHEMA_VERSION = 41
 
         /**
          * Writes the index to a temporary file beside [target] and moves it over [target] when everything succeeded.

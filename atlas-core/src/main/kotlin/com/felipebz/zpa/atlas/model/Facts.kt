@@ -132,7 +132,9 @@ data class OccurrenceFact(
      */
     val nameSpan: SourceSpan? = null,
     /** For a column write: the value written, one per row of the statement (several for a multi-row `INSERT`). */
-    val writtenValues: List<WrittenValueFact> = emptyList()
+    val writtenValues: List<WrittenValueFact> = emptyList(),
+    /** For a column write without [writtenValues]: why the statement gives none. */
+    val unvaluedReason: String? = null
 )
 
 /** The value a column write writes in row [row] of its statement, classified as call arguments are. */

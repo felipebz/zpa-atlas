@@ -5,6 +5,7 @@
 
 package com.felipebz.zpa.atlas.query
 
+import com.felipebz.zpa.atlas.query.UsageReader.Companion.COLUMN_REACH
 import java.sql.Connection
 
 /**
@@ -168,6 +169,52 @@ internal class UsageReader(private val connection: Connection) {
         )
     }
 
+    /**
+     * What could give [key] a value that [values] and [valueSites] do not compare, in the files [paths] keeps, as
+     * [NotCompared] counts it; null when there is no such entity.
+     */
+    fun notCompared(key: String, paths: PathFilter = PathFilter()): NotCompared? {
+        val (id, kind) = entity(key) ?: return null
+        val source = valueSource(key, paths) ?: return null
+        val groups = connection.query(
+            """SELECT CASE WHEN v.value_kind NOT IN ('NAME', 'FIELD') THEN v.value_kind
+                           WHEN v.value_kind = 'FIELD' THEN 'RECORD'
+                           WHEN v.column_id IS NOT NULL THEN 'COLUMN'
+                           WHEN v.field IS NOT NULL THEN 'RECORD'
+                           WHEN e.kind IS NULL THEN 'UNRESOLVED'
+                           WHEN e.kind IN ('PARAMETER', 'COLUMN') THEN e.kind
+                           WHEN e.kind IN ('LOCAL_VARIABLE', 'PACKAGE_VARIABLE') THEN 'VARIABLE'
+                           WHEN e.kind IN ('LOCAL_CONSTANT', 'PACKAGE_CONSTANT') THEN 'CONSTANT'
+                           WHEN e.kind IN ('FORMS_ITEM', 'FORMS_GLOBAL', 'FORMS_PARAMETER') THEN 'FORMS'
+                           ELSE 'OTHER' END AS kept, count(*)
+               FROM (${source.sql}) v LEFT JOIN entity e ON e.id = v.entity_id
+               WHERE v.value_kind IN ('NAME', 'FIELD', 'EXPRESSION', 'BIND', 'DEFAULT')
+               GROUP BY kept ORDER BY kept""", source.parameters
+        ) { it.getString(1) to it.getLong(2) }.toMap()
+        val names = groups.filterKeys { it !in UNNAMED_KINDS }
+        var formsItems = 0L
+        val withoutValue = sortedMapOf<String, Long>()
+        if (kind == "COLUMN") {
+            val files = paths.fileCondition("o.file_id", onlyFilter = true)
+            connection.query(
+                """$COLUMN_REACH
+                   SELECT o.origin = 'FORMS_IMPLICIT', CASE WHEN o.origin = 'FORMS_IMPLICIT' THEN count(DISTINCT o.container_entity_id) ELSE count(*) END, u.reason
+                   FROM occurrence o LEFT JOIN unvalued_write u ON u.occurrence_id = o.id
+                   WHERE o.entity_id IN (SELECT id FROM reach_insert UNION SELECT id FROM reach_update UNION SELECT id FROM reach_merge UNION SELECT id FROM reach_other)
+                     AND instr(',' || o.roles || ',', ',WRITE,') > 0 AND $COLUMN_REACHED
+                     AND NOT EXISTS (SELECT 1 FROM written_value w WHERE w.occurrence_id = o.id)${files?.let { " AND ${it.first}" } ?: ""}
+                   GROUP BY o.origin = 'FORMS_IMPLICIT', u.reason""", listOf(id) + files?.second.orEmpty()
+            ) {
+                if (it.getInt(1) == 1) formsItems += it.getLong(2) else withoutValue.merge(it.getString(3) ?: UNKNOWN_REASON, it.getLong(2), Long::plus)
+            }
+        }
+        val parameterDefault = kind == "PARAMETER" && connection.query(
+            "SELECT 1 FROM declared_text WHERE entity_id IN (${parameterIds(id).joinToString(",")}) AND value IS NOT NULL LIMIT 1", emptyList()
+        ) { true }.isNotEmpty()
+        return NotCompared(names, groups["EXPRESSION"], groups["BIND"], groups["DEFAULT"], withoutValue, formsItems.takeIf { it > 0 },
+            parameterDefault.takeIf { it })
+    }
+
     companion object {
         /**
          * The kinds of write that go through views differently, by the INSTEAD OF triggers that stop them:
@@ -213,6 +260,34 @@ internal class UsageReader(private val connection: Connection) {
             JOIN trigger_event e ON e.trigger_id = r.from_id AND e.timing = 'INSTEAD_OF'
             WHERE s.id = $alias.statement_id AND s.kind = 'MERGE' AND instr(',' || t.roles || ',', ',SQL_MERGE,') > 0
               AND instr(',' || t.roles || ',', ',SQL_' || e.event || ',') > 0)"""
+
+        /**
+         * The CTEs of the column `?1` and of the view columns that reach it by each kind of write ([ViewWrite]): a
+         * MERGE column through every view, an INSERT column through the views that let an INSERT through, and so on.
+         */
+        private val COLUMN_REACH = """WITH RECURSIVE
+                     reach_insert(id, base) AS (SELECT ?1, ?1 UNION ${writtenThroughViews("reach_insert", ViewWrite.INSERT)}),
+                     reach_update(id, base) AS (SELECT ?1, ?1 UNION ${writtenThroughViews("reach_update", ViewWrite.UPDATE)}),
+                     reach_merge(id, base) AS (SELECT ?1, ?1 UNION ${writtenThroughViews("reach_merge", ViewWrite.MERGE)}),
+                     reach_other(id, base) AS (SELECT ?1, ?1 UNION ${writtenThroughViews("reach_other", ViewWrite.OTHER)})"""
+
+        /**
+         * A condition on the occurrence `o` under [COLUMN_REACH]: a write of the column, or of a view column that reaches
+         * it by the kind of the write. A MERGE Oracle refuses ([refusedMerge]) writes nothing through the view.
+         */
+        private val COLUMN_REACHED = """(o.entity_id = ?1
+                      OR (CASE WHEN EXISTS (SELECT 1 FROM sql_statement s WHERE s.id = o.statement_id AND s.kind = 'MERGE')
+                                 THEN o.entity_id IN (SELECT id FROM reach_merge)
+                               WHEN instr(',' || o.roles || ',', ',SQL_INSERT,') > 0 THEN o.entity_id IN (SELECT id FROM reach_insert)
+                               WHEN instr(',' || o.roles || ',', ',SQL_UPDATE,') > 0 THEN o.entity_id IN (SELECT id FROM reach_update)
+                               ELSE o.entity_id IN (SELECT id FROM reach_other) END
+                          AND NOT ${refusedMerge("o")}))"""
+
+        /** The value kinds [notCompared] counts apart from the names. */
+        private val UNNAMED_KINDS = setOf("EXPRESSION", "BIND", "DEFAULT")
+
+        /** The reason of a write without value whose reason the index does not have. */
+        private const val UNKNOWN_REASON = "OTHER"
     }
 
     /** A statement with its parameters. */
@@ -228,35 +303,27 @@ internal class UsageReader(private val connection: Connection) {
         Statement("SELECT v.* FROM (${source.sql}) v JOIN occurrence o ON o.id = v.occurrence_id WHERE $condition", source.parameters + parameters)
     }
 
+    private fun entity(key: String): Pair<Long, String>? =
+        connection.query("SELECT id, kind FROM entity WHERE key = ?", listOf(key)) { it.getLong(1) to it.getString(2) }.singleOrNull()
+
+    /** The PARAMETER [id] and its twin, the parameter of the same name of the spec or body its routine implements. */
+    private fun parameterIds(id: Long): List<Long> = listOf(id) + connection.query(
+        """SELECT s.id FROM entity p JOIN relation r ON r.from_id = p.parent_id AND r.kind = 'IMPLEMENTS'
+           JOIN entity s ON s.parent_id = r.to_id AND s.name = p.name AND s.kind = 'PARAMETER'
+           WHERE p.id = ?""", listOf(id)
+    ) { it.getLong(1) }
+
     private fun valueSource(key: String): Statement? {
-        val (id, kind) = connection.query("SELECT id, kind FROM entity WHERE key = ?", listOf(key)) { it.getLong(1) to it.getString(2) }.singleOrNull() ?: return null
+        val (id, kind) = entity(key) ?: return null
         return when (kind) {
             "PARAMETER" -> {
-                val twins = connection.query(
-                    """SELECT s.id FROM entity p JOIN relation r ON r.from_id = p.parent_id AND r.kind = 'IMPLEMENTS'
-                       JOIN entity s ON s.parent_id = r.to_id AND s.name = p.name AND s.kind = 'PARAMETER'
-                       WHERE p.id = ?""", listOf(id)
-                ) { it.getLong(1) }
-                val ids = listOf(id) + twins
+                val ids = parameterIds(id)
                 Statement("SELECT $VALUE_COLUMNS FROM call_argument WHERE parameter_entity_id IN (${ids.joinToString(",") { "?" }})", ids)
             }
-            // The column's own writes, and the writes to every view column that reaches it by the kind of write
-            // ([ViewWrite]): a MERGE column through every view, an INSERT column through the views that let an INSERT
-            // through, and so on. A MERGE Oracle refuses ([refusedMerge]) writes nothing through the view.
             "COLUMN" -> Statement(
-                """WITH RECURSIVE
-                     reach_insert(id, base) AS (SELECT ?1, ?1 UNION ${writtenThroughViews("reach_insert", ViewWrite.INSERT)}),
-                     reach_update(id, base) AS (SELECT ?1, ?1 UNION ${writtenThroughViews("reach_update", ViewWrite.UPDATE)}),
-                     reach_merge(id, base) AS (SELECT ?1, ?1 UNION ${writtenThroughViews("reach_merge", ViewWrite.MERGE)}),
-                     reach_other(id, base) AS (SELECT ?1, ?1 UNION ${writtenThroughViews("reach_other", ViewWrite.OTHER)})
+                """$COLUMN_REACH
                    SELECT w.occurrence_id, w.value_kind, w.value, w.entity_id, w.field, w.column_id, w.column_reason FROM written_value w JOIN occurrence o ON o.id = w.occurrence_id
-                   WHERE o.entity_id = ?1
-                      OR (CASE WHEN EXISTS (SELECT 1 FROM sql_statement s WHERE s.id = o.statement_id AND s.kind = 'MERGE')
-                                 THEN o.entity_id IN (SELECT id FROM reach_merge)
-                               WHEN instr(',' || o.roles || ',', ',SQL_INSERT,') > 0 THEN o.entity_id IN (SELECT id FROM reach_insert)
-                               WHEN instr(',' || o.roles || ',', ',SQL_UPDATE,') > 0 THEN o.entity_id IN (SELECT id FROM reach_update)
-                               ELSE o.entity_id IN (SELECT id FROM reach_other) END
-                          AND NOT ${refusedMerge("o")})""", listOf(id)
+                   WHERE $COLUMN_REACHED""", listOf(id)
             )
             else -> Statement("SELECT $VALUE_COLUMNS FROM call_argument WHERE 0", emptyList())
         }

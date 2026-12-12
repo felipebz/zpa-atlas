@@ -63,7 +63,7 @@ internal class ImplicitColumns(
             val values = written?.forColumns(relation.rowFields.size)
             relation.rowFields.forEachIndexed { position, field ->
                 statement.occurrence(at, target.resolved.entityKey + "." + field.name.exact(), roles, Status.RESOLVED, null,
-                    values = values?.let { statement.writtenValues(it, position) }.orEmpty())
+                    values = values?.let { statement.writtenValues(it, position) } ?: Written.NONE)
             }
         } else {
             // No value without the relation's columns: none is paired with a position.

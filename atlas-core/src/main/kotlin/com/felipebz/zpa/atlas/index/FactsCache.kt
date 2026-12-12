@@ -95,7 +95,7 @@ internal class DamagedCacheException(message: String, cause: Throwable? = null) 
  */
 internal object FactsCache {
     private const val MAGIC = "zpa-atlas facts cache"
-    internal const val FORMAT = 55
+    internal const val FORMAT = 56
     internal const val FORMAT_DIGEST = "8f60891db0ea9f5438691344f07074e6d00799f26a8a79a865a9fe8bfd14d53b"
     private const val END = "end of the facts cache"
     private const val MAX_STRING_BYTES = 1 shl 26
@@ -513,6 +513,7 @@ internal object FactsCache {
             boolean(it.nameSpan != null)
             it.nameSpan?.let { span(it) }
             list(it.writtenValues) { value -> int(value.row); string(value.valueKind.name); nullable(value.value); span(value.span); valueName(value.name) }
+            nullable(it.unvaluedReason)
         }
 
         private fun valueName(name: ValueName?) {
@@ -855,7 +856,8 @@ internal object FactsCache {
             candidateKeys = strings(),
             arguments = list { CallArgumentFact(int(), nullable(), nullable(), span(), enumValueOf(string()), nullable(), valueName()) },
             nameSpan = if (boolean()) span() else null,
-            writtenValues = list { WrittenValueFact(int(), enumValueOf(string()), nullable(), span(), valueName()) }
+            writtenValues = list { WrittenValueFact(int(), enumValueOf(string()), nullable(), span(), valueName()) },
+            unvaluedReason = nullable()
         )
 
         private fun valueName(): ValueName? = if (boolean()) ValueName(nullable(), nullable(), if (boolean()) target() else null, nullableInt()) else null

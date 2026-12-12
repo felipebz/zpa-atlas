@@ -231,7 +231,7 @@ internal class SqlStatements(
         }
     }
 
-    private fun column(statement: Statement, node: AstNode, target: Target, role: Role, values: List<WrittenValueFact>) {
+    private fun column(statement: Statement, node: AstNode, target: Target, role: Role, values: Written) {
         statement.writtenColumns += node
         if (statement.context.hasHoles(node)) return
         val parts = node.children.filter { it.type != PlSqlPunctuator.DOT }.ifEmpty { listOf(node) }

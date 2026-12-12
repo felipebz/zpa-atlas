@@ -411,6 +411,12 @@ class AtlasIndex(
     fun values(key: String, paths: PathFilter = PathFilter()): Answer<List<ValueGroup>?> = read { connection, _ -> UsageReader(connection).values(key, paths) }
 
     /**
+     * What could give [key] a value that [values] and [valueSites] do not compare ([NotCompared]), in the files [paths]
+     * keeps, through the same spec or body twins and views; null when there is no such entity.
+     */
+    fun notCompared(key: String, paths: PathFilter = PathFilter()): Answer<NotCompared?> = read { connection, _ -> UsageReader(connection).notCompared(key, paths) }
+
+    /**
      * The calls or writes that give [key] the value [value] (of [valueKind]; ignored for `NULL`, `BIND`, `EXPRESSION` and
      * `DEFAULT`), and what it names, [name], as [values] groups them: a page of occurrences in source order, as "who uses"
      * rows. Only the values of that one group: a field of [name] left null is one the group does not have, so a name that
@@ -556,7 +562,7 @@ class AtlasIndex(
         val DEFAULT_QUERY_TIMEOUT: Duration = Duration.ofSeconds(10)
 
         /** The index schema version this module reads; it must equal the writer's `SCHEMA_VERSION`. */
-        const val SCHEMA_VERSION = 40
+        const val SCHEMA_VERSION = 41
 
         /** How a place's value arrives ([ColumnPlace.source]), the values [PlaceFilter.source] takes. */
         val PLACE_SOURCES = listOf("SELECT_INTO", "FETCH", "RETURNING", "ASSIGNMENT", "IN_ARGUMENT", "OUT_ARGUMENT", "RETURNED", "BLOCK_QUERY")

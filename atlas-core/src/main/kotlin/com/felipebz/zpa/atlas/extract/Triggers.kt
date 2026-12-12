@@ -120,12 +120,13 @@ internal class Triggers(private val state: FileState, private val resolver: Rela
         // What a `:new` write puts in the row: an assignment, a `SELECT … INTO`, or nothing to read (counted).
         val values = if (isNew && Role.WRITE in roles) {
             val (assigned, position) = WrittenValues.assigned(name)
-            WrittenValues.facts(assigned, position, context, state)
+            WrittenValues.written(assigned, position, context, state)
         } else {
-            emptyList()
+            Written.NONE
         }
         state.occurrences += OccurrenceFact(context.unitIndex, scope.key, statementId, spanOf(name), writtenText(name), resolved.entityKey,
-            roles, status(resolved.status, context.partial), context.origin, resolved.reason, writtenValues = values)
+            roles, status(resolved.status, context.partial), context.origin, resolved.reason, writtenValues = values.values,
+            unvaluedReason = values.unvalued)
         return true
     }
 }

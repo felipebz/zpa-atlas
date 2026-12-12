@@ -49,6 +49,10 @@ class McpValuesTest {
 
     private fun JsonElement.result() = jsonObject["result"]!!.jsonObject
 
+    /** The answer without its notCompared counts, which the index's value sites do not carry. */
+    private fun JsonElement.withoutNotCompared(): JsonElement =
+        JsonObject(jsonObject + ("result" to JsonObject(result() - "notCompared")))
+
     @Test
     fun `get_values answers what AtlasIndex values answers, and a body parameter its spec's`() = mcp { client ->
         for (key in listOf(stActive, pCode, pCodeBody)) {
@@ -79,7 +83,7 @@ class McpValuesTest {
             val page = api.result!!
             val own = page.copy(rows = page.rows.map { row -> row.copy(arguments = row.arguments.filter { it.parameter?.name == "P_CODE" }) })
             val answer = client.call("find_value_sites", args { put("key", key); put("value_kind", kind); value?.let { put("value", it) }; put("limit", 40) }).json()
-            assertThat(answer).isEqualTo(toolAnswer(api.copy(result = own)))
+            assertThat(answer.withoutNotCompared()).isEqualTo(toolAnswer(api.copy(result = own)))
             val rows = answer.result()["rows"]!!.jsonArray.map { it.jsonObject }
             assertThat(rows).isNotEmpty()
             for (row in rows) {
@@ -91,7 +95,7 @@ class McpValuesTest {
         // p(1, ...) calls pass other arguments too: they are left out.
         assertThat(index.valueSites(pCode, "NUMBER", "1").result!!.rows.map { it.arguments.size }).contains(2)
         // A column's rows are as the index gives them.
-        assertThat(client.call("find_value_sites", args { put("key", stActive); put("value_kind", "STRING"); put("value", "S"); put("limit", 40) }).json())
+        assertThat(client.call("find_value_sites", args { put("key", stActive); put("value_kind", "STRING"); put("value", "S"); put("limit", 40) }).json().withoutNotCompared())
             .isEqualTo(toolAnswer(index.valueSites(stActive, "STRING", "S", null, 40)))
     }
 

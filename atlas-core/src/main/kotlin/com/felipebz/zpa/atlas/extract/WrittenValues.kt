@@ -77,6 +77,13 @@ internal sealed interface WriteSource {
     }
 }
 
+/** What a column write writes: its values, one per row, or [unvalued], why the statement gives none. */
+internal class Written(val values: List<WrittenValueFact>, val unvalued: String?) {
+    companion object {
+        val NONE = Written(emptyList(), null)
+    }
+}
+
 /** How the values written to columns are found in a DML statement, and the reasons a column write has none. */
 internal object WrittenValues {
     const val SET_VALUE = "SET VALUE"
@@ -94,7 +101,10 @@ internal object WrittenValues {
      * reason, when the statement gives none. A record written whole gives a `FIELD`: the record as written, and the
      * column's [position], whose field is decided once every file is scanned.
      */
-    fun facts(values: ColumnValues, position: Int, context: Context, state: FileState): List<WrittenValueFact> = when (values) {
+    fun written(values: ColumnValues, position: Int, context: Context, state: FileState): Written =
+        Written(facts(values, position, context, state), (values as? ColumnValues.None)?.reason)
+
+    private fun facts(values: ColumnValues, position: Int, context: Context, state: FileState): List<WrittenValueFact> = when (values) {
         is ColumnValues.Rows -> values.of(position).mapIndexed { index, node ->
             val value = ExpressionValues.of(node, context::hasHoles)
             state.nameValue(node, value, context)

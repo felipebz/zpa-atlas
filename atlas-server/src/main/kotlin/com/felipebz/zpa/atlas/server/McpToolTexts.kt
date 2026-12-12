@@ -263,43 +263,49 @@ internal object McpToolTexts {
         "time (nextOffset). $GROUP_VALUES $PATH_FILTER"
 
     private const val VALUE_WHY =
-        "Use it, not the value_kind and value filters of find_occurrences, for one parameter or column: those " +
-            "filters match any argument or written value of an occurrence, not the one this parameter receives or " +
-            "this column is written with; for a parameter of a body subprogram, the arguments bound to its spec's " +
-            "parameter count too (calls bind the spec); for a column, the writes through the views that reach it " +
-            "count too."
+        "Use it, not find_occurrences' value_kind and value filters, which match any argument or written value of an " +
+            "occurrence, not this parameter's or column's; a body subprogram's parameter counts its spec's arguments " +
+            "too (calls bind the spec), a column the writes through the views that reach it."
 
     private const val VALUE_KIND_NOTES =
         "STRING, NUMBER, BOOLEAN, NAME and FIELD carry a value: a string without its quotes (S, not 'S'), a number " +
-            "as a canonical number (1.5 for 1.50), TRUE or FALSE, a name as an identifier, upper case unless quoted (a " +
-            "variable, constant, column, record field R.CODE or element field L(I).CODE). FIELD is a column written by a record whole (insert " +
-            "... values r, update ... set row = r, values l(i)), with no text of its own: value is the record (R), " +
-            "field its field at the column's position (by position, not by name). BIND, EXPRESSION, " +
-            "NULL and DEFAULT carry none, and each is one group: BIND a bind variable, EXPRESSION anything computed, " +
-            "NULL null or '', DEFAULT the keyword DEFAULT (the column's default). An argument left out of a call is " +
-            "not indexed."
+            "as a canonical number (1.5 for 1.50), TRUE or FALSE, a name as an identifier, upper case unless quoted " +
+            "(R.CODE, L(I).CODE). FIELD is a column written by a record whole (insert ... values r, update ... set row " +
+            "= r, values l(i)), with no text of its own: value is the record (R), field its field at the column's " +
+            "position (by position, not by name). BIND, EXPRESSION, NULL and DEFAULT carry none, and each is one group: " +
+            "BIND a bind variable, EXPRESSION anything computed, NULL null or '', DEFAULT the keyword DEFAULT (the " +
+            "column's default)."
 
     private const val VALUE_NAMES =
-        "A NAME or FIELD is grouped by what it names too, when the index knows it: entity (a variable, constant, " +
-            "parameter, column, Forms item or global; for R.CODE, L(I).CODE or a FIELD, the record), field; for a field " +
-            "of a row record (cursor FOR loop record, %ROWTYPE variable, cursor's row), column, the column it stands " +
-            "for, or columnReason, why not (ROWTYPE, CURSOR, STAR, NO_COLUMN, EXPRESSION_*, SEVERAL_COLUMNS, " +
-            "FUNCTION_RESULT, RECORD_NOT_KNOWN, OTHER, ...). A local V of each of two routines is two groups; an " +
-            "unresolved name has only its value."
+        "A NAME or FIELD is grouped by what it names too, when known: entity (a variable, constant, parameter, " +
+            "column, Forms item or global; for R.CODE, L(I).CODE or a FIELD, the record), field; for a row record's " +
+            "field (cursor FOR loop record, %ROWTYPE variable, cursor's row), column, the column it stands for, or " +
+            "columnReason, why not (ROWTYPE, CURSOR, STAR, NO_COLUMN, EXPRESSION_*, SEVERAL_COLUMNS, FUNCTION_RESULT, " +
+            "RECORD_NOT_KNOWN, OTHER, ...). A local V of two routines is two groups; an unresolved name has only its value."
+
+    private const val NOT_COMPARED =
+        "notCompared counts what may carry other values, each left out at 0: names, the NAME and FIELD values by what " +
+            "they name (PARAMETER, COLUMN: get_values on it; CONSTANT: get_entity; VARIABLE, RECORD, FORMS: find_usages " +
+            "with write roles; UNRESOLVED, OTHER), expressions, binds, defaults (DEFAULT); for a column withoutValue, " +
+            "writes giving no value, by reason, and formsItems, Forms items saving it (find_usages on each, write " +
+            "roles); for a parameter parameterDefault: calls leaving it out pass its default. Dynamic SQL not read " +
+            "is tied to no column."
 
     const val VALUES = "The values passed to a PARAMETER or written to a COLUMN: needs its key. Groups by valueKind and value, " +
-        "most frequent first, each with its count; totalGroups counts every group. $VALUE_NAMES $VALUE_WHY " +
+        "most frequent first, each with its count; totalGroups counts every group. Without notCompared the groups are " +
+        "every value passed or written; with it, follow its counts (as find_value_sites tells). $VALUE_NAMES $VALUE_WHY " +
         "$VALUE_KIND_NOTES Then find_value_sites, with a group's valueKind and value (and its entity and column keys), " +
         "lists where it comes from. Any other kind of entity is refused."
 
     const val VALUE_SITES = "Where a PARAMETER is passed or a COLUMN is written with one value: needs key and value_kind (and " +
         "value for STRING, NUMBER, BOOLEAN, NAME and FIELD), from one get_values group; for BIND, EXPRESSION, NULL " +
-        "and DEFAULT every row of the kind matches. For a NAME or FIELD, also the group's entity and column keys, field and " +
+        "and DEFAULT every row of the kind matches. total 0 without notCompared: nothing passes or writes that value; " +
+        "with notCompared, follow its counts. For a NAME or FIELD, also the group's entity and column keys, field and " +
         "column_reason, each left out when the group has none: a group without entity lists only its own rows. " +
-        "$VALUE_WHY Rows as in find_usages, in source order, a page at a time (nextAfter). On a parameter's row, " +
-        "arguments keeps only the argument bound to that parameter (or to its spec or body twin): the call's other " +
-        "arguments are left out. A column's row is whole, with the values written. An argument or value that is a " +
-        "NAME or FIELD carries entity, field, column and columnReason as get_values groups do. " +
+        "$VALUE_WHY $NOT_COMPARED Rows as in find_usages, in source order, a page at a time (nextAfter). On a " +
+        "parameter's row, arguments keeps only the argument bound to that parameter (or to its spec or body twin): " +
+        "the call's other arguments are left out. A column's row is whole, with the values written. An argument or " +
+        "value that is a NAME or FIELD carries entity, field, column and columnReason as get_values groups do. " +
         "Any other kind of entity is refused. $PATHS $PATH_FILTER"
 
     const val GROUP = "Counts occurrences across the code, by routine, entity, role, file, status or value: needs group_by " +
