@@ -2355,6 +2355,7 @@ hr/ty_tray.tpb	14:26-14:31	items	db:HR.TY_TRAY.ITEMS	READ	RESOLVED	-	db:HR.TY_TR
 hr/ty_tray.tpb	15:9-15:14	slots	db:HR.TY_TRAY.SLOTS	WRITE	RESOLVED	-	db:HR.TY_TRAY	-
 hr/ty_tray.tpb	15:18-15:21	tag	db:HR.TY_PEG.TAG	WRITE	RESOLVED	-	db:HR.TY_TRAY	-
 hr/ty_tray.tpb	17:9-22:6	fill_x	db:HR.TY_TRAY.FILL_X(SELF IN OUT TY_TRAY)	DEFINITION	RESOLVED	-	db:HR.TY_TRAY	-
+hr/ty_tray.tpb	17:45-17:52	ty_tray	db:HR.TY_TRAY	TYPE_USE	RESOLVED	-	db:HR.TY_TRAY	-
 hr/ty_tray.tpb	19:9-19:14	items	db:HR.TY_TRAY.ITEMS	WRITE	RESOLVED	-	db:HR.TY_TRAY	-
 hr/ty_tray.tpb	20:9-20:14	items	db:HR.TY_TRAY.ITEMS	WRITE	RESOLVED	-	db:HR.TY_TRAY	-
 hr/ty_tray.tpb	20:26-20:31	items	db:HR.TY_TRAY.ITEMS	READ	RESOLVED	-	db:HR.TY_TRAY	-
@@ -2371,6 +2372,7 @@ hr/ty_tray.typ	3:8-3:19	ty_peg_list	db:HR.TY_PEG_LIST	TYPE_USE	RESOLVED	-	db:HR.
 hr/ty_tray.typ	4:2-4:52	ty_tray	db:HR.TY_TRAY.TY_TRAY()	DECLARATION	RESOLVED	-	db:HR.TY_TRAY	-
 hr/ty_tray.typ	5:9-5:23	fill	db:HR.TY_TRAY.FILL()	DECLARATION	RESOLVED	-	db:HR.TY_TRAY	-
 hr/ty_tray.typ	6:9-6:53	fill_x	db:HR.TY_TRAY.FILL_X(SELF IN OUT TY_TRAY)	DECLARATION	RESOLVED	-	db:HR.TY_TRAY	-
+hr/ty_tray.typ	6:45-6:52	ty_tray	db:HR.TY_TRAY	TYPE_USE	RESOLVED	-	db:HR.TY_TRAY	-
 hr/ty_tray.typ	7:9-7:43	first_tag	db:HR.TY_TRAY.FIRST_TAG() RETURN VARCHAR2	DECLARATION	RESOLVED	-	db:HR.TY_TRAY	-
 hr/use_f.sql	1:0-7:4	use_f	db:HR.USE_F()	DEFINITION	RESOLVED	-	db:HR.USE_F()	-
 hr/use_f.sql	2:2-2:17	l_r	db:HR.USE_F().L_R	DEFINITION	RESOLVED	-	db:HR.USE_F()	-
@@ -5663,7 +5665,7 @@ hr/json_holder.typ	DB_SOURCE	62	HR	OK	0
 hr/json_type.typ	DB_SOURCE	147	HR	OK	0
 hr/mv_company.sql	DB_SOURCE	156	HR	OK	0
 hr/nested_calls.sql	DB_SOURCE	808	HR	OK	0
-hr/nested_scopes.sql	DB_SOURCE	900	HR	OK	0
+hr/nested_scopes.sql	DB_SOURCE	840	HR	OK	0
 hr/object_views.sql	DB_SOURCE	594	HR	OK	0
 hr/pack_args.pkb	DB_SOURCE	889	HR	OK	0
 hr/pack_args.pks	DB_SOURCE	190	HR	OK	0
@@ -6880,8 +6882,6 @@ hr/trg_forms.trg	WRITE_VALUE_UNKNOWN	1 column write(s) without a value: INTO wit
 hr/trg_forms.trg	WRITE_VALUE_UNKNOWN	2 column write(s) without a value: OUT argument
 hr/ty_refs.sql	TYPE_NOT_A_NAME	Datatype at line 31 is not a plain name
 hr/ty_refs.sql	TYPE_NOT_A_NAME	Datatype at line 32 is not a plain name
-hr/ty_tray.tpb	LOCAL_ANCHOR	1 datatype name(s) refer to local declarations (variables, parameters, cursors, types): not indexed
-hr/ty_tray.typ	LOCAL_ANCHOR	1 datatype name(s) refer to local declarations (variables, parameters, cursors, types): not indexed
 hr/views.sql	VIEW_COLUMN_UNMATCHED	db:HR.V_COMPANY_CALC: column LEGACY_COL has no site in the CREATE VIEW text
 hr/views_lineage.sql	VIEW_COLUMN_UNMATCHED	db:HR.V_LIN_SHORT: column EXTRA has no site in the CREATE VIEW text
 hr/views_lineage.sql	VIEW_LINEAGE_UNKNOWN	db:HR.V_LIN_FN: column COL_A comes from a source whose columns cannot be followed

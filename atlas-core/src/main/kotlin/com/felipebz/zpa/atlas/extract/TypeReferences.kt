@@ -12,8 +12,6 @@ import com.felipebz.zpa.api.PlSqlKeyword
 import com.felipebz.zpa.api.SingleRowSqlFunctionsGrammar
 import com.felipebz.zpa.api.project.ProjectCallKind
 import com.felipebz.zpa.api.project.ProjectExternalRelation
-import com.felipebz.zpa.api.squid.SemanticAstNode
-import com.felipebz.zpa.api.symbols.Symbol
 import com.felipebz.zpa.atlas.model.CoverageFact
 import com.felipebz.zpa.atlas.model.OccurrenceFact
 import com.felipebz.zpa.atlas.model.Role
@@ -36,10 +34,9 @@ internal class TypeReferences(
     /**
      * One `TYPE_USE` occurrence for the name of an `ANCHORED_DATATYPE` (`name%TYPE`, `name%ROWTYPE`), a
      * `CUSTOM_DATATYPE` or a `REF_DATATYPE` (the name after `REF`, which the span leaves out). A one-segment name is a
-     * `VARIABLE_NAME`, a longer one a `MEMBER_EXPRESSION`. A REF CURSOR type of an enclosing block is local only for a
-     * `CUSTOM_DATATYPE`. A type of the package body that zpa binds the name to is its entity ([BodyGlobals]); a first segment
-     * the legacy table binds to another local declaration is counted (`LOCAL_ANCHOR`), not indexed; built-ins give nothing.
-     * A binding to the declaration the datatype belongs to is ignored: `comentario comentario.texto%type` names the
+     * `VARIABLE_NAME`, a longer one a `MEMBER_EXPRESSION`. A type of the package body that zpa binds the name to is
+     * its entity ([BodyGlobals]); another local declaration is counted (`LOCAL_ANCHOR`), not indexed; built-ins give
+     * nothing. A binding to the declaration the datatype belongs to is ignored: `memo memo.text%type` names the
      * table, the item is not visible in its own declaration. Each record field an anchor's name names is a use of the
      * field too, local record or not ([FieldUses.anchor]).
      */
@@ -53,13 +50,13 @@ internal class TypeReferences(
         }
         if (node.type == PlSqlGrammar.ANCHORED_DATATYPE) fields.anchor(name, context, statementId)
         if (node.type == PlSqlGrammar.CUSTOM_DATATYPE && boundTypeUse(node, name, context, statementId)) return
-        val symbol = bindingOf(node, name)
-        if (isLocalType(node, symbol, segments)) {
+        val declaration = bound.declarations.datatype(name)
+        if (declaration?.local == true) {
             state.localTypeReferences++
             return
         }
         if (formsTypeUse(node, name, segments, context, statementId)) return
-        projectTypeUse(node, name, segments, symbol, context, statementId)
+        projectTypeUse(node, name, segments, declaration?.specification == true, context, statementId)
     }
 
     /** Records the use of a type of the package body that zpa binds [name] to; false when it binds none. */
@@ -70,17 +67,6 @@ internal class TypeReferences(
             setOf(Role.TYPE_USE), status(Status.RESOLVED, context.partial), context.origin, null)
         return true
     }
-
-    /** The legacy table's symbol of the first segment of [name]; null when it has none or it is the declaration [node] belongs to. */
-    private fun bindingOf(node: AstNode, name: AstNode): Symbol? {
-        val first = if (name.type == PlSqlGrammar.VARIABLE_NAME) name else name.firstChild
-        return (first as? SemanticAstNode)?.symbol?.takeUnless { isOwnDeclaration(it, node) }
-    }
-
-    /** Whether the datatype [node] names a local declaration: by its [symbol], or without one, a local REF CURSOR type. */
-    private fun isLocalType(node: AstNode, symbol: Symbol?, segments: List<String>): Boolean =
-        symbol != null && plsql.isLocalDeclaration(symbol) ||
-            symbol == null && node.type == PlSqlGrammar.CUSTOM_DATATYPE && segments.size == 1 && isLocalRefCursorType(node, normalizeIdentifier(segments[0]))
 
     /**
      * In a Forms module, records the use of a type or value of a module package (the package) and returns true; also
@@ -98,9 +84,8 @@ internal class TypeReferences(
     }
 
     /** Records the use of the project or dictionary type, or the anchored object, that [segments] names; nothing for a built-in. */
-    private fun projectTypeUse(node: AstNode, name: AstNode, segments: List<String>, symbol: Symbol?, context: Context, statementId: Int?) {
+    private fun projectTypeUse(node: AstNode, name: AstNode, segments: List<String>, enclosingMember: Boolean, context: Context, statementId: Int?) {
         val outcome = if (node.type == PlSqlGrammar.ANCHORED_DATATYPE) {
-            val enclosingMember = symbol != null && symbol.scope.type == PlSqlGrammar.CREATE_PACKAGE
             types.anchored(segments, node.lastChild.type == PlSqlKeyword.ROWTYPE, context.schema, context.enclosingPackage, enclosingMember)
         } else {
             types.named(segments, context.schema, context.enclosingPackage) ?: return
@@ -213,30 +198,6 @@ internal class TypeReferences(
         if (jsonBuiltIn && keyword.parent.type == SingleRowSqlFunctionsGrammar.JSON_CONSTRUCTOR) return
         val outcome = calls.resolve(listOf(keyword.tokenOriginalValue), ProjectCallKind.FUNCTION, emptyList(), context.schema, context.enclosingPackage)
         if (outcome is CallOutcome.Call && outcome.entityKey != null) plsql.callOccurrence(keyword, context, statementId, outcome)
-    }
-
-    private fun isOwnDeclaration(symbol: Symbol, reference: AstNode): Boolean {
-        val declaration = symbol.node?.parentOrNull ?: return false
-        return generateSequence(reference) { it.parentOrNull }.any { it === declaration }
-    }
-
-    /**
-     * A REF CURSOR type of an enclosing block, subprogram or package body: the legacy table does not register
-     * `REF_CURSOR_DECLARATION`. Declarations of a package specification are project types, never local.
-     */
-    private fun isLocalRefCursorType(reference: AstNode, name: String): Boolean {
-        var node = reference.parentOrNull
-        while (node != null && node.type != PlSqlGrammar.CREATE_PACKAGE) {
-            val sections = if (node.type == PlSqlGrammar.DECLARE_SECTION) listOf(node) else node.getChildren(PlSqlGrammar.DECLARE_SECTION)
-            val declared = sections.any { section ->
-                section.getChildren(PlSqlGrammar.REF_CURSOR_DECLARATION).any {
-                    it.getFirstChildOrNull(PlSqlGrammar.IDENTIFIER_NAME)?.let { identifier -> normalizeIdentifier(identifier.tokenOriginalValue) } == name
-                }
-            }
-            if (declared) return true
-            node = node.parentOrNull
-        }
-        return false
     }
 }
 

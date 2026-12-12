@@ -24,7 +24,7 @@ data class TypeOutcome(
 
 /**
  * Resolves the names of datatypes: `%TYPE`/`%ROWTYPE` anchors to the first object they name, never to the type
- * they end at, and named types to their declaration. Lexical capture (locals) is the caller's legacy-symbol check.
+ * they end at, and named types to their declaration. The caller checks zpa's binding for local declarations.
  * Package values and types use the enclosing-package rule of [CallResolver], and every lookup reads the snapshot
  * preferring the unit's schema ([UnitSnapshots]).
  *

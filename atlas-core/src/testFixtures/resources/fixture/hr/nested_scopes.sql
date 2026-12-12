@@ -38,7 +38,7 @@ create or replace type body ty_square as
   end;
   member function twice return number is
   begin
-    -- A SELF call (self.area): the legacy table sees a member function and calls it local; #437 will resolve it.
+    -- A SELF call names a member of the object type.
     return 2 * area();
   end;
 end;

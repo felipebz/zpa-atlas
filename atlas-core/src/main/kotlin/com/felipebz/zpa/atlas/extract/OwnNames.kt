@@ -7,7 +7,6 @@ package com.felipebz.zpa.atlas.extract
 
 import com.felipebz.flr.api.AstNode
 import com.felipebz.zpa.api.PlSqlGrammar
-import com.felipebz.zpa.api.symbols.Symbol
 
 /** What a name the project could only guess resolves to, when it names a declaration of an enclosing unit or of the object itself. */
 internal enum class OwnName {
@@ -123,25 +122,3 @@ internal fun typeBodyMethods(body: AstNode): List<String> =
         element.getFirstChildOrNull(PlSqlGrammar.PROCEDURE_DECLARATION, PlSqlGrammar.FUNCTION_DECLARATION)
             ?.getFirstChildOrNull(PlSqlGrammar.IDENTIFIER_NAME)?.let { normalizeIdentifier(it.tokenOriginalValue) }
     }
-
-/**
- * A subprogram the legacy table declares outside a package scope and below the file scope: nested in a standalone
- * unit, a subprogram or a block. `Symbol.isGlobal` is not used: it is true for subprograms nested in standalone
- * units, because their scope's outer scope is the file scope. The unit itself (recursion) is declared in the file
- * scope and package members in the package spec or body scope; those are not local.
- */
-internal fun isLocalSubprogram(symbol: Symbol): Boolean {
-    val scope = symbol.scope
-    if (scope.outer == null) return false
-    return scope.type != PlSqlGrammar.CREATE_PACKAGE && scope.type != PlSqlGrammar.CREATE_PACKAGE_BODY
-}
-
-/**
- * A value or type the legacy table declares outside a package specification and below the file scope: in a
- * block, a subprogram or a package body. zpa-core indexes the package values and types of specifications only, so
- * these are never project declarations.
- */
-internal fun isLocalDeclaration(symbol: Symbol): Boolean {
-    val scope = symbol.scope
-    return scope.outer != null && scope.type != PlSqlGrammar.CREATE_PACKAGE
-}

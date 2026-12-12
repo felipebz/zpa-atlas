@@ -99,7 +99,7 @@ internal class FieldUses(
         val segments = listOf(first) + segmentsOf(anchor.name)
         val start = if (!formsModule) null else when {
             namesModule(anchor.name) -> FormsStart.Module(state.formsMembers[spanOf(anchor.name)], segments.size)
-            else -> shapes.symbolDeclaration(anchor.name)?.let(FormsStart::Declared)
+            else -> shapes.typeDeclaration(anchor.name)?.let(FormsStart::Declared)
         }
         for (index in 1 until segments.size) {
             val segment = segments[index]

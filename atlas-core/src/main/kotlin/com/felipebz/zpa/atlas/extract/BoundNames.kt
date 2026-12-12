@@ -16,7 +16,11 @@ import com.felipebz.zpa.api.semantics.NameDeclarationKind
  * ([BodyGlobals]) and the parameters of subprograms and cursors. Each is registered by the position of its declaration's
  * name; a name whose binding is that declaration is a use of the entity, so a local that hides it takes its own uses.
  */
-internal class BoundNames(private val nameBinding: (AstNode) -> NameBinding, private val typeBinding: (AstNode) -> NameBinding) {
+internal class BoundNames(
+    private val nameBinding: (AstNode) -> NameBinding,
+    private val typeBinding: (AstNode) -> NameBinding,
+    val declarations: FileDeclarations
+) {
     private val keys = HashMap<Long, String>()
     private val kinds = HashMap<Long, NameDeclarationKind>()
     private val subprograms = HashMap<Long, String>()

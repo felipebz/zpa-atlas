@@ -78,7 +78,7 @@ sealed class CallOutcome {
 
 /**
  * Resolves call sites through [ProjectSnapshot.resolveCall]: package scope before schema scope inside a package, and
- * the body-only subprograms the API never sees. Lexical scope is the caller's legacy-symbol check; nothing here binds
+ * the body-only subprograms the API never sees. The caller checks zpa's binding for local names; nothing here binds
  * arguments against package-body declarations. A resolution that stays ambiguous is narrowed by the types of the
  * actuals zpa gives a call it kept local ([CallEvidence.actualTypes]), as zpa narrows a call it resolves.
  *

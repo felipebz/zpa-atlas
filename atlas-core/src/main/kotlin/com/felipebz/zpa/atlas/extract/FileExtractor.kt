@@ -72,7 +72,7 @@ class FileExtractor internal constructor(
     private lateinit var snapshot: ProjectSnapshot
     private val resolver = RelationResolver(dictionary, { snapshot }, synonyms, state.entities, state.relations)
 
-    // The collaborators of the walk, created when it starts (they need the file's legacy symbol table).
+    // The collaborators of the walk share the visitor's bindings for this file.
     private lateinit var triggers: Triggers
     private lateinit var plsql: PlSqlNames
     private lateinit var bodyGlobals: BodyGlobals
@@ -154,7 +154,7 @@ class FileExtractor internal constructor(
     /** The facts of the tree [visitFile] noted: the walk of its units, then what needs the whole file walked. */
     private fun extract(node: AstNode): FileFacts {
         val scopes = SqlScopes()
-        bound = BoundNames(context::nameBinding, context::typeBinding)
+        bound = BoundNames(context::nameBinding, context::typeBinding, FileDeclarations(context, node))
         // The parameters of the file's subprograms and cursors that have an entity: their uses are the names zpa binds
         // to them. A parameter's declaration starts with its name, where zpa places it.
         for (declaration in catalog.occurrencesFor(path)) {
@@ -186,7 +186,7 @@ class FileExtractor internal constructor(
         val moduleUnits = formsUnits
         if (moduleUnits != null) moduleUnits.units(node) else databaseUnits(node)
         variableTexts()
-        shapes = TypeShapes(state, bound, context::typeBinding, node)
+        shapes = TypeShapes(state, bound)
         // The field uses of the chains and anchors the walk gathered, once every call of the file is known (a chain starting with a call is read).
         fields.record(shapes)
         for ((key, datatype) in returnTypes) declaredShapes += DeclaredShapeFact(key, shapes.datatype(datatype))

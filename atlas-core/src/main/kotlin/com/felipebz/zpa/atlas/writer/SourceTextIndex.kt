@@ -101,7 +101,7 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
          * [LINES_DIGEST] records the digest of the test fixtures' rows at that format, which a test compares.
          */
         internal const val LINES_FORMAT = 1
-        internal const val LINES_DIGEST = "efd58aba0f87bc2b16ecf9605175d246a964c5ce386af2ff7e9177df672a964c"
+        internal const val LINES_DIGEST = "81c28228bb40fd83df90d2968725304aeff1544b5e25de639d7dc4118bc0ec85"
 
         private const val MANIFEST_HEADER = "zpa-atlas text index"
 

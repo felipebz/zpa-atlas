@@ -8,8 +8,6 @@ package com.felipebz.zpa.atlas.extract
 import com.felipebz.flr.api.AstNode
 import com.felipebz.zpa.api.PlSqlGrammar
 import com.felipebz.zpa.api.PlSqlKeyword
-import com.felipebz.zpa.api.semantics.NameBinding
-import com.felipebz.zpa.api.squid.SemanticAstNode
 import com.felipebz.zpa.atlas.model.ShapeField
 import com.felipebz.zpa.atlas.model.TypeShape
 import java.util.*
@@ -21,34 +19,14 @@ import java.util.*
  * - an anchor (`x%TYPE`, `x%ROWTYPE`) or a type name: the entity the index already resolves it to (its `TYPE_USE`,
  *   [FileState.typeTargets]), or the member of a Forms module's package it names ([FileState.formsMembers]), whose use
  *   is the package's; for a name of a local declaration, which the index does not resolve there, the entity of that
- *   declaration when it has one, else its own shape. zpa's name binding does not answer the name of an anchor: its
- *   first segment is followed with the declaration zpa's parser attaches to it (the legacy symbol), as the index
- *   already does to tell a local anchor; a type name with zpa's type binding.
+ *   declaration when it has one, else its own shape. [FileDeclarations] maps the binding to the declaration node.
  */
 internal class TypeShapes(
     private val state: FileState,
-    private val bound: BoundNames,
-    private val typeBinding: (AstNode) -> NameBinding,
-    private val root: AstNode?
+    private val bound: BoundNames
 ) {
-    /** The declarations of the file, by the position of their name. */
-    private val declarations: Map<Long, AstNode> by lazy {
-        val result = HashMap<Long, AstNode>()
-        root?.getDescendants(*DECLARATIONS)?.forEach { node ->
-            node.getFirstChildOrNull(PlSqlGrammar.IDENTIFIER_NAME)?.let { result.putIfAbsent(position(it.token.line, it.token.column), node) }
-        }
-        result
-    }
-
-    /** The loop records (`for r in …`) of the file, by the position of their name. */
-    private val iterands: Map<Long, AstNode> by lazy {
-        root?.getDescendants(PlSqlGrammar.ITERAND_DECLARATION)?.associateBy { node ->
-            node.firstChild.token.let { position(it.line, it.column) }
-        }.orEmpty()
-    }
-
     /** The loop record declared with its name at [line] and [column], or null. */
-    fun iterand(line: Int, column: Int): AstNode? = iterands[position(line, column)]
+    fun iterand(line: Int, column: Int): AstNode? = bound.declarations.at(line, column)?.takeIf { it.type == PlSqlGrammar.ITERAND_DECLARATION }
 
     /** The declarations being followed, to stop at a cycle (`a b%TYPE; b a%TYPE`, which Oracle rejects). */
     private val following: MutableSet<AstNode> = Collections.newSetFromMap(IdentityHashMap())
@@ -184,7 +162,7 @@ internal class TypeShapes(
         }
         state.formsMembers[spanOf(name)]?.let { return TypeShape.Anchored(rowType, it.key, null, it.fields, null) }
         val segments = segmentsOf(name) ?: return TypeShape.Anchored(rowType, null, null, emptyList(), "ANCHOR_NOT_A_NAME")
-        val declaration = symbolDeclaration(name) ?: return TypeShape.Anchored(rowType, null, null, emptyList(), "ANCHOR_UNRESOLVED")
+        val declaration = typeDeclaration(name) ?: return TypeShape.Anchored(rowType, null, null, emptyList(), "ANCHOR_UNRESOLVED")
         val path = segments.drop(1)
         val (key, shape) = entityOrShape(declaration)
         return TypeShape.Anchored(rowType, key, shape, path, null)
@@ -211,24 +189,9 @@ internal class TypeShapes(
     }
 
     /** The declaration whose name is at [line] and [column] of the file, or null. */
-    fun localDeclaration(line: Int, column: Int): AstNode? = declarations[position(line, column)]
+    fun localDeclaration(line: Int, column: Int): AstNode? = bound.declarations.at(line, column)?.takeIf { it.type in SHAPE_DECLARATIONS }
 
-    /** The local type zpa's type binding names by [name], else the declaration the legacy symbol of its first segment belongs to. */
-    private fun typeDeclaration(name: AstNode): AstNode? = when (val binding = typeBinding(name)) {
-        is NameBinding.Local -> binding.declaration.takeIf { it.fileId == null }?.let { declarations[position(it.line, it.column)] }
-        else -> null
-    } ?: symbolDeclaration(name)
-
-    /** The declaration zpa's parser attaches to the first segment of [name] (the legacy symbol), or null. */
-    fun symbolDeclaration(name: AstNode): AstNode? =
-        ((if (name.type == PlSqlGrammar.VARIABLE_NAME) name else name.firstChild) as? SemanticAstNode)?.symbol?.node?.let(::declaringNode)
-
-    /** The declaration node a legacy symbol's name belongs to. */
-    private fun declaringNode(identifier: AstNode): AstNode? {
-        var node: AstNode? = identifier
-        while (node != null && node.type !in DECLARATION_TYPES) node = node.parentOrNull
-        return node
-    }
+    fun typeDeclaration(name: AstNode): AstNode? = bound.declarations.datatype(name)?.node
 
     /** Where following the type of a declaration along written fields ends ([formsField]). */
     sealed interface FieldReach {
@@ -281,7 +244,7 @@ internal class TypeShapes(
                 type.type == PlSqlGrammar.CUSTOM_DATATYPE -> typeDeclaration(name)
                 else -> {
                     (segmentsOf(name) ?: break).drop(1).asReversed().forEach(pending::addFirst)
-                    symbolDeclaration(name)
+                    typeDeclaration(name)
                 }
             }
         }
@@ -295,18 +258,17 @@ internal class TypeShapes(
         else -> null
     }
 
-    private fun position(line: Int, column: Int) = (line.toLong() shl 32) or column.toLong()
-
     companion object {
         /** The unit of a character length written without `CHAR` or `BYTE`: the compile-time setting decides it. */
         const val NLS_LENGTH_SEMANTICS = "NLS_LENGTH_SEMANTICS"
 
-        private val DECLARATIONS = arrayOf(
+        val DECLARATIONS = arrayOf(
             PlSqlGrammar.VARIABLE_DECLARATION, PlSqlGrammar.PARAMETER_DECLARATION, PlSqlGrammar.CURSOR_PARAMETER_DECLARATION,
             PlSqlGrammar.CURSOR_DECLARATION, PlSqlGrammar.RECORD_FIELD_DECLARATION, PlSqlGrammar.TYPE_ATTRIBUTE, PlSqlGrammar.RECORD_DECLARATION,
             PlSqlGrammar.TABLE_OF_DECLARATION, PlSqlGrammar.VARRAY_DECLARATION, PlSqlGrammar.CUSTOM_SUBTYPE, PlSqlGrammar.REF_CURSOR_DECLARATION
         )
-        private val DECLARATION_TYPES = DECLARATIONS.toSet() + PlSqlGrammar.CREATE_TYPE
+        private val SHAPE_DECLARATIONS = DECLARATIONS.toSet()
+        private val DECLARATION_TYPES = SHAPE_DECLARATIONS + PlSqlGrammar.CREATE_TYPE
 
         /** The predefined integer types bounded by a range rather than a precision. */
         private val BOUNDED = setOf(

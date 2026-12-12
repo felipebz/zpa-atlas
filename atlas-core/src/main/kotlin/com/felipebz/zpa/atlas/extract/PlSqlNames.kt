@@ -13,9 +13,8 @@ import com.felipebz.zpa.api.project.ProjectCallKind
 import com.felipebz.zpa.api.project.ProjectMethodCallResolution
 import com.felipebz.zpa.api.project.SequenceReferenceResolution
 import com.felipebz.zpa.api.semantics.CallBinding
+import com.felipebz.zpa.api.semantics.NameDeclarationKind
 import com.felipebz.zpa.api.semantics.ValueCategory
-import com.felipebz.zpa.api.squid.SemanticAstNode
-import com.felipebz.zpa.api.symbols.Symbol
 import com.felipebz.zpa.atlas.model.*
 
 /**
@@ -69,7 +68,7 @@ internal class PlSqlNames(
 
     /**
      * One `CALL` occurrence for a `METHOD_CALL` or a `CALL_STATEMENT` without arguments ([node] is then the name).
-     * Names the legacy symbol table binds to a local value or type are not calls; a call of a nested subprogram or a
+     * Names zpa binds to a local value or type are not calls; a call of a nested subprogram or a
      * method ([NestedCalls]) not resolved is `LOCAL_SUBPROGRAM`.
      */
     fun callSite(node: AstNode, context: Context, statementId: Int?, methodColumn: ((AstNode, List<String>) -> Boolean)? = null) {
@@ -99,8 +98,6 @@ internal class PlSqlNames(
             state.valueOccurrence(spanOf(callee), writtenText(callee), context, statementId, Status.RESOLVED, key, null, emptyList(), roles.valueRoles(callee, segments))
             return
         }
-        val first = if (callee.type == PlSqlGrammar.VARIABLE_NAME) callee else callee.firstChild
-        val symbol = (first as? SemanticAstNode)?.symbol
         val arguments = actuals.map { argument ->
             val children = argument.children
             val named = children.size >= 3 && children[1].tokenValue == "=>"
@@ -113,19 +110,19 @@ internal class PlSqlNames(
         // A name resolved below may add external entities; a method of an SQL value takes them back.
         val entityMark = state.entities.size
         val relationMark = state.relations.size
-        // `self.m(...)` in a type body, whose `SELF` the legacy symbol table may bind to a parameter.
+        // Resolve `self.m(...)` before testing whether the first segment is a parameter.
         val evidence by lazy(LazyThreadSafetyMode.NONE) { callEvidence(callee) }
         val method = (evidence.binding as? CallBinding.Method)?.resolution
         val valueMethod = method?.receiver == ProjectMethodCallResolution.Receiver.VALUE
         val selfCall = if (method == null) own.throughSelf() else null
+        val declaration = bound.declarations.first(callee, evidence.binding, context)
         val resolved = when {
             method != null && !valueMethod -> nested.method(method)
             selfCall != null -> selfCall
             // A type of the package specification is a constructor; local values, cursors and types are not calls, a
             // variable or cursor of the package specification (in its own file) is a member.
-            symbol != null && symbol.kind in NOT_CALLABLE && (isLocalDeclaration(symbol) || symbol.kind == Symbol.Kind.PARAMETER) -> return
-            symbol != null && (symbol.kind == Symbol.Kind.PROCEDURE || symbol.kind == Symbol.Kind.FUNCTION) && isLocalSubprogram(symbol) ->
-                own.outcome()
+            declaration?.local == true && declaration.kind in NOT_CALLABLE -> return
+            declaration?.local == true && declaration.subprogram -> own.outcome()
             // In a Forms module, after the code's own declarations: its program units, then the Forms built-ins (nothing).
             forms != null && formsCall(forms, callee, segments, arguments.map { it.first to it.second }, context, statementId) -> return
             else -> calls.resolve(segments, kind, written, context.schema, context.enclosingPackage, evidence = evidence)
@@ -159,7 +156,7 @@ internal class PlSqlNames(
                 outcome.candidateKeys, roles.memberRoles(callee, segments, outcome.kind))
             return
         }
-        if (outcome !is CallOutcome.Call || (method == null && (symbol?.kind == Symbol.Kind.VARIABLE || symbol?.kind == Symbol.Kind.CURSOR))) return
+        if (outcome !is CallOutcome.Call || (method == null && declaration?.kind in VALUE_OR_CURSOR)) return
         // In SQL, `alias.col.method()`, `alias.method()` or `schema.t.col.method()` whose qualifier names a source of the
         // statement is a method of a column or row value: no call, no entity, the column read. A call the project knows
         // still wins: Oracle runs `pk.f()` even with an alias `pk`.
@@ -203,8 +200,8 @@ internal class PlSqlNames(
     fun formsHostName(name: AstNode, context: Context, statementId: Int?): Boolean = formsReferences?.hostName(name, context, statementId) ?: false
 
     /**
-     * A value reference: a sequence pseudocolumn; else, unless the legacy table captures the first segment
-     * lexically, a package value, exception or cursor, a project function called without parentheses, or a missing
+     * A value reference: a sequence pseudocolumn; else, unless zpa binds the first segment locally,
+     * a package value, exception or cursor, a project function called without parentheses, or a missing
      * member of a project package, or, with [missingMembers], a member of a package nothing declares (a use of that
      * external package). A cursor attribute (`pkg.c%isopen`) is a reference to the name before `%`. In SQL ([sql]) only
      * qualified names whose first segment is not an SQL qualifier are read.
@@ -236,22 +233,16 @@ internal class PlSqlNames(
             state.valueOccurrence(span, text, context, statementId, Status.RESOLVED, key, null, emptyList(), setOf(Role.READ))
             return
         }
-        val method = if (attribute) null else (callEvidence(name).binding as? CallBinding.Method)?.resolution
+        val binding = if (attribute) null else callEvidence(name).binding
+        val method = (binding as? CallBinding.Method)?.resolution
         if (method != null && method.receiver != ProjectMethodCallResolution.Receiver.VALUE) {
             callOccurrence(name, context, statementId, nested.method(method))
             return
         }
-        val first = if (name.type == PlSqlGrammar.VARIABLE_NAME) name else name.firstChild
-        val symbol = (first as? SemanticAstNode)?.symbol
-        if (symbol != null) {
-            when (symbol.kind) {
-                Symbol.Kind.PROCEDURE, Symbol.Kind.FUNCTION -> if (isLocalSubprogram(symbol)) {
-                    if (segments.size == 1) callOccurrence(name, context, statementId, ownValue(name, segments, context).outcome())
-                    return
-                }
-                Symbol.Kind.PACKAGE, Symbol.Kind.TRIGGER -> Unit
-                else -> if (isLocalDeclaration(symbol)) return
-            }
+        val declaration = bound.declarations.first(name, binding, context)
+        if (declaration?.local == true && declaration.kind != NameDeclarationKind.OTHER) {
+            if (declaration.subprogram && segments.size == 1) callOccurrence(name, context, statementId, ownValue(name, segments, context).outcome())
+            return
         }
         if (forms != null) {
             forms.own(name, segments)?.let { target ->
@@ -270,8 +261,8 @@ internal class PlSqlNames(
         }
         if (isOwnBodyMember(segments, context)) return
         val packageName = context.enclosingPackage?.let { qualifiedName(it) }
-        val valueReadable = segments.size >= 2 || (packageName != null && (symbol == null || symbol.scope.type == PlSqlGrammar.CREATE_PACKAGE))
-        val callable = segments.size >= 2 || symbol == null || symbol.kind == Symbol.Kind.FUNCTION || symbol.kind == Symbol.Kind.PROCEDURE
+        val valueReadable = segments.size >= 2 || (packageName != null && (declaration == null || declaration.specification))
+        val callable = segments.size >= 2 || declaration == null || declaration.subprogram
         val entityMark = state.entities.size
         val relationMark = state.relations.size
         // A name before `%` is never a call.
@@ -302,7 +293,7 @@ internal class PlSqlNames(
             // A member of a package no source declares, read or written as a value: a use of its external package,
             // as a condition name is. A name zpa binds to a local declaration never comes here (it returned above); in
             // SQL, a name whose first segment is a relation or alias anywhere in the statement is a column's, not a package's.
-            SegmentValue.NotInProject -> if (missingMembers && !attribute && (symbol == null || symbol.kind == Symbol.Kind.PACKAGE) &&
+            SegmentValue.NotInProject -> if (missingMembers && !attribute && (declaration == null || declaration.packageName) &&
                 !(statementId != null && scopes.isStatementQualifier(name, segments)) &&
                 // Where code only part-parses zpa binds no alias, record or parameter: only Oracle's packages are sure.
                 (!context.partial || OracleBuiltins.isOracleOwn(segments.map { normalizeIdentifier(it) }))) {
@@ -451,17 +442,10 @@ internal class PlSqlNames(
      */
     fun sequenceEntity(written: List<String>, schema: String?, followSynonym: Boolean): Pair<String, Status> =
         sequenceNames.sequenceEntity(written, schema, followSynonym)
-
-    /**
-     * A value or type the legacy table declares outside a package specification and below the file scope: in a
-     * block, a subprogram or a package body. zpa-core indexes the package values and types of specifications only, so
-     * these are never project declarations.
-     */
-    fun isLocalDeclaration(symbol: Symbol): Boolean = com.felipebz.zpa.atlas.extract.isLocalDeclaration(symbol)
 }
 
-/** Legacy symbol kinds whose names are indexed or called like subprograms but are values or types. */
-private val NOT_CALLABLE = setOf(Symbol.Kind.VARIABLE, Symbol.Kind.PARAMETER, Symbol.Kind.CURSOR, Symbol.Kind.TYPE)
+private val VALUE_OR_CURSOR = setOf(NameDeclarationKind.VARIABLE, NameDeclarationKind.CURSOR, NameDeclarationKind.LOOP_INDEX)
+private val NOT_CALLABLE = VALUE_OR_CURSOR + NameDeclarationKind.PARAMETER + NameDeclarationKind.TYPE
 
 private val CURSOR_ATTRIBUTES = setOf("ISOPEN", "FOUND", "NOTFOUND", "ROWCOUNT", "BULK_ROWCOUNT", "BULK_EXCEPTIONS")
 
