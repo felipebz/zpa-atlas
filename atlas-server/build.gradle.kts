@@ -45,7 +45,7 @@ tasks.test {
 // ---- the web page: TypeScript modules in `web/`, bundled by Vite into the jar's `web/` folder ------------------------
 node {
     download.set(true)
-    version.set("24.11.0")
+    version.set("26.15.0")
     nodeProjectDir.set(layout.projectDirectory.dir("web"))
 }
 
