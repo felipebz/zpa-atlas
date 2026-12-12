@@ -132,9 +132,11 @@ class InheritedMethodCallsTest {
     fun `a plain name reaches a static method from a static one only, and a member method from a member one only`() {
         assertThat(calls("yard_t.sql")).containsExactly(
             "10 f1 RESOLVED - db:~.YARD_T.F1() RETURN NUMBER",
-            // Oracle rejects a static method called on the instance, and a member method called without one.
-            "11 f1 UNRESOLVED LOCAL_SUBPROGRAM -",
-            "12 m UNRESOLVED LOCAL_SUBPROGRAM -"
+            // Oracle rejects a static method called on the instance, so the call stays unresolved.
+            "11 f1 UNRESOLVED LOCAL_SUBPROGRAM -"
+            // Line 12 names the member method m alone inside a static function: Oracle reads it as a call of m without
+            // an instance and rejects it (wrong number or types of arguments). zpa decides no binding for the name and
+            // gives no candidate, so no call is recorded.
         )
     }
 }

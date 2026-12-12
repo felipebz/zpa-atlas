@@ -250,6 +250,18 @@ class NameDecisionsTest {
             "END;")}
             </FormModule></Module>
         """)
+        write("pr_yard.prc", """
+            create or replace procedure pr_yard(p_id number) is
+              l_n number;
+              procedure keep_row(p_v number) is begin null; end;
+              function next_no(p_v number) return number is begin return p_v + 1; end;
+            begin
+              &&hidden
+              keep_row(p_id);
+              l_n := next_no(p_id);
+            end;
+            /
+        """)
         db = temp.resolve("names.db")
         Indexer().index(IndexOptions(sources, db, compilationSchema = "SHOP", threads = 1))
     }
@@ -325,6 +337,15 @@ class NameDecisionsTest {
     fun `a collection in a recovered body is not a missing call or package`() {
         assertThat(calls("partial.pkb")).singleElement().asString().startsWith("7 tally_log PARTIAL_SOURCE")
         assertThat(Fixture.query(db, "SELECT key FROM entity WHERE key LIKE 'db:~.L_IDS%'")).isEmpty()
+    }
+
+    @Test
+    fun `a nested subprogram called in part-hidden code stays a call of the code's own subprogram`() {
+        // The hidden text may declare another subprogram of the name: none is chosen, and none is outside the project.
+        assertThat(calls("pr_yard.prc")).containsExactly(
+            "7 keep_row UNRESOLVED LOCAL_SUBPROGRAM -",
+            "8 next_no UNRESOLVED LOCAL_SUBPROGRAM -"
+        )
     }
 
     @Test

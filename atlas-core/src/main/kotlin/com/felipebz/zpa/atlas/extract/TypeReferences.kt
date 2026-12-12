@@ -36,9 +36,8 @@ internal class TypeReferences(
      * `CUSTOM_DATATYPE` or a `REF_DATATYPE` (the name after `REF`, which the span leaves out). A one-segment name is a
      * `VARIABLE_NAME`, a longer one a `MEMBER_EXPRESSION`. A type of the package body that zpa binds the name to is
      * its entity ([BodyGlobals]); another local declaration is counted (`LOCAL_ANCHOR`), not indexed; built-ins give
-     * nothing. A binding to the declaration the datatype belongs to is ignored: `memo memo.text%type` names the
-     * table, the item is not visible in its own declaration. Each record field an anchor's name names is a use of the
-     * field too, local record or not ([FieldUses.anchor]).
+     * nothing. zpa does not bind an anchor to the declaration it types. Each record field an anchor names is a use
+     * of the field too, local record or not ([FieldUses.anchor]).
      */
     fun typeUse(node: AstNode, context: Context, statementId: Int?) {
         val name = if (node.type == PlSqlGrammar.REF_DATATYPE) node.lastChild else node.firstChild

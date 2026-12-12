@@ -48,6 +48,7 @@ class CoverageTest {
         val sources = temp.resolve("src").also { it.toFile().mkdirs() }
         sources.resolve("depot.sql").writeText(sql)
         sources.resolve("broken.sql").writeText("create or replace procedure broken is\nbegin\n  if then;\nend;\n/\n")
+        sources.resolve("sizes.sql").writeText("create or replace procedure sizes is x number; y x%type; begin null; end;\n/\n")
         val db = temp.resolve("coverage.db")
         Indexer().index(IndexOptions(sources, db, compilationSchema = "SHOP", threads = 1))
         index = AtlasIndex(db, sources)

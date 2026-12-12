@@ -61,6 +61,10 @@ internal class NameRoles(private val state: FileState) {
             if (parent.children.indexOf(expression) < assignment) return setOf(Role.WRITE)
         }
         if (parent.type == DmlGrammar.INTO_CLAUSE) return setOf(Role.WRITE)
+        // `OPEN v FOR …` assigns the cursor variable `v`; an explicit cursor or an argument of the query is not `v`.
+        if (parent.type == PlSqlGrammar.OPEN_FOR_STATEMENT && expression === parent.getFirstChildOrNull(PlSqlGrammar.VARIABLE_NAME, PlSqlGrammar.MEMBER_EXPRESSION)) {
+            return setOf(Role.WRITE)
+        }
         // A bind of `EXECUTE IMMEDIATE … USING` (or `OPEN … FOR … USING`), with its written mode, as an actual of a call.
         if (parent.type == PlSqlGrammar.UNNAMED_ACTUAL_PAMETER && parent.hasDirectChildren(PlSqlKeyword.OUT)) {
             return if (parent.hasDirectChildren(PlSqlKeyword.IN)) setOf(Role.READ, Role.WRITE) else setOf(Role.WRITE)

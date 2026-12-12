@@ -132,8 +132,6 @@ class Indexer internal constructor(
         val globalRelations = walked.globalRelations
         val globalCoverage = walked.globalCoverage
         globalCoverage += read.notes
-        globalCoverage += CoverageFact("CALL_SCOPE_LEGACY",
-            "Calls named like a local value, type or nested subprogram are recognized through the legacy symbol table, a heuristic rather than proof of lexical scope")
         val dictionaryFacts = DictionaryFacts.merge(options.dictionary, walked.snapshot, facts, globalEntities, globalRelations, globalCoverage)
         val placesResult = ColumnPlaces.of(facts, globalEntities, dictionaryFacts.resolved, options.dictionary, options.nlsLengthSemantics)
 

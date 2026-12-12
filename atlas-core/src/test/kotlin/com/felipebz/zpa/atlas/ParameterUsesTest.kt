@@ -5,9 +5,13 @@
 
 package com.felipebz.zpa.atlas
 
+import com.felipebz.zpa.atlas.dictionary.AtlasDictionary
+import com.felipebz.zpa.atlas.index.IndexOptions
+import com.felipebz.zpa.atlas.index.Indexer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 
 /** The uses of the parameters of subprograms and cursors, as zpa binds them (hr/param_uses.sql). */
@@ -72,12 +76,51 @@ class ParameterUsesTest {
         assertThat(fixes(27)).containsExactly("p_c P_C READ,WRITE")     // using in out p_c
         assertThat(fixes(28)).containsExactly("p_b P_B READ")           // using in p_b
         assertThat(fixes(29)).containsExactly("p_d P_D READ")           // using p_d
-        assertThat(fixes(30)).containsExactly("p_b P_B READ")           // open … for … using p_b
+        assertThat(fixes(30)).containsExactly("g_cur G_CUR WRITE", "p_b P_B READ")  // open g_cur for … using p_b
     }
 
     @Test
     fun `a cursor attribute reads the cursor variable before it`() {
+        assertThat(fixes(36)).containsExactly("p_cursor P_CURSOR READ")  // fetch p_cursor into l_n
         assertThat(fixes(37)).containsExactly("p_cursor P_CURSOR READ")  // exit when p_cursor%notfound
-        assertThat(fixes(39)).containsExactly("g_cur G_CUR READ")        // if g_cur%isopen
+        assertThat(fixes(39)).containsExactly("g_cur G_CUR READ", "g_cur G_CUR READ")  // if g_cur%isopen then close g_cur
+    }
+
+    @Test
+    fun `open for writes the cursor variable, fetch and close read it, for a parameter and a body global alike`() {
+        val src = temp.resolve("src").also { Files.createDirectories(it) }
+        Files.writeString(src.resolve("cv.sql"), """
+            create or replace package pk_cv is
+              procedure run(p_c in out sys_refcursor, p_a number);
+            end pk_cv;
+            /
+            create or replace package body pk_cv is
+              g_c sys_refcursor;
+              cursor c_x(p_n number) is select p_n from dual;
+              procedure run(p_c in out sys_refcursor, p_a number) is
+                l_n number;
+              begin
+                open p_c for select 1 from dual where 1 = p_a;
+                fetch p_c into l_n;
+                close p_c;
+                open g_c for select 1 from dual;
+                fetch g_c into l_n;
+                close g_c;
+                open c_x(p_a);
+              end;
+            end pk_cv;
+            /
+        """.trimIndent())
+        val database = temp.resolve("cv.db")
+        Indexer().index(IndexOptions(src, database, compilationSchema = "HR", dictionary = AtlasDictionary.NONE, threads = 1))
+        val rows = Fixture.query(
+            database, """SELECT o.start_line || ' ' || o.written || ' ' || o.roles FROM occurrence o JOIN entity e ON e.id = o.entity_id
+                         WHERE e.kind IN ('PARAMETER', 'PACKAGE_VARIABLE') AND o.roles NOT IN ('DEFINITION', 'DECLARATION')
+                           AND e.name IN ('P_C', 'G_C', 'P_A') ORDER BY o.start_line, o.start_col"""
+        )
+        assertThat(rows).containsExactly(
+            "11 p_c WRITE", "11 p_a READ", "12 p_c READ", "13 p_c READ",
+            "14 g_c WRITE", "15 g_c READ", "16 g_c READ", "17 p_a READ"
+        )
     }
 }
