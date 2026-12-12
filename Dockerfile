@@ -5,6 +5,10 @@
 # The build runs on the builder's own platform: the distribution is plain JARs, and the Gradle Node plugin downloads
 # Node's glibc build for the web page.
 FROM --platform=$BUILDPLATFORM docker.io/bellsoft/liberica-openjdk-debian:25@sha256:bb06a2d0275190808b71ea080a81c2629c4927c422953427ef73cdec648c2a5b AS build
+# Node's linux-x64 build needs libatomic, which the base image does not ship.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
 # Empty: the version of gradle.properties. A release passes its own.
