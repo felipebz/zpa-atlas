@@ -20,11 +20,15 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.net.URI
+import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Duration
 import java.time.Instant
 import java.util.*
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * The client the page signs in with: [clientId] at the provider, and [clientSecret] for a confidential client; without
@@ -53,7 +57,8 @@ private val TokenJson = Json { ignoreUnknownKeys = true }
 
 /**
  * The page's signed-in sessions, in memory: a restart ends them all. A session holds the tokens of one sign-in; the
- * browser holds only its id, in the cookie [COOKIE].
+ * browser holds only its id, in the cookie [COOKIE]. A sign-in in progress is not kept here: the browser carries it in
+ * the cookie [LOGIN_COOKIE], sealed by [LoginSeal], so that no number of sign-ins started elsewhere can drop it.
  */
 internal class PageSessions(
     private val auth: AuthSettings,
@@ -62,7 +67,8 @@ internal class PageSessions(
     private val verifier: AccessTokenVerifier,
     private val http: HttpClient,
     private val maxEntries: Int = MAX_ENTRIES,
-    private val events: AuthEvents = AuthEvents.NONE
+    private val events: AuthEvents = AuthEvents.NONE,
+    private val clock: () -> Instant = Instant::now
 ) {
     class Session(tokens: Tokens, val name: String) {
         @Volatile
@@ -73,15 +79,15 @@ internal class PageSessions(
 
     class Tokens(val access: String, val accessExpires: Instant, val refresh: String?, val refreshExpires: Instant?, val id: String?)
 
-    private class Login(val nonce: String, val verifier: String, val returnTo: String, val started: Instant)
-
     // Least recently used first: past the maximum, the session unused the longest ends.
     private val sessions = BoundedMap<Session>(maxEntries, accessOrder = true)
 
-    // Oldest first: past the maximum, the oldest sign-in in progress is dropped, and its user sees the "expired" page.
-    private val logins = BoundedMap<Login>(maxEntries, accessOrder = false)
+    // The states of the sign-ins already ended, until they would have expired, so that a login cookie serves once.
+    // Past the maximum the oldest is forgotten: its cookie could serve again, but only with a code the provider has
+    // not given yet, to the browser that holds the cookie.
+    private val ended = BoundedMap<Instant>(maxEntries, accessOrder = false)
 
-    val pendingLogins: Int get() = logins.size
+    private val seal = LoginSeal()
 
     val openSessions: Int get() = sessions.size
 
@@ -155,30 +161,36 @@ internal class PageSessions(
         }
     }
 
-    /** Starts a sign-in that returns to [returnTo]: the state to send, and the URL of the provider's sign-in page. */
-    fun login(returnTo: String): Pair<String, String> {
-        val now = Instant.now()
-        val state = random()
-        val login = Login(random(), random(), returnTo, now)
-        val expired = now.minus(LOGIN_TTL)
-        logins.put(state, login) { it.started.isBefore(expired) }
+    /** A sign-in started: the state sent to the provider, the login cookie that carries it, the provider's URL. */
+    class Started(val state: String, val cookie: String, val url: String)
+
+    /** Starts a sign-in that returns to [returnTo]: nothing is kept on the server. */
+    fun login(returnTo: String): Started {
+        val login = LoginSeal.Login(random(), random(), random(), returnTo.takeIf { it.length <= RETURN_MAX } ?: "/", clock())
         val url = URLBuilder(identity.endpoints().authorization).apply {
             parameters.append("response_type", "code")
             parameters.append("client_id", page.clientId)
             parameters.append("redirect_uri", redirectUri)
             parameters.append("scope", listOfNotNull("openid", auth.scope).joinToString(" "))
-            parameters.append("state", state)
+            parameters.append("state", login.state)
             parameters.append("nonce", login.nonce)
             parameters.append("code_challenge", challenge(login.verifier))
             parameters.append("code_challenge_method", "S256")
         }.buildString()
-        return state to url
+        return Started(login.state, seal.seal(login), url)
     }
 
-    /** Ends the sign-in of [state] with [code]: the new session's id and where to go, or the reason it was refused. */
-    suspend fun callback(state: String, code: String): SignIn {
-        val login = logins.remove(state)?.takeIf { it.started.isAfter(Instant.now().minus(LOGIN_TTL)) }
-            ?: return SignIn.Refused(HttpStatusCode.BadRequest, "The sign-in expired or was not started here. Sign in again.")
+    /**
+     * Ends the sign-in of [state] that [cookie] carries, with [code]: the new session's id and where to go, or the
+     * reason it was refused.
+     */
+    suspend fun callback(cookie: String?, state: String, code: String): SignIn {
+        val now = clock()
+        val expired = now.minus(LOGIN_TTL)
+        val login = cookie?.let(seal::open)?.takeIf { it.state == state && it.started.isAfter(expired) }
+        if (login == null || !ended.putIfAbsent(state, login.started) { it.isBefore(expired) }) {
+            return SignIn.Refused(HttpStatusCode.BadRequest, "The sign-in expired or was not started here. Sign in again.")
+        }
         val response = tokenRequest("grant_type" to "authorization_code", "code" to code, "redirect_uri" to redirectUri, "code_verifier" to login.verifier)
         val access = response?.accessToken
         val idToken = response?.idToken
@@ -221,10 +233,13 @@ internal class PageSessions(
 
     companion object {
         const val MAX_ENTRIES = 10_000
+
+        // Longer return paths go home: the login cookie must stay well under the 4 KB a browser keeps.
+        private const val RETURN_MAX = 2000
         const val COOKIE = "atlas_session"
         const val LOGIN_COOKIE = "atlas_login"
         const val CALLBACK = "/auth/callback"
-        private val LOGIN_TTL: Duration = Duration.ofMinutes(10)
+        internal val LOGIN_TTL: Duration = Duration.ofMinutes(10)
         private val secureRandom = SecureRandom()
         private val base64 = Base64.getUrlEncoder().withoutPadding()
 
@@ -314,12 +329,12 @@ private class SignInPage(private val auth: AuthSettings, private val sessions: P
     private val cookiePath = auth.basePath.path.ifEmpty { "/" }
     private val loginCookiePath = auth.basePath.of("/auth")
 
-    /** Starts a sign-in: the login cookie bound to its state, and the redirect to the provider. */
+    /** Starts a sign-in: the login cookie that carries it, and the redirect to the provider. */
     suspend fun login(call: ApplicationCall) {
-        val (state, url) = sessions.login(PageSessions.safeReturn(call.request.queryParameters["return"], auth.basePath))
-        call.cookie(PageSessions.LOGIN_COOKIE, state, loginCookiePath, maxAge = 600)
+        val started = sessions.login(PageSessions.safeReturn(call.request.queryParameters["return"], auth.basePath))
+        call.cookie(PageSessions.LOGIN_COOKIE, started.cookie, loginCookiePath, maxAge = PageSessions.LOGIN_TTL.seconds.toInt())
         call.response.header(HttpHeaders.CacheControl, "no-store")
-        call.respondRedirect(url)
+        call.respondRedirect(started.url)
     }
 
     /** Finishes a sign-in the provider sends back: the session cookie and the redirect to the page, or a refusal. */
@@ -330,12 +345,12 @@ private class SignInPage(private val auth: AuthSettings, private val sessions: P
         query["error"]?.let { return refused(call, HttpStatusCode.Forbidden, "The identity provider refused the sign-in: $it.") }
         val state = query["state"]
         val code = query["code"]
-        if (state == null || code == null || bound != state) {
+        if (state == null || code == null || bound == null) {
             return refused(call, HttpStatusCode.BadRequest, "The sign-in expired or was not started here. Sign in again.")
         }
         query["iss"]?.let { if (it != auth.issuer) return refused(call, HttpStatusCode.BadRequest, "The sign-in answer came from another issuer.") }
         val result = try {
-            sessions.callback(state, code)
+            sessions.callback(bound, state, code)
         } catch (e: ProviderUnavailableException) {
             call.application.log.warn("Sign-in not finished: the token endpoint cannot be reached: {}", e.message)
             PageSessions.SignIn.Refused(HttpStatusCode.ServiceUnavailable, "The identity provider cannot be reached. Try again later.")
@@ -420,10 +435,69 @@ internal class BoundedMap<V>(private val max: Int, accessOrder: Boolean) {
     fun remove(key: String): V? = synchronized(map) { map.remove(key) }
 
     fun put(key: String, value: V, stale: (V) -> Boolean) = synchronized(map) {
-        val entries = map.values.iterator()
-        while (entries.hasNext() && stale(entries.next())) entries.remove()
+        sweep(stale)
         map[key] = value
         if (map.size > max) map.remove(map.keys.first())
+    }
+
+    /** As [put], when [key] is not there yet: whether it was added. */
+    fun putIfAbsent(key: String, value: V, stale: (V) -> Boolean): Boolean = synchronized(map) {
+        sweep(stale)
+        if (key in map) return false
+        map[key] = value
+        if (map.size > max) map.remove(map.keys.first())
+        true
+    }
+
+    private fun sweep(stale: (V) -> Boolean) {
+        val entries = map.values.iterator()
+        while (entries.hasNext() && stale(entries.next())) entries.remove()
+    }
+}
+
+/**
+ * Seals a sign-in in progress into the value of the login cookie, and opens it back: AES-GCM under a key made when the
+ * server starts, so the browser can neither read nor change it, and a restart ends the sign-ins in progress.
+ */
+internal class LoginSeal {
+    class Login(val state: String, val nonce: String, val verifier: String, val returnTo: String, val started: Instant)
+
+    private val key = SecretKeySpec(ByteArray(32).also { random.nextBytes(it) }, "AES")
+
+    fun seal(login: Login): String {
+        val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
+        val text = listOf(login.state, login.nonce, login.verifier, login.started.toEpochMilli().toString(), login.returnTo).joinToString("\n")
+        val sealed = cipher(Cipher.ENCRYPT_MODE, iv).doFinal(text.toByteArray(Charsets.UTF_8))
+        return encoder.encodeToString(iv + sealed)
+    }
+
+    /** The sign-in [value] carries; null when it is not a value this server sealed, or was changed. */
+    fun open(value: String): Login? {
+        val bytes = try {
+            decoder.decode(value)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        if (bytes.size <= IV_BYTES) return null
+        val text = try {
+            cipher(Cipher.DECRYPT_MODE, bytes.copyOfRange(0, IV_BYTES)).doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES)
+        } catch (_: GeneralSecurityException) {
+            return null
+        }
+        val parts = String(text, Charsets.UTF_8).split("\n", limit = 5)
+        return Login(parts[0], parts[1], parts[2], parts[4], Instant.ofEpochMilli(parts[3].toLong()))
+    }
+
+    private fun cipher(mode: Int, iv: ByteArray) = Cipher.getInstance("AES/GCM/NoPadding").apply {
+        init(mode, key, GCMParameterSpec(128, iv))
+        updateAAD(PageSessions.LOGIN_COOKIE.toByteArray(Charsets.US_ASCII))
+    }
+
+    private companion object {
+        const val IV_BYTES = 12
+        val random = SecureRandom()
+        val encoder: Base64.Encoder = Base64.getUrlEncoder().withoutPadding()
+        val decoder: Base64.Decoder = Base64.getUrlDecoder()
     }
 }
 

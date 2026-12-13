@@ -9,35 +9,18 @@ package com.felipebz.zpa.atlas.server
 
 import com.felipebz.zpa.atlas.Fixture
 import com.felipebz.zpa.atlas.query.AtlasIndex
-import io.ktor.client.HttpClient
-import io.ktor.client.plugins.defaultRequest
-import io.ktor.client.request.get
-import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.Parameters
-import io.ktor.http.Url
-import io.ktor.http.contentType
-import io.ktor.server.auth.oidc.OpenIdProviderMetadata
-import io.ktor.server.auth.oidc.OpenIdTestKeys
-import io.ktor.server.request.header
-import io.ktor.server.request.receiveParameters
-import io.ktor.server.response.respondText
-import io.ktor.server.routing.post
-import io.ktor.server.routing.routing
-import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
-import io.ktor.utils.io.ExperimentalKtorApi
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
+import io.ktor.client.*
+import io.ktor.client.plugins.*
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.http.*
+import io.ktor.server.auth.oidc.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import io.ktor.server.testing.*
+import io.ktor.utils.io.*
+import kotlinx.serialization.json.*
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterAll
@@ -47,7 +30,8 @@ import org.junit.jupiter.api.TestInstance
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
-import java.util.Base64
+import java.time.Instant
+import java.util.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
@@ -171,7 +155,8 @@ class PageSignInTest {
         assertThat(q["scope"]).isEqualTo("openid atlas.read")
         assertThat(q["code_challenge_method"]).isEqualTo("S256")
         assertThat(q["code_challenge"]).isNotBlank()
-        assertThat(q["state"]).isEqualTo(cookie).hasSizeGreaterThan(40)
+        assertThat(q["state"]).hasSizeGreaterThan(40)
+        assertThat(cookie).isNotEqualTo(q["state"]).doesNotContain(q["state"])
         assertThat(q["nonce"]).hasSizeGreaterThan(40).isNotEqualTo(q["state"])
         assertThat(response.headers.getAll(HttpHeaders.SetCookie)!!.single()).contains("Path=/auth", "HttpOnly", "SameSite=Lax", "Secure")
     }
@@ -377,8 +362,8 @@ class PageSignInTest {
         assertThat(both.status).isEqualTo(HttpStatusCode.Unauthorized)
     }
 
-    /** [PageSessions] with room for [max] sign-ins and sessions, its token endpoint the fake provider's. */
-    private fun bounded(max: Int, test: suspend (PageSessions, Provider) -> Unit) = testApplication {
+    /** [PageSessions] with room for [max] sessions, its token endpoint the fake provider's, its time [clock]'s. */
+    private fun bounded(max: Int, clock: () -> Instant = Instant::now, test: suspend ApplicationTestBuilder.(PageSessions, Provider) -> Unit) = testApplication {
         val provider = Provider()
         externalServices {
             hosts("https://id.example.com") {
@@ -392,43 +377,65 @@ class PageSignInTest {
         }
         application { }
         startApplication()
+        test(sessions(createClient { }, max, clock), provider)
+    }
+
+    private fun sessions(http: HttpClient, max: Int = PageSessions.MAX_ENTRIES, clock: () -> Instant = Instant::now): PageSessions {
         val identity = Identity({ issuer }, { keys.jwkProvider }, { ProviderEndpoints("$issuer/auth", "$issuer/token", null) })
         val auth = AuthSettings(issuer, publicUrl, page = PageClient(clientId))
-        test(PageSessions(auth, auth.page!!, identity, AccessTokenVerifier(identity, audience), createClient { }, max), provider)
+        return PageSessions(auth, auth.page!!, identity, AccessTokenVerifier(identity, audience), http, max, clock = clock)
     }
 
-    private fun PageSessions.start(): String = Url(login("/").second).parameters.let { currentNonce = it["nonce"]!!; it["state"]!! }
+    private fun PageSessions.start(): PageSessions.Started = login("/").also { currentNonce = Url(it.url).parameters["nonce"]!! }
 
-    @Test
-    fun `past the maximum the sign-ins in progress do not grow, and the oldest is dropped`() = bounded(3) { sessions, provider ->
-        val states = (1..5).map { sessions.start() }
-        assertThat(sessions.pendingLogins).isEqualTo(3)
-        provider.answer = tokens()
-        for (dropped in states.take(2)) {
-            val refused = sessions.callback(dropped, "c1")
-            assertThat(refused).isInstanceOf(PageSessions.SignIn.Refused::class.java)
-            assertThat((refused as PageSessions.SignIn.Refused).message).contains("expired")
-        }
-        assertThat(provider.requests).isEmpty()
-        sessions.start()
-        assertThat(sessions.pendingLogins).isEqualTo(3)
+    private suspend fun PageSessions.finish(started: PageSessions.Started, cookie: String = started.cookie) = callback(cookie, started.state, "c1")
+
+    private fun assertRefused(answer: PageSessions.SignIn) {
+        assertThat(answer).isInstanceOf(PageSessions.SignIn.Refused::class.java)
+        assertThat((answer as PageSessions.SignIn.Refused).message).contains("expired or was not started here")
     }
 
     @Test
-    fun `a sign-in within the limit still finishes`() = bounded(3) { sessions, provider ->
+    fun `no number of sign-ins started meanwhile drops a sign-in in progress`() = bounded(3) { sessions, provider ->
+        val first = sessions.start()
         repeat(10) { sessions.start() }
-        val state = sessions.start()
         provider.answer = tokens()
-        assertThat(sessions.callback(state, "c1")).isInstanceOf(PageSessions.SignIn.Done::class.java)
-        assertThat(sessions.pendingLogins).isEqualTo(2)
+        currentNonce = Url(first.url).parameters["nonce"]!!
+        assertThat(sessions.finish(first)).isInstanceOf(PageSessions.SignIn.Done::class.java)
+    }
+
+    @Test
+    fun `the login cookie is opaque, and a changed one, another sign-in's, or another server's is refused`() = bounded(3) { sessions, provider ->
+        provider.answer = tokens()
+        val started = sessions.start()
+        val other = sessions.start()
+        assertThat(started.cookie).doesNotContain(started.state).doesNotContain(Url(started.url).parameters["nonce"])
+        val changed = started.cookie.let { it.substring(0, 20) + (if (it[20] == 'A') 'B' else 'A') + it.substring(21) }
+        assertRefused(sessions.finish(started, changed))
+        assertRefused(sessions.finish(started, other.cookie))
+        assertRefused(sessions.finish(started, "not-a-cookie"))
+        assertRefused(sessions(createClient { }).finish(started))
+        assertThat(provider.requests).isEmpty()
+    }
+
+    @Test
+    fun `a sign-in is refused ten minutes after it started`() {
+        var now = Instant.parse("2026-03-02T10:00:00Z")
+        bounded(3, { now }) { sessions, provider ->
+            provider.answer = tokens()
+            val started = sessions.start()
+            now = now.plus(java.time.Duration.ofMinutes(10))
+            assertRefused(sessions.finish(started))
+            assertThat(provider.requests).isEmpty()
+        }
     }
 
     @Test
     fun `past the maximum the sessions do not grow, and the one unused the longest ends`() = bounded(2) { sessions, provider ->
         suspend fun signedIn(): String {
-            val state = sessions.start()
+            val started = sessions.start()
             provider.answer = tokens()
-            return (sessions.callback(state, "c1") as PageSessions.SignIn.Done).sessionId
+            return (sessions.finish(started) as PageSessions.SignIn.Done).sessionId
         }
         val first = signedIn()
         val second = signedIn()
