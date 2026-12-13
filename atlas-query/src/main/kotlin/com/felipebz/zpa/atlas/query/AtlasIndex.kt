@@ -338,12 +338,13 @@ class AtlasIndex(
 
     /**
      * [impact] with every node of the graph in its order, without stop, offset or limit: for a caller that numbers the
-     * nodes of the whole graph and pages them itself. The graph is computed once.
+     * nodes of the whole graph and pages them itself. The graph is computed once, and refused with
+     * [GraphTooLargeException] as soon as its walk passes the node limit of [impactView].
      */
     fun impactGraph(key: String, options: ImpactOptions = ImpactOptions()): Answer<ImpactGraph?> {
         val roleFilter = checkImpact(options)
         return read(timed = true) { connection, _ ->
-            ImpactReader(connection).impact(key, roleFilter, options, null, 0, Int.MAX_VALUE)
+            ImpactReader(connection).impact(key, roleFilter, options, null, 0, Int.MAX_VALUE, nodeCap = maxViewNodes)
         }
     }
 

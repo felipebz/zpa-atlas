@@ -114,7 +114,7 @@ A proxy in front of the server already sees each request's host, status and time
 | Metric | Labels | What |
 |---|---|---|
 | `atlas_http_server_requests_seconds` (histogram) | `route`, `method`, `status` | Requests and their time. `route` is the route's template, such as `/api/source`, never the path asked for; a request no route takes is `unmatched`. |
-| `atlas_mcp_tool_calls_total` | `tool`, `outcome` | MCP tool calls: `ok`, `invalid_arguments` (an argument refused), `refused` (an unknown entity or project, a query too long, an index of another schema version, a busy server) or `error` (an unexpected failure). |
+| `atlas_mcp_tool_calls_total` | `tool`, `outcome` | MCP tool calls: `ok`, `invalid_arguments` (an argument refused), `refused` (an unknown entity or project, a query too long, an impact graph too large, an index of another schema version, a busy server) or `error` (an unexpected failure). |
 | `atlas_mcp_tool_duration_seconds` (histogram) | `tool` | How long the tool calls took. |
 | `atlas_mcp_results_cut_total` | `tool` | Answers cut to fit the size limit (`cutForSize`): agents may be missing rows. |
 | `atlas_index_info` | `project`, `schema_version`, `atlas_version`, `zpa_version` | 1, for the index each project serves. |

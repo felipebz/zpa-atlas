@@ -219,14 +219,14 @@ internal object McpToolTexts {
         "package, Forms block or item (via.origin FORMS_IMPLICIT, no line) or, for script code, the file. A view " +
         "reached from a column is followed as a whole. Each node has n (its number in the whole graph, the same on " +
         "every page), name (the display without the parameter list, @BODY kept for a private routine; key too, only " +
-        "when another node has the same name, as overloads do), its depth (the shortest path), via (one use on that " +
+        "when another node has the same name), its depth (the shortest path), via (one use on that " +
         "path: uses, the n of the node it uses, or 0 on the first hop, with usesName when that hop matched another " +
         "entity than the one asked for; file and line), certain (some path of RESOLVED uses only) and stop: FOLLOWED " +
         "(code outside its own cycle uses it), ENTRY_POINT (nothing in the index calls it but itself or the routines " +
         "it calls back, so only outside code can; for a trigger, nothing writes its table), TRIGGER (a system trigger, " +
         "or follow_triggers=false; trigger gives table and events), PACKAGE_LEVEL (package initialization or " +
         "declarations, not followed), DEPTH_LIMIT, NO_CONTAINER (a script file). levels counts nodes per depth and " +
-        "stops per reason. A page at a time (nextOffset). $PATHS $PATH_FILTER A use in a file left out is no hop."
+        "stops per reason. Paged (nextOffset); refused past 50,000 nodes. $PATHS $PATH_FILTER A use in a file left out is no hop."
 
     private const val GROUP_VALUES =
         "Each group's values, one per dimension: entity (ENTITY, CONTAINER), unit and path (UNIT), path (FILE), " +

@@ -115,4 +115,15 @@ class McpImpactTest {
         assertThat(cut).isGreaterThan(0)
         assertThat(seen).isEqualTo((1..15).toList())
     }
+
+    @Test
+    fun `find_impact refuses a graph past the node limit, and answers a smaller one`() {
+        val small = AtlasIndex(ServerFixture.database, null, maxViewNodes = 14)
+        mcp(small) { client ->
+            assertThat(client.call("find_impact", args { put("key", impactLeaf); put("follow_triggers", false) }).error())
+                .isEqualTo("The graph has at least 15 nodes, more than 14: lower max_depth or narrow include")
+            assertThat(client.call("find_impact", args { put("key", impactLeaf); put("follow_triggers", false); put("max_depth", 1) }).json().impactNodes())
+                .isNotEmpty()
+        }
+    }
 }

@@ -729,8 +729,8 @@ internal class AtlasMcpTools(
      * Runs [body], the call of [tool], on the threads of [answers]; a refused request is an error result the agent can
      * act on, not a protocol error: `isError`, and the JSON `{"error": message}` ([ApiError], as `/api` writes its
      * errors), whatever refused it. The call is counted by how it ended: answered, refused for its arguments, refused
-     * for another reason (an unknown entity or project, a query too long, an index of another schema version, a server
-     * too busy to take it), or failed.
+     * for another reason (an unknown entity or project, a query too long, an impact graph too large, an index of
+     * another schema version, a server too busy to take it), or failed.
      */
     internal suspend fun call(tool: String, body: () -> JsonElement): CallToolResult = try {
         answers.run { answer(tool, body) }
@@ -756,6 +756,9 @@ internal class AtlasMcpTools(
         } catch (e: QueryTimeoutException) {
             outcome = AtlasMetrics.ToolOutcome.REFUSED
             refusal(e.message!!)
+        } catch (e: GraphTooLargeException) {
+            outcome = AtlasMetrics.ToolOutcome.REFUSED
+            refusal("The graph has at least ${e.nodes} nodes, more than ${e.limit}: lower max_depth or narrow include")
         } catch (e: SchemaMismatchException) {
             outcome = AtlasMetrics.ToolOutcome.REFUSED
             refusal(e.message!!)
