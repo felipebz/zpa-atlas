@@ -33,26 +33,26 @@ class ServeEnvironmentTest {
         val src = sources()
         val (code, launch) = serve(mapOf(
             "ZPA_ATLAS_DB" to db.toString(), "ZPA_ATLAS_SOURCES" to src.toString(), "ZPA_ATLAS_HOST" to "0.0.0.0",
-            "ZPA_ATLAS_PORT" to "9090", "ZPA_ATLAS_MCP_ALLOWED_HOST" to "atlas.example.com,atlas.internal"
+            "ZPA_ATLAS_PORT" to "9090", "ZPA_ATLAS_ALLOWED_HOST" to "atlas.example.com,atlas.internal"
         ))
         assertThat(code).isEqualTo(0)
         assertThat(launch!!.database).isEqualTo(db)
         assertThat(launch.sources).isEqualTo(src)
         assertThat(launch.host).isEqualTo("0.0.0.0")
         assertThat(launch.port).isEqualTo(9090)
-        assertThat(launch.mcp.allowedHosts).containsExactly("atlas.example.com", "atlas.internal")
+        assertThat(launch.allowedHosts).containsExactly("atlas.example.com", "atlas.internal")
         assertThat(launch.auth).isNull()
     }
 
     @Test
     fun `the command line wins over the environment`() {
         val db = database()
-        val environment = mapOf("ZPA_ATLAS_DB" to "/nowhere.db", "ZPA_ATLAS_PORT" to "9090", "ZPA_ATLAS_MCP_ALLOWED_HOST" to "a.example.com", "ZPA_ATLAS_SOURCES" to sources().toString())
-        val (code, launch) = serve(environment, "--db", db.toString(), "--port", "7070", "--mcp-allowed-host", "b.example.com")
+        val environment = mapOf("ZPA_ATLAS_DB" to "/nowhere.db", "ZPA_ATLAS_PORT" to "9090", "ZPA_ATLAS_ALLOWED_HOST" to "a.example.com", "ZPA_ATLAS_SOURCES" to sources().toString())
+        val (code, launch) = serve(environment, "--db", db.toString(), "--port", "7070", "--allowed-host", "b.example.com")
         assertThat(code).isEqualTo(0)
         assertThat(launch!!.database).isEqualTo(db)
         assertThat(launch.port).isEqualTo(7070)
-        assertThat(launch.mcp.allowedHosts).containsExactly("b.example.com")
+        assertThat(launch.allowedHosts).containsExactly("b.example.com")
     }
 
     @Test

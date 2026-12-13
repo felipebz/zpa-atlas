@@ -97,7 +97,7 @@ index, so the container is not restarted before it has one.
 
 Set the options of [authentication](authentication.md) as variables. The issuer and the public URL must be `https`
 off localhost, so in practice the container sits behind a TLS proxy that passes the `Host` header, and the public URL
-is the proxy's address. Its host is accepted by `/mcp`; give `ZPA_ATLAS_MCP_ALLOWED_HOST` (comma-separated) for any
+is the proxy's address. Its host is accepted; give `ZPA_ATLAS_ALLOWED_HOST` (comma-separated) for any
 other name clients use.
 
 ```sh
@@ -153,7 +153,7 @@ only the variables, and with the options it keeps asking `/health` on 8080 and t
 Under a reverse proxy, at `/atlas/` (see [Serving under a base path](serving.md#serving-under-a-base-path)):
 
 ```sh
-docker run -d --name atlas -e ZPA_ATLAS_BASE_PATH=/atlas -e ZPA_ATLAS_MCP_ALLOWED_HOST=server.example.com \
+docker run -d --name atlas -e ZPA_ATLAS_BASE_PATH=/atlas -e ZPA_ATLAS_ALLOWED_HOST=server.example.com \
   -p 127.0.0.1:8080:8080 -v "$PWD/data:/data:ro" -v "$PWD/path/to/sources:/sources:ro" ghcr.io/felipebz/zpa-atlas
 curl -i http://127.0.0.1:8080/atlas/health
 ```

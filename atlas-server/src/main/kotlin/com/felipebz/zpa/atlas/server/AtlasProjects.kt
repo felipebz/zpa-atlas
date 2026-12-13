@@ -122,6 +122,8 @@ internal const val PROJECTS_PAGE = "projects"
  * project, picked by the tools' `project` argument. With [auth], one gate covers every project's API, the list and
  * `/mcp`, and the sign-in stays at the base path.
  *
+ * @param allowedHosts the host names the server accepts besides `localhost`, `127.0.0.1`, `[::1]` and the host of
+ *     [auth]'s public URL; a request addressed to any other name is refused, except the health probe
  * @throws AuthDiscoveryException when [auth] is given and its issuer's discovery document cannot be read
  */
 fun Application.atlasProjectsModule(
@@ -129,9 +131,10 @@ fun Application.atlasProjectsModule(
     mcp: McpSettings = McpSettings(),
     auth: AuthSettings? = null,
     basePath: BasePath = BasePath.ROOT,
-    defaultProject: String? = null
+    defaultProject: String? = null,
+    allowedHosts: List<String> = emptyList()
 ) =
-    atlasProjectsModule(projects, mcp, auth, { oidcIdentity(it) }, basePath, defaultProject) {
+    atlasProjectsModule(projects, mcp, auth, { oidcIdentity(it) }, basePath, defaultProject, allowedHosts) {
         HttpClient(io.ktor.client.engine.cio.CIO).also { client -> monitor.subscribe(ApplicationStopped) { client.close() } }
     }
 
@@ -142,6 +145,7 @@ internal fun Application.atlasProjectsModule(
     identity: IdentityInstaller,
     basePath: BasePath = BasePath.ROOT,
     defaultProject: String? = null,
+    allowedHosts: List<String> = emptyList(),
     providerClient: () -> HttpClient
 ) {
     require(projects.isNotEmpty()) { "No project to serve" }
@@ -150,7 +154,7 @@ internal fun Application.atlasProjectsModule(
     val sorted = projects.sortedBy { it.name }
     val names = sorted.map { it.name }.toSet()
     // Any other project name is not served: its 404 says so. (A route for it would also take the served projects' assets.)
-    atlasCommon(auth, identity, basePath, providerClient) { call ->
+    val hosts = atlasCommon(auth, identity, basePath, allowedHosts, providerClient) { call ->
         val (segment, name) = basePath.below(call.request.path(), 2) ?: return@atlasCommon
         if (segment == PROJECTS_SEGMENT && name !in names) call.respondJson(ApiError("Unknown project: $name"), HttpStatusCode.NotFound)
     }
@@ -189,7 +193,7 @@ internal fun Application.atlasProjectsModule(
         staticResources(basePath.of("/assets"), "web/assets", index = null)
     }
     val servers = projectsMcpServers(sorted, IndexAnswers.of(this), defaultProject, mcp.maxAnswerChars, atlasMetricsOrNull())
-    mountMcp(mcp, auth, basePath, servers)
+    mountMcp(mcp, hosts, basePath, servers)
 }
 
 private class ProjectIndexedConfig {
@@ -262,7 +266,8 @@ fun serveProjects(
     mcp: McpSettings = McpSettings(),
     auth: AuthSettings? = null,
     basePath: BasePath = BasePath.ROOT,
-    defaultProject: String? = null
+    defaultProject: String? = null,
+    allowedHosts: List<String> = emptyList()
 ) {
-    runServers(atlasServers(listeners) { atlasProjectsModule(projects, mcp, auth, basePath, defaultProject) })
+    runServers(atlasServers(listeners) { atlasProjectsModule(projects, mcp, auth, basePath, defaultProject, allowedHosts) })
 }

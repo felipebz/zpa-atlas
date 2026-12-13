@@ -278,16 +278,18 @@ internal class ServeLaunch(
     /** What rebuilds the text of a Forms module of `--db`; each project has its own. */
     val moduleTexts: ModuleTexts? = null,
     /** The metrics and the port of their listener; null without `--metrics-port`. */
-    val metrics: MetricsEndpoint? = null
+    val metrics: MetricsEndpoint? = null,
+    /** The host names of `--allowed-host`, accepted besides the local ones and the public URL's. */
+    val allowedHosts: List<String> = emptyList()
 )
 
 private fun launch(serve: ServeLaunch) {
     if (serve.projects.isNotEmpty()) {
-        serveProjects(serve.projects, Listeners(serve.host, serve.port, serve.metrics), serve.mcp, serve.auth, serve.basePath, serve.defaultProject)
+        serveProjects(serve.projects, Listeners(serve.host, serve.port, serve.metrics), serve.mcp, serve.auth, serve.basePath, serve.defaultProject, serve.allowedHosts)
     } else {
         val observer = serve.metrics?.metrics?.index(AtlasMetrics.DEFAULT_PROJECT)
         val index = AtlasIndex(serve.database!!, serve.sources, colorer = ZpaCodeColorer, moduleTexts = serve.moduleTexts, observer = observer)
-        com.felipebz.zpa.atlas.server.serve(index, Listeners(serve.host, serve.port, serve.metrics), serve.mcp, serve.auth, serve.basePath, serve.tabWidth)
+        com.felipebz.zpa.atlas.server.serve(index, Listeners(serve.host, serve.port, serve.metrics), serve.mcp, serve.auth, serve.basePath, serve.tabWidth, serve.allowedHosts)
     }
 }
 
@@ -302,21 +304,19 @@ private fun serve(args: ServeArguments, environment: (String) -> String?, launch
     val metrics = metricsEndpoint(args)
     val tabWidth = tabWidth(args)
     val sources = servedSources(args, database)
-    val mcpHosts = mcpAllowedHosts(args)
+    val allowedHosts = allowedHosts(args)
     val basePath = basePath(args)
     val auth = authSettings(args, environment, basePath)
     val address = "http://${args.host}:${args.port}"
     System.err.println("Serving ${args.db} on $address${basePath.of("/")} (sources: ${sources ?: "not available"})")
-    System.err.println("MCP at $address${basePath.of("/mcp")}, for Host ${mcpHostNames(mcpHosts, auth)}")
+    System.err.println("MCP at $address${basePath.of("/mcp")}")
+    printHosts(args, allowedHosts, auth)
     if (auth != null) printAuthentication(auth, "/mcp and /api")
     metrics?.let { printMetrics(args, it) }
-    if (args.host !in MCP_LOCAL_HOSTS && mcpHosts.isEmpty() && auth == null) {
-        System.err.println("Warning: /mcp accepts only local host names; clients on other machines need --mcp-allowed-host with the name they use")
-    }
     // The server rebuilds module texts for as long as it runs: launch returns when it stops.
     moduleReaders().use { readers ->
-        launch(ServeLaunch(database, sources, args.host, args.port, McpSettings(allowedHosts = mcpHosts), auth, basePath, tabWidth = tabWidth,
-            moduleTexts = ReaderModuleTexts(readers), metrics = metrics))
+        launch(ServeLaunch(database, sources, args.host, args.port, McpSettings(), auth, basePath, tabWidth = tabWidth,
+            moduleTexts = ReaderModuleTexts(readers), metrics = metrics, allowedHosts = allowedHosts))
     }
     return 0
 }
@@ -332,7 +332,7 @@ private fun serveProjects(args: ServeArguments, environment: (String) -> String?
     if (args.port !in 1..65535) throw CliValidationException("--port must be between 1 and 65535")
     val metrics = metricsEndpoint(args)
     val tabWidth = tabWidth(args)
-    val mcpHosts = mcpAllowedHosts(args)
+    val allowedHosts = allowedHosts(args)
     val basePath = basePath(args)
     val auth = authSettings(args, environment, basePath)
     val folder = ProjectFolder.read(Path.of(args.projects.trim()))
@@ -352,16 +352,18 @@ private fun serveProjects(args: ServeArguments, environment: (String) -> String?
         val address = "http://${args.host}:${args.port}"
         System.err.println("Serving ${projects.size} project${if (projects.size == 1) "" else "s"} of ${folder.folder} on $address${basePath.of("/")}")
         val warnings = folder.warnings + printProjects(projects, folder, address, basePath)
-        System.err.println("MCP at $address${basePath.of("/mcp")}, for Host ${mcpHostNames(mcpHosts, auth)}: " +
+        System.err.println("MCP at $address${basePath.of("/mcp")}: " +
             "every project, picked by the tools' project argument" + when {
                 defaultProject != null -> "; without it, the default project $defaultProject"
                 projects.size == 1 -> " (optional with one project)"
                 else -> ""
             })
+        printHosts(args, allowedHosts, auth)
         if (auth != null) printAuthentication(auth, "/mcp, /api and every project's API")
         metrics?.let { printMetrics(args, it) }
         warnings.forEach { System.err.println(if (it.startsWith("Warning: ")) it else "Warning: $it") }
-        launch(ServeLaunch(null, null, args.host, args.port, McpSettings(allowedHosts = mcpHosts), auth, basePath, projects, defaultProject, metrics = metrics))
+        launch(ServeLaunch(null, null, args.host, args.port, McpSettings(), auth, basePath, projects, defaultProject, metrics = metrics,
+            allowedHosts = allowedHosts))
     }
     return 0
 }
@@ -416,11 +418,11 @@ private fun servedSources(args: ServeArguments, database: Path): Path? = if (arg
     Path.of(AtlasIndex(database, null).run().result.sourcesRoot).takeIf { Files.isDirectory(it) }
 }
 
-/** `--mcp-allowed-host`, trimmed and without repeats; a value with a scheme or port is an error. */
-private fun mcpAllowedHosts(args: ServeArguments): List<String> {
-    val hosts = args.mcpAllowedHosts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+/** `--allowed-host`, trimmed and without repeats; a value with a scheme or port is an error. */
+private fun allowedHosts(args: ServeArguments): List<String> {
+    val hosts = args.allowedHosts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     if (hosts.any { it.any { c -> c in "/@?#:" && !(it.startsWith("[") && it.endsWith("]")) } }) {
-        throw CliValidationException("--mcp-allowed-host takes host names or addresses, without scheme or port")
+        throw CliValidationException("--allowed-host takes host names or addresses, without scheme or port")
     }
     return hosts
 }
@@ -432,9 +434,16 @@ private fun basePath(args: ServeArguments): BasePath = try {
     throw CliValidationException(e.message ?: "Invalid base path")
 }
 
-/** The Host names `/mcp` accepts, as listed at startup: the local ones, [mcpHosts] and the host of the public URL of [auth]. */
-private fun mcpHostNames(mcpHosts: List<String>, auth: AuthSettings?): String =
-    (MCP_LOCAL_HOSTS + mcpHosts + listOfNotNull(auth?.publicHost)).distinct().joinToString(", ")
+/**
+ * Prints the `Host` names the server accepts, with a warning when it listens beyond this machine and accepts only the
+ * local names.
+ */
+private fun printHosts(args: ServeArguments, allowedHosts: List<String>, auth: AuthSettings?) {
+    System.err.println("Accepting Host ${acceptedHosts(allowedHosts, auth).joinToString(", ")}")
+    if (args.host !in LOCAL_HOSTS && allowedHosts.isEmpty() && auth == null) {
+        System.err.println("Warning: the server accepts only local host names; clients on other machines need --allowed-host with the name they use")
+    }
+}
 
 /** Prints the startup lines of [auth]: what needs a token (the [paths]), the metadata and the page's sign-in client. */
 private fun printAuthentication(auth: AuthSettings, paths: String) {

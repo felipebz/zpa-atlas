@@ -23,15 +23,12 @@ import io.ktor.http.content.TextContent as HttpText
 /**
  * The settings of `/mcp`.
  *
- * @param allowedHosts the host names `/mcp` accepts besides `localhost`, `127.0.0.1` and `[::1]`; a server reached
- *     by any other name (another machine's name for it, its address on the network) must list it
  * @param heartbeat how often an open event stream gets a comment, so idle connections are not dropped on the way
  * @param maxAnswerChars the longest tool answer, in characters; a longer one keeps its first rows
  * @param maxSessions the most sessions open at once; past it, a new one is refused with 503 until one ends
  * @param sessionIdleTimeout how long a session stays open without a request
  */
 data class McpSettings(
-    val allowedHosts: List<String> = emptyList(),
     val heartbeat: Duration = 30.seconds,
     val maxAnswerChars: Int = McpAnswers.MAX_CHARS,
     val maxSessions: Int = MAX_SESSIONS,
@@ -43,27 +40,22 @@ data class McpSettings(
     }
 }
 
-/** The host names `/mcp` always accepts, as the MCP SDK's default protection against DNS rebinding does. */
-val MCP_LOCAL_HOSTS = listOf("localhost", "127.0.0.1", "[::1]")
-
 /**
  * Mounts MCP over Streamable HTTP at `/mcp`: read-only tools over the same [AtlasIndex] calls as `/api`, each answer
- * the JSON of the call's result in its `Answer` envelope. Requests whose `Host` (or `Origin`) names a host outside
- * [MCP_LOCAL_HOSTS], [McpSettings.allowedHosts] and the host of [AuthSettings.publicUrl] are refused. The token check
- * of [AuthSettings] is not here: it answers before this route is reached. The calls are counted when [atlasMetrics]
- * was installed before.
+ * the JSON of the call's result in its `Answer` envelope. Requests whose `Host` or `Origin` names none of [hosts] are
+ * refused. The token check of [AuthSettings] is not here: it answers before this route is reached. The calls are
+ * counted when [atlasMetrics] was installed before.
  */
-fun Application.atlasMcp(index: AtlasIndex, settings: McpSettings, auth: AuthSettings? = null, basePath: BasePath = BasePath.ROOT) {
+fun Application.atlasMcp(index: AtlasIndex, settings: McpSettings, hosts: List<String>, basePath: BasePath = BasePath.ROOT) {
     val tools = AtlasMcpTools(index, settings.maxAnswerChars, IndexAnswers.of(this), atlasMetricsOrNull())
-    mountMcp(settings, auth, basePath) { atlasMcpServer(tools) }
+    mountMcp(settings, hosts, basePath) { atlasMcpServer(tools) }
 }
 
 /**
  * `/mcp` as [atlasMcp] mounts it, each session served by a new [server], at most [McpSettings.maxSessions] at once, each
  * closed after [McpSettings.sessionIdleTimeout] without a request.
  */
-internal fun Application.mountMcp(settings: McpSettings, auth: AuthSettings?, basePath: BasePath, server: () -> Server) {
-    val hosts = (MCP_LOCAL_HOSTS + settings.allowedHosts + listOfNotNull(auth?.publicHost)).distinct()
+internal fun Application.mountMcp(settings: McpSettings, hosts: List<String>, basePath: BasePath, server: () -> Server) {
     install(ClosedToolSchemas) { path = basePath.of("/mcp") }
     mcpStreamableHttp(
         path = basePath.of("/mcp"),

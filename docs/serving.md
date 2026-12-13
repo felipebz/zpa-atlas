@@ -15,7 +15,7 @@ zpa-atlas serve --projects <folder> [--default-project <name>]
 | `--host`, `--port` | Where to listen. Default: `127.0.0.1`, `8080`. |
 | `--tab-width` | How wide the page shows a tab: 2, 4 or 8 (default). A project file's `tabWidth` wins. |
 | `--base-path` | Serve everything under a path, such as `/atlas`: see [Serving under a base path](#serving-under-a-base-path). |
-| `--mcp-allowed-host` | More host names `/mcp` accepts, besides `localhost`, `127.0.0.1` and `[::1]`. |
+| `--allowed-host` | More host names the server accepts, besides `localhost`, `127.0.0.1` and `[::1]`: see [Reaching the server by another name](#reaching-the-server-by-another-name). |
 | `--metrics-port` | Serve Prometheus metrics at `/metrics` on a listener of their own: see [Metrics](#metrics). Default: none. |
 | `--oidc-…`, `--public-url` | Authentication; without them there is none. See [Authentication](authentication.md). |
 
@@ -33,13 +33,27 @@ Open http://127.0.0.1:8080 for the page; [What Atlas answers](answers.md) shows 
 The server answers MCP at `/mcp` (Streamable HTTP), with read-only tools that give the same answers as the page. Add
 `http://127.0.0.1:8080/mcp` to your MCP client as an HTTP server; each tool describes itself to the agent.
 
-`/mcp` accepts only requests addressed to a known host name, to guard against DNS rebinding. When clients reach the
-server by another name, give it with `--mcp-allowed-host`. With authentication, the agents sign in too: see
-[Connect an agent](authentication.md#3-connect-an-agent).
+Agents reach it by a name the server accepts, as the page does: see
+[Reaching the server by another name](#reaching-the-server-by-another-name). With authentication, the agents sign in
+too: see [Connect an agent](authentication.md#3-connect-an-agent).
 
 Each agent that connects opens a session. At most 1,000 are open at once, and one closes after 10 minutes without a
 request; past that many, a new agent is refused with 503 until a session closes, and the agents already connected
 keep working.
+
+## Reaching the server by another name
+
+The server answers only requests addressed to `localhost`, `127.0.0.1`, `[::1]`, the host of `--public-url` and the
+names of `--allowed-host`; it refuses any other `Host` with 403, the page, `/api` and `/mcp` alike. This keeps a web
+page of another site from reading it through a name made to point at this machine (DNS rebinding). `/health` answers
+any name, so that an orchestrator can probe the server at its address.
+
+When browsers or agents reach the server by another name (the machine's name on the network, its address, a
+proxy's host), give that name with `--allowed-host`, without scheme or port:
+
+```sh
+zpa-atlas serve --db atlas.db --sources src --host 0.0.0.0 --allowed-host atlas.lan,10.0.0.5
+```
 
 ## Serving under a base path
 
@@ -64,7 +78,7 @@ location /atlas/ {
 }
 ```
 
-Pass the `Host` header, and name the host with `--mcp-allowed-host` (or with `--public-url`, when authentication is
+Pass the `Host` header, and name the host with `--allowed-host` (or with `--public-url`, when authentication is
 on). With authentication, `--public-url` includes the base path, such as `https://atlas.example.com/atlas`; see
 [Run the server](authentication.md#2-run-the-server).
 

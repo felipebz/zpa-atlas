@@ -68,17 +68,20 @@ private suspend inline fun <reified T> ApplicationCall.respondEntityAnswer(answe
  * The HTTP API (`/api/…`, JSON, GET only), the static web and the MCP endpoint (`/mcp`). Routes only parse
  * parameters, call one [AtlasIndex] method and serialize its answer.
  *
- * @param mcp the host names `/mcp` accepts besides the local ones, and its stream settings
+ * @param mcp the stream and size settings of `/mcp`
  * @param auth when given, `/mcp` and `/api` answer only requests with an access token of that issuer, and the
  *     protected resource metadata is served; the static page stays open. Without it, nothing is checked
  * @param basePath the path everything is served under; outside it, nothing is answered. [auth]'s must be the same
  * @param tabWidth the width the page shows a tab with by default, one of [TAB_WIDTHS]
+ * @param allowedHosts the host names the server accepts besides `localhost`, `127.0.0.1`, `[::1]` and the host of
+ *     [auth]'s public URL; a request addressed to any other name is refused, except the health probe
  * @throws AuthDiscoveryException when [auth] is given and its issuer's discovery document cannot be read
  */
 fun Application.atlasModule(
-    index: AtlasIndex, mcp: McpSettings = McpSettings(), auth: AuthSettings? = null, basePath: BasePath = BasePath.ROOT, tabWidth: Int = DEFAULT_TAB_WIDTH
+    index: AtlasIndex, mcp: McpSettings = McpSettings(), auth: AuthSettings? = null, basePath: BasePath = BasePath.ROOT, tabWidth: Int = DEFAULT_TAB_WIDTH,
+    allowedHosts: List<String> = emptyList()
 ) =
-    atlasModule(index, mcp, auth, { oidcIdentity(it) }, basePath, tabWidth) {
+    atlasModule(index, mcp, auth, { oidcIdentity(it) }, basePath, tabWidth, allowedHosts) {
         HttpClient(io.ktor.client.engine.cio.CIO).also { client -> monitor.subscribe(ApplicationStopped) { client.close() } }
     }
 
@@ -89,9 +92,10 @@ internal fun Application.atlasModule(
     identity: IdentityInstaller,
     basePath: BasePath = BasePath.ROOT,
     tabWidth: Int = DEFAULT_TAB_WIDTH,
+    allowedHosts: List<String> = emptyList(),
     providerClient: () -> HttpClient
 ) {
-    atlasCommon(auth, identity, basePath, providerClient)
+    val hosts = atlasCommon(auth, identity, basePath, allowedHosts, providerClient)
     routing {
         route(basePath.of("/api")) { indexApi(index, tabWidth) }
         // Outside the gate: a probe has no token. It answers whether the index opens, nothing of what is in it.
@@ -103,22 +107,26 @@ internal fun Application.atlasModule(
         for (name in PAGE_NAMES) get(basePath.of("/$name.html")) { call.redirectToPage(name) }
         staticResources(basePath.of("/"), "web", index = "index.html") { extensions("html") }
     }
-    atlasMcp(index, mcp, auth, basePath)
+    atlasMcp(index, mcp, hosts, basePath)
 }
 
 /**
- * What every way of serving installs: the redirect of the bare base path, compression, the error answers of the API
- * and, with [auth], the gate, the sign-in and the protected resource metadata.
+ * What every way of serving installs: the `Host` check, the redirect of the bare base path, compression, the error
+ * answers of the API and, with [auth], the gate, the sign-in and the protected resource metadata. Returns the host
+ * names the server accepts.
  */
 internal fun Application.atlasCommon(
     auth: AuthSettings?,
     identity: IdentityInstaller,
     basePath: BasePath,
+    allowedHosts: List<String>,
     providerClient: () -> HttpClient,
     notFound: (suspend (ApplicationCall) -> Unit)? = null
-) {
+): List<String> {
     require(auth == null || auth.basePath == basePath) { "The authentication settings are for base path ${auth?.basePath}, not $basePath" }
     install(SecurityHeaders)
+    val hosts = acceptedHosts(allowedHosts, auth)
+    allowedHosts(hosts, basePath)
     if (basePath != BasePath.ROOT) install(BareBasePathRedirect) { path = basePath.path }
     install(Compression) {
         gzip { priority = 1.0; minimumSize(COMPRESSION_MINIMUM_BYTES) }
@@ -147,6 +155,7 @@ internal fun Application.atlasCommon(
         val projectApi = path.startsWith(projects) && path.indexOf('/', projects.length).let { it > 0 && path.startsWith("/api/", it) }
         if (path.startsWith(api) || projectApi) answers.run { proceed() } else proceed()
     }
+    return hosts
 }
 
 /** The HTTP API of one index, under the current route: what `/api` answers, and each project's `/p/<name>/api`. */
@@ -426,9 +435,9 @@ private fun ApplicationCall.long(name: String): Long? =
  */
 fun serve(
     index: AtlasIndex, listeners: Listeners, mcp: McpSettings = McpSettings(), auth: AuthSettings? = null, basePath: BasePath = BasePath.ROOT,
-    tabWidth: Int = DEFAULT_TAB_WIDTH
+    tabWidth: Int = DEFAULT_TAB_WIDTH, allowedHosts: List<String> = emptyList()
 ) {
-    runServers(atlasServers(listeners) { atlasModule(index, mcp, auth, basePath, tabWidth) })
+    runServers(atlasServers(listeners) { atlasModule(index, mcp, auth, basePath, tabWidth, allowedHosts) })
 }
 
 private inline fun <reified E : Enum<E>> enumArgument(value: String, name: String): E =

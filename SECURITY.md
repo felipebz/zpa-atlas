@@ -24,8 +24,8 @@ published with a GitHub security advisory, crediting you unless you prefer other
 
 In scope: this repository's code and the image `ghcr.io/felipebz/zpa-atlas`, for example:
 
-- the server: authentication of `/api` and `/mcp` (access tokens, the page sign-in and its sessions), the `Host` and
-  origin checks of `/mcp`, and anything that reads files outside the index and the sources it serves;
+- the server: authentication of `/api` and `/mcp` (access tokens, the page sign-in and its sessions), the `Host` check
+  of every route and the origin check of `/mcp`, and anything that reads files outside the index and the sources it serves;
 - the indexer reading sources, project files and Forms modules;
 - the image and how it is built and published.
 
@@ -33,7 +33,7 @@ Out of scope:
 
 - that a server started without `--oidc-issuer` answers whoever reaches it with the index and the sources it serves:
   that is what it does without authentication, as [docs/serving.md](docs/serving.md) says. A way past what it is meant
-  to give, even without authentication, is in scope: reading other files, reaching `/mcp` through a `Host` or origin
-  it refuses, running code;
+  to give, even without authentication, is in scope: reading other files, reaching the server through a `Host` or
+  origin it refuses, running code;
 - vulnerabilities of the PL/SQL analyzer itself: report them to [ZPA](https://github.com/felipebz/zpa);
 - vulnerabilities of dependencies or of the base image with no effect on Atlas: they are updated as they are released.

@@ -33,7 +33,7 @@ class McpWireTest {
 
     @Test
     fun `a Host the server does not know is refused, an allowed one is accepted`() = testApplication {
-        application { atlasModule(index, McpSettings(allowedHosts = listOf("atlas.lan"))) }
+        application { atlasModule(index, allowedHosts = listOf("atlas.lan")) }
         suspend fun initializeAs(host: String) = client.post("/mcp") {
             header(HttpHeaders.Host, host)
             header(HttpHeaders.Accept, "application/json, text/event-stream")

@@ -160,11 +160,11 @@ class ServeArguments {
     var basePath: String = ""
 
     @Parameter(
-        names = ["--mcp-allowed-host"],
-        description = "A host name /mcp accepts besides localhost, 127.0.0.1 and [::1]: the name or address clients on other machines " +
-            "use to reach this server (comma-separated or repeated). /mcp refuses any other Host, against DNS rebinding [env ZPA_ATLAS_MCP_ALLOWED_HOST]"
+        names = ["--allowed-host"],
+        description = "A host name the server accepts besides localhost, 127.0.0.1 and [::1]: the name or address clients on other machines " +
+            "use to reach it (comma-separated or repeated). Any other Host is refused, against DNS rebinding, except by /health [env ZPA_ATLAS_ALLOWED_HOST]"
     )
-    var mcpAllowedHosts: List<String> = ArrayList()
+    var allowedHosts: List<String> = ArrayList()
 
     @Parameter(
         names = ["--oidc-issuer"],
@@ -177,7 +177,7 @@ class ServeArguments {
         names = ["--public-url"],
         description = "The server's address as clients reach it, such as https://atlas.example.com (no path but --base-path, as in " +
             "https://atlas.example.com/atlas; http only for localhost). " +
-            "Required with --oidc-issuer: the resource is this plus /mcp, and its host is accepted by /mcp [env ZPA_ATLAS_PUBLIC_URL]"
+            "Required with --oidc-issuer: the resource is this plus /mcp, and its host is accepted [env ZPA_ATLAS_PUBLIC_URL]"
     )
     var publicUrl: String = ""
 
