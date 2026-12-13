@@ -28,6 +28,9 @@ Oracle data dictionary.
 The answers come from a local web page, from AI agents over MCP, or from SQL on the index file. See
 [What Atlas answers](docs/answers.md) for a tour.
 
+**Try it online:** https://atlas.felipebz.com serves an index of [utPLSQL](https://github.com/utPLSQL/utPLSQL),
+for the page and for agents (https://atlas.felipebz.com/mcp).
+
 ## How it works
 
 ```mermaid
@@ -87,6 +90,18 @@ docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/zpa-atlas-0.1.0-utplsql-v.3.2.3.
 ```
 
 Then search for `ut_runner.run`, or ask an agent who calls it.
+
+#### The newest build, with its index
+
+`ghcr.io/felipebz/zpa-atlas-demo` is the image the online demo runs: the newest build of `main`, with an index of
+utPLSQL it made with the Oracle dictionary, and the sources it read. It needs no download or mount:
+
+```sh
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/felipebz/zpa-atlas-demo
+```
+
+It follows `main`, not the releases: its tags are `latest` and `sha-<commit>`, the commit of zpa-atlas it was built
+from.
 
 ### Build from source
 
