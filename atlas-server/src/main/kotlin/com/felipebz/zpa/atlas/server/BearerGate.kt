@@ -46,6 +46,9 @@ internal val BearerGate = createApplicationPlugin("BearerGate", ::BearerGateConf
     val resourceMetadata = "resource_metadata=\"${auth.metadataUrl}\""
     onCall { call ->
         val area = protectedArea(call, auth.basePath) ?: return@onCall
+        // An answer depends on who asked: no cache between the server and the reader keeps it for another.
+        call.response.header(HttpHeaders.CacheControl, "no-store")
+        call.response.header(HttpHeaders.Vary, "Authorization, Cookie")
         val authorization = call.request.headers.getAll(HttpHeaders.Authorization)
         if (area == "api" && authorization == null && sessions != null) {
             val session = try {

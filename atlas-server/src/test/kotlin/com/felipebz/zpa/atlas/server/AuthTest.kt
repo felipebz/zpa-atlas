@@ -240,6 +240,19 @@ class AuthTest {
     }
 
     @Test
+    fun `with authentication an api answer is kept by no cache, and every answer carries the security headers`() = server {
+        val api = http(valid()).get("/api/run")
+        assertThat(api.headers[HttpHeaders.CacheControl]).isEqualTo("no-store")
+        assertThat(api.headers[HttpHeaders.Vary]).isEqualTo("Authorization, Cookie")
+        val page = client.get("/")
+        assertThat(page.headers[HttpHeaders.CacheControl]).isNull()
+        for (answer in listOf(api, page, client.get("/api/run"))) {
+            assertThat(answer.headers["X-Content-Type-Options"]).isEqualTo("nosniff")
+            assertThat(answer.headers["Referrer-Policy"]).isEqualTo("same-origin")
+        }
+    }
+
+    @Test
     fun `the public host and origin are accepted by mcp, and another origin is not`() = server {
         val client = http(valid())
         val ok = client.post("/mcp") {

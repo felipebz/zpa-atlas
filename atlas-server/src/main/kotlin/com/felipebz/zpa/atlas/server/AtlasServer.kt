@@ -116,6 +116,7 @@ internal fun Application.atlasCommon(
     notFound: (suspend (ApplicationCall) -> Unit)? = null
 ) {
     require(auth == null || auth.basePath == basePath) { "The authentication settings are for base path ${auth?.basePath}, not $basePath" }
+    install(SecurityHeaders)
     if (basePath != BasePath.ROOT) install(BareBasePathRedirect) { path = basePath.path }
     install(Compression) {
         gzip { priority = 1.0; minimumSize(COMPRESSION_MINIMUM_BYTES) }
@@ -430,3 +431,14 @@ fun serve(
 
 private inline fun <reified E : Enum<E>> enumArgument(value: String, name: String): E =
     enumValues<E>().firstOrNull { it.name == value } ?: throw InvalidQueryException("Unknown $name value: $value")
+
+/**
+ * Headers on every answer: a browser takes each as the type it is sent with, and tells other sites nothing of the
+ * page a link was followed from.
+ */
+private val SecurityHeaders = createApplicationPlugin("SecurityHeaders") {
+    onCall { call ->
+        call.response.header("X-Content-Type-Options", "nosniff")
+        call.response.header("Referrer-Policy", "same-origin")
+    }
+}

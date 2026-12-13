@@ -49,8 +49,11 @@ class ServedProject(
     /** Whether the index file exists: the project has been indexed. */
     val indexed: Boolean get() = Files.isRegularFile(indexFile)
 
-    /** The project as the list of projects shows it, read now. */
-    fun summary(): ProjectSummary {
+    /**
+     * The project as the list of projects shows it, read now. An index that cannot be read says why only [withReason]
+     * (the operator's own output): the reason may name files of the server, and readers are told only that it failed.
+     */
+    fun summary(withReason: Boolean = false): ProjectSummary {
         val path = "$PROJECTS_SEGMENT/$name/"
         if (!indexed) return ProjectSummary(name, path, ProjectState.NOT_INDEXED, null, null, null, title, description)
         return try {
@@ -58,13 +61,16 @@ class ServedProject(
             val result = answer.result
             ProjectSummary(name, path, ProjectState.READY, answer.run.finishedAt, result.filesByParseStatus.sumOf { it.count }, null, title, description,
                 result.occurrencesByStatus, result.parseProblemTotal, answer.run.metadataOrigin != null, answer.run.compilationSchema)
+        } catch (e: SchemaMismatchException) {
+            ProjectSummary(name, path, ProjectState.UNAVAILABLE, null, null, e.message, title, description)
         } catch (e: Exception) {
-            ProjectSummary(name, path, ProjectState.UNAVAILABLE, null, null, e.message ?: e.javaClass.simpleName, title, description)
+            ProjectSummary(name, path, ProjectState.UNAVAILABLE, null, null, if (withReason) e.message ?: e.javaClass.simpleName else UNREADABLE, title, description)
         }
     }
 
     private companion object {
         val NAME = Regex("[a-z0-9][a-z0-9_-]*")
+        const val UNREADABLE = "The index cannot be read."
     }
 }
 
@@ -213,7 +219,7 @@ private suspend fun ApplicationCall.page(name: String, project: String?, title: 
         resource.readText()
     }
     val titled = title?.let { "<meta name=\"atlas-project-title\" content=\"${attribute(it)}\">" }.orEmpty()
-    val served = if (project == null) text else text.replaceFirst("<head>", "<head><meta name=\"atlas-project\" content=\"$project\">$titled")
+    val served = if (project == null) text else text.replaceFirst("<head>", "<head><meta name=\"atlas-project\" content=\"${attribute(project)}\">$titled")
     respondText(served, ContentType.Text.Html.withParameter("charset", "utf-8"))
 }
 

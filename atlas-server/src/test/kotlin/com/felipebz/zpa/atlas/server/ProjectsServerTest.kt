@@ -184,7 +184,7 @@ class ProjectsServerTest {
             assertThat(client.get("/health").bodyAsText()).isEqualTo("broken: unavailable\nhr: ok\n")
             val list = client.get("/api/projects").json().jsonObject["projects"]!!.jsonArray
             assertThat(list[0].jsonObject["state"]!!.jsonPrimitive.content).isEqualTo("UNAVAILABLE")
-            assertThat(list[0].jsonObject["error"]!!.jsonPrimitive.content).isNotBlank()
+            assertThat(list[0].jsonObject["error"]!!.jsonPrimitive.content).isEqualTo("The index cannot be read.")
         }
     }
 

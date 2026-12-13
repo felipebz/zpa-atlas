@@ -393,7 +393,7 @@ private fun defaultProject(args: ServeArguments, projects: List<ServedProject>):
 private fun printProjects(projects: List<ServedProject>, folder: ProjectFolder, address: String, basePath: BasePath): List<String> {
     val warnings = ArrayList<String>()
     for ((served, file) in projects.zip(folder.projects)) {
-        val summary = served.summary()
+        val summary = served.summary(withReason = true)
         val state = when (summary.state) {
             ProjectState.READY -> "indexed ${summary.finishedAt}, ${summary.files} files"
             ProjectState.NOT_INDEXED -> "not indexed yet"
