@@ -61,6 +61,14 @@ class AtlasMetrics : AutoCloseable {
     /** What tells these metrics each time the index of [project] is opened ([DEFAULT_PROJECT] for `--db`). */
     fun index(project: String): IndexObserver = IndexMetrics(project)
 
+    /** The answers that read an index running now on [answers]' threads, and those waiting for one. */
+    internal fun answers(answers: IndexAnswers) {
+        Gauge.builder("atlas.index.answers.active", answers) { it.active.toDouble() }
+            .description("Answers reading an index now").register(registry)
+        Gauge.builder("atlas.index.answers.waiting", answers) { it.waiting.toDouble() }
+            .description("Answers waiting for a thread to read an index").register(registry)
+    }
+
     internal fun toolCall(tool: String, outcome: ToolOutcome, nanos: Long) {
         Counter.builder("atlas.mcp.tool.calls").description("MCP tool calls, by how each ended").tags("tool", tool, "outcome", outcome.label)
             .register(registry).increment()
@@ -172,6 +180,7 @@ private val MetricsKey = AttributeKey<AtlasMetrics>("AtlasMetrics")
  */
 fun Application.atlasMetrics(metrics: AtlasMetrics) {
     attributes.put(MetricsKey, metrics)
+    metrics.answers(IndexAnswers.of(this))
     install(MicrometerMetrics) {
         registry = metrics.registry
         metricName = AtlasMetrics.HTTP_REQUESTS

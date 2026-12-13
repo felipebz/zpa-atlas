@@ -45,7 +45,8 @@ val MCP_LOCAL_HOSTS = listOf("localhost", "127.0.0.1", "[::1]")
  */
 fun Application.atlasMcp(index: AtlasIndex, settings: McpSettings, auth: AuthSettings? = null, basePath: BasePath = BasePath.ROOT) {
     val metrics = atlasMetricsOrNull()
-    mountMcp(settings, auth, basePath) { atlasMcpServer(index, settings.maxAnswerChars, metrics) }
+    val answers = IndexAnswers.of(this)
+    mountMcp(settings, auth, basePath) { atlasMcpServer(index, answers, settings.maxAnswerChars, metrics) }
 }
 
 /** `/mcp` as [atlasMcp] mounts it, each session served by a new [server]. */
@@ -98,13 +99,16 @@ internal val ATLAS_VERSION: String = BUILD.getProperty("version", "unknown")
 /** The commit this build is of, or `unknown` when the build was not told. */
 internal val ATLAS_REVISION: String = BUILD.getProperty("revision", "unknown")
 
-/** One MCP server with the atlas tools, its calls counted in [metrics] when given; the SDK creates one per session. */
-internal fun atlasMcpServer(index: AtlasIndex, maxAnswerChars: Int = McpAnswers.MAX_CHARS, metrics: AtlasMetrics? = null): Server {
+/**
+ * One MCP server with the atlas tools, its calls run on [answers] and counted in [metrics] when given; the SDK creates
+ * one per session.
+ */
+internal fun atlasMcpServer(index: AtlasIndex, answers: IndexAnswers, maxAnswerChars: Int = McpAnswers.MAX_CHARS, metrics: AtlasMetrics? = null): Server {
     val server = Server(
         Implementation(name = "zpa-atlas", version = ATLAS_VERSION),
         ServerOptions(capabilities = ServerCapabilities(tools = ServerCapabilities.Tools(listChanged = false))),
         instructions = McpToolTexts.INSTRUCTIONS
     )
-    AtlasMcpTools(index, maxAnswerChars, metrics = metrics).register(server)
+    AtlasMcpTools(index, maxAnswerChars, answers, metrics).register(server)
     return server
 }

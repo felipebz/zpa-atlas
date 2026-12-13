@@ -236,5 +236,10 @@ class ImpactTest {
             assertThat(it.limit).isEqualTo(14)
         }
         assertThat(limited(15).impactView(leaf, followTriggers = false).result!!.nodes).hasSize(15)
+        // Far over the limit, the walk stops when it passes it, without reaching the whole graph.
+        assertThatThrownBy { limited(3).impactView(leaf, followTriggers = false) }.isInstanceOfSatisfying(GraphTooLargeException::class.java) {
+            assertThat(it.nodes).isBetween(4, 14)
+            assertThat(it.message).isEqualTo("The graph has at least ${it.nodes} nodes, more than 3: lower maxDepth")
+        }
     }
 }

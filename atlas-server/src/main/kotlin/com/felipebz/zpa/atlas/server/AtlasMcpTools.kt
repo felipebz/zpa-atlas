@@ -13,19 +13,17 @@ import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import io.modelcontextprotocol.kotlin.sdk.types.ToolAnnotations
 import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 /**
- * The tools: what `tools/list` shows of each ([McpToolTexts], [McpSchemas]) and what answers a call; every answer at
- * most [maxChars] characters, but for a single row. Each call is counted in [metrics] when given.
+ * The tools: what `tools/list` shows of each ([McpToolTexts], [McpSchemas]) and what answers a call, on the threads of
+ * [answers]; every answer at most [maxChars] characters, but for a single row. Each call is counted in [metrics] when
+ * given.
  */
 internal class AtlasMcpTools(
     private val index: AtlasIndex,
     private val maxChars: Int = McpAnswers.MAX_CHARS,
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val answers: IndexAnswers = IndexAnswers(),
     private val metrics: AtlasMetrics? = null
 ) {
     private val schemas = McpSchemas(indexCodes())
@@ -728,12 +726,20 @@ internal class AtlasMcpTools(
     }
 
     /**
-     * Runs [body], the call of [tool], off the request thread; a refused request is an error result the agent can act
-     * on, not a protocol error: `isError`, and the JSON `{"error": message}` ([ApiError], as `/api` writes its errors),
-     * whatever refused it. The call is counted by how it ended: answered, refused for its arguments, refused for
-     * another reason (an unknown entity or project, a query too long, an index of another schema version), or failed.
+     * Runs [body], the call of [tool], on the threads of [answers]; a refused request is an error result the agent can
+     * act on, not a protocol error: `isError`, and the JSON `{"error": message}` ([ApiError], as `/api` writes its
+     * errors), whatever refused it. The call is counted by how it ended: answered, refused for its arguments, refused
+     * for another reason (an unknown entity or project, a query too long, an index of another schema version, a server
+     * too busy to take it), or failed.
      */
-    internal suspend fun call(tool: String, body: () -> JsonElement): CallToolResult = withContext(io) {
+    internal suspend fun call(tool: String, body: () -> JsonElement): CallToolResult = try {
+        answers.run { answer(tool, body) }
+    } catch (e: IndexBusyException) {
+        metrics?.toolCall(tool, AtlasMetrics.ToolOutcome.REFUSED, 0L)
+        refusal(e.message!!)
+    }
+
+    private fun answer(tool: String, body: () -> JsonElement): CallToolResult = run {
         val started = System.nanoTime()
         var outcome = AtlasMetrics.ToolOutcome.ERROR
         try {

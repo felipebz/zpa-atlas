@@ -19,9 +19,14 @@ import org.assertj.core.api.Assertions.assertThat
 
 /** Runs [test] with the MCP SDK's own client, over Streamable HTTP, against the endpoint served from [atlas], counted in [metrics] when given. */
 internal fun mcp(
-    atlas: AtlasIndex = ServerFixture.index, settings: McpSettings = McpSettings(), metrics: AtlasMetrics? = null, test: suspend ApplicationTestBuilder.(Client) -> Unit
+    atlas: AtlasIndex = ServerFixture.index,
+    settings: McpSettings = McpSettings(),
+    metrics: AtlasMetrics? = null,
+    answers: IndexAnswers? = null,
+    test: suspend ApplicationTestBuilder.(Client) -> Unit
 ) = testApplication {
     application {
+        answers?.let { IndexAnswers.install(this, it) }
         metrics?.let { atlasMetrics(it) }
         atlasModule(atlas, settings)
     }

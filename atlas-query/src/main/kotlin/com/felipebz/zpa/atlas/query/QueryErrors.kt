@@ -9,9 +9,12 @@ package com.felipebz.zpa.atlas.query
 /** A request the index cannot answer as asked (an unknown role, a limit out of range, a path outside the index). */
 open class InvalidQueryException(message: String) : RuntimeException(message)
 
-/** An impact graph of [nodes] nodes, more than [limit]: a smaller depth gives a smaller one. */
+/**
+ * An impact graph of more than [limit] nodes: [nodes], those its walk had reached when it stopped, at least. A smaller
+ * depth gives a smaller one.
+ */
 class GraphTooLargeException(val nodes: Int, val limit: Int) :
-    RuntimeException("The graph has $nodes nodes, more than $limit: lower maxDepth")
+    RuntimeException("The graph has at least $nodes nodes, more than $limit: lower maxDepth")
 
 /** A query ran longer than the index allows; narrower filters make it faster. */
 class QueryTimeoutException(val seconds: Double) :

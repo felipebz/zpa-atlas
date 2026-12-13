@@ -990,7 +990,7 @@ export default {
   "impact.from.CHILDREN": "seus membros",
   "impact.from.VIEWS": "seus usos por meio de VIEWs",
   "impact.timeout": "Código demais pode ser afetado para calcular a tempo. Tente uma profundidade máxima menor, como {depth}.",
-  "impact.tooLarge": "{count} objetos podem ser afetados, mais que os {limit} que esta página mostra. Tente uma profundidade máxima menor, como {depth}.",
+  "impact.tooLarge": "Pelo menos {count} objetos podem ser afetados, mais que os {limit} que esta página mostra. Tente uma profundidade máxima menor, como {depth}.",
   "impact.empty": "Nada no índice usa este objeto: alterá-lo não alcança nenhum outro código daqui.",
   "impact.summary.all": { one: "{total} objeto pode ser afetado, por passos resolvidos.", other: "{total} objetos podem ser afetados, todos por passos resolvidos." },
   "impact.summary.none": { one: "{total} objeto pode ser afetado, por um passo não resolvido.", other: "{total} objetos podem ser afetados, nenhum só por passos resolvidos." },

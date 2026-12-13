@@ -983,7 +983,7 @@ export default {
   "impact.from.CHILDREN": "its members",
   "impact.from.VIEWS": "its uses through views",
   "impact.timeout": "Too much code may be affected to work it out in time. Try a smaller maximum depth, such as {depth}.",
-  "impact.tooLarge": "{count} objects may be affected, more than the {limit} this page shows. Try a smaller maximum depth, such as {depth}.",
+  "impact.tooLarge": "At least {count} objects may be affected, more than the {limit} this page shows. Try a smaller maximum depth, such as {depth}.",
   "impact.empty": "Nothing in the index uses this object: a change to it reaches no other code here.",
   "impact.summary.all": { one: "{total} object may be affected, through resolved steps.", other: "{total} objects may be affected, all of them through resolved steps." },
   "impact.summary.none": { one: "{total} object may be affected, through a step not resolved.", other: "{total} objects may be affected, none of them through resolved steps alone." },

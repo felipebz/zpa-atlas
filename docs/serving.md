@@ -96,12 +96,13 @@ A proxy in front of the server already sees each request's host, status and time
 | Metric | Labels | What |
 |---|---|---|
 | `atlas_http_server_requests_seconds` (histogram) | `route`, `method`, `status` | Requests and their time. `route` is the route's template, such as `/api/source`, never the path asked for; a request no route takes is `unmatched`. |
-| `atlas_mcp_tool_calls_total` | `tool`, `outcome` | MCP tool calls: `ok`, `invalid_arguments` (an argument refused), `refused` (an unknown entity or project, a query too long, an index of another schema version) or `error` (an unexpected failure). |
+| `atlas_mcp_tool_calls_total` | `tool`, `outcome` | MCP tool calls: `ok`, `invalid_arguments` (an argument refused), `refused` (an unknown entity or project, a query too long, an index of another schema version, a busy server) or `error` (an unexpected failure). |
 | `atlas_mcp_tool_duration_seconds` (histogram) | `tool` | How long the tool calls took. |
 | `atlas_mcp_results_cut_total` | `tool` | Answers cut to fit the size limit (`cutForSize`): agents may be missing rows. |
 | `atlas_index_info` | `project`, `schema_version`, `atlas_version`, `zpa_version` | 1, for the index each project serves. |
 | `atlas_index_finished_timestamp_seconds` | `project` | When the served index was written: alert on an old one, and see a new one arrive. |
 | `atlas_index_open_failures_total` | `project` | Times the index did not open or was of another schema version, as when `/health` answers 503. |
+| `atlas_index_answers_active`, `atlas_index_answers_waiting` | | API answers and tool calls reading an index now, and those waiting for a thread to: a waiting count that stays up means the server is short of threads. |
 | `atlas_auth_events_total` | `kind`, `outcome` | With authentication only. `kind`: `page_login`, `bearer_token`, `session_refresh`; `outcome`: `accepted`, `refused`, `unavailable` (the identity provider could not be reached). |
 | `atlas_build_info` | `version`, `revision` | 1, for the build of the server. |
 

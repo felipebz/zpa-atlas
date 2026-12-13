@@ -16,7 +16,8 @@ internal class ImpactReader(private val connection: Connection) {
     /**
      * [AtlasIndex.impact] after its checks: [roleFilter] (the roles of [options], checked) and the statuses of [options]
      * filter the first hop only. With [ImpactOptions.followTriggers], a DML trigger node is followed through the writes
-     * that fire it ([TriggerWrites]).
+     * that fire it ([TriggerWrites]). A walk that reaches more than [nodeCap] nodes stops there, with
+     * [GraphTooLargeException].
      */
     fun impact(
         key: String,
@@ -24,7 +25,8 @@ internal class ImpactReader(private val connection: Connection) {
         options: ImpactOptions,
         stop: ImpactStop?,
         offset: Int,
-        limit: Int
+        limit: Int,
+        nodeCap: Int = Int.MAX_VALUE
     ): ImpactGraph? {
         val (_, statuses, include, maxDepth, followTriggers, paths) = options
         val files = paths.paths(connection)
@@ -58,12 +60,14 @@ internal class ImpactReader(private val connection: Connection) {
         }
         val first = kept(firstUses + firing)
         var frontier = walk.reach(first, 1, resolve(first))
+        walk.checkCap(nodeCap)
 
         for (depth in 1 until maxDepth) {
             if (frontier.isEmpty()) break
             val uses = kept(usesOf(frontier))
             for (node in frontier) node.read = true
             frontier = walk.reach(uses, depth + 1, resolve(uses))
+            walk.checkCap(nodeCap)
         }
         return walk.graph(root, scopes, maxDepth, stop, offset, limit)
     }
@@ -126,6 +130,11 @@ internal class ImpactReader(private val connection: Connection) {
                 edges += use to node
             }
             return added.filter { it.id != null && it.kind !in (if (followTriggers) FOLLOWED_STOPPING_KINDS else STOPPING_KINDS) }
+        }
+
+        /** Refuses the graph as soon as it has more nodes than [cap]: the nodes only grow, so the whole one would too. */
+        fun checkCap(cap: Int) {
+            if (nodes.size > cap) throw GraphTooLargeException(nodes.size, cap)
         }
 
         /**

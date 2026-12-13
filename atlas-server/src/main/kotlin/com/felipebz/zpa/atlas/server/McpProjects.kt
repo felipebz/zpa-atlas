@@ -24,7 +24,11 @@ import kotlinx.serialization.json.*
  * that one, and its answer (or its error) says so, since projects may share names and a wrong one would look right.
  */
 internal fun projectsMcpServer(
-    projects: List<ServedProject>, defaultProject: String? = null, maxAnswerChars: Int = McpAnswers.MAX_CHARS, metrics: AtlasMetrics? = null
+    projects: List<ServedProject>,
+    answers: IndexAnswers,
+    defaultProject: String? = null,
+    maxAnswerChars: Int = McpAnswers.MAX_CHARS,
+    metrics: AtlasMetrics? = null
 ): Server {
     val sorted = projects.sortedBy { it.name }
     val fallback = defaultProject?.let { name -> sorted.first { it.name == name } }
@@ -34,7 +38,7 @@ internal fun projectsMcpServer(
         instructions = projectsInstructions(sorted, fallback?.name)
     )
     val tools = sorted.associate { it.name to AtlasMcpTools(it.index, maxAnswerChars).tools.associateBy { tool -> tool.name } }
-    val first = AtlasMcpTools(sorted.first().index, maxAnswerChars, metrics = metrics)
+    val first = AtlasMcpTools(sorted.first().index, maxAnswerChars, answers, metrics)
     val names = sorted.joinToString(", ") { it.name }
     for (tool in first.tools) {
         val schema = withProject(tool.schema, sorted, fallback?.name)

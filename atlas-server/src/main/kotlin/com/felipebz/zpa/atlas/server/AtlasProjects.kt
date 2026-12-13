@@ -183,7 +183,8 @@ internal fun Application.atlasProjectsModule(
         staticResources(basePath.of("/assets"), "web/assets", index = null)
     }
     val metrics = atlasMetricsOrNull()
-    mountMcp(mcp, auth, basePath) { projectsMcpServer(sorted, defaultProject, mcp.maxAnswerChars, metrics) }
+    val answers = IndexAnswers.of(this)
+    mountMcp(mcp, auth, basePath) { projectsMcpServer(sorted, answers, defaultProject, mcp.maxAnswerChars, metrics) }
 }
 
 private class ProjectIndexedConfig {

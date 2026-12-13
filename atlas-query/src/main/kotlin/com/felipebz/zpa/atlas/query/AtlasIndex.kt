@@ -348,8 +348,9 @@ class AtlasIndex(
     /**
      * The whole impact graph of [key] in one compact answer ([ImpactView]), for a page that shows it at once: the graph
      * of [impactGraph] for [include], [maxDepth] and [followTriggers], computed once. A graph of more than
-     * the index's node limit ([MAX_VIEW_NODES] by default) is refused with [GraphTooLargeException], so that one answer
-     * stays one a browser can hold. Null when there is no such entity.
+     * the index's node limit ([MAX_VIEW_NODES] by default) is refused with [GraphTooLargeException] as soon as the walk
+     * passes it, so that one answer stays one a browser can hold and a refusal costs no more than the limit. Null when
+     * there is no such entity.
      */
     fun impactView(
         key: String,
@@ -360,9 +361,8 @@ class AtlasIndex(
         val options = ImpactOptions(include = include, maxDepth = maxDepth, followTriggers = followTriggers)
         val roleFilter = checkImpact(options)
         return read(timed = true) { connection, _ ->
-            val graph = ImpactReader(connection).impact(key, roleFilter, options, null, 0, Int.MAX_VALUE)
-            if (graph != null && graph.nodes.size > maxViewNodes) throw GraphTooLargeException(graph.nodes.size, maxViewNodes)
-            graph?.let { ImpactViewBuilder(connection).build(it, followTriggers) }
+            ImpactReader(connection).impact(key, roleFilter, options, null, 0, Int.MAX_VALUE, nodeCap = maxViewNodes)
+                ?.let { ImpactViewBuilder(connection).build(it, followTriggers) }
         }
     }
 

@@ -25,7 +25,10 @@ data class ApiError(val error: String)
 @Serializable
 data class ApiTimeout(val error: String, val timeout: Boolean = true)
 
-/** An impact graph over the node limit: its [nodes] and the [limit], told apart by [tooLarge]. */
+/**
+ * An impact graph over the node limit: the [nodes] it had reached when refused, at least, and the [limit], told
+ * apart by [tooLarge].
+ */
 @Serializable
 data class ApiTooLarge(val error: String, val nodes: Int, val limit: Int, val tooLarge: Boolean = true)
 
@@ -124,9 +127,23 @@ internal fun Application.atlasCommon(
         exception<InvalidQueryException> { call, e -> call.respondJson(ApiError(e.message ?: "Bad request"), HttpStatusCode.BadRequest) }
         exception<QueryTimeoutException> { call, e -> call.respondJson(ApiError(e.message ?: "The query took too long"), HttpStatusCode.BadRequest) }
         exception<SchemaMismatchException> { call, e -> call.respondJson(ApiError(e.message ?: "Schema mismatch"), HttpStatusCode.ServiceUnavailable) }
+        exception<IndexBusyException> { call, e ->
+            call.response.header(HttpHeaders.RetryAfter, IndexAnswers.RETRY_AFTER_SECONDS.toString())
+            call.respondJson(ApiError(e.message!!), HttpStatusCode.ServiceUnavailable)
+        }
         notFound?.let { answer -> status(HttpStatusCode.NotFound) { call, _ -> answer(call) } }
     }
     auth?.let { atlasAuth(it, identity, providerClient) }
+    // An API answer reads an index on the threads of [IndexAnswers]; the page, `/health` and the rest keep the others.
+    // Registered before the routing, so the routing of an API call runs inside it.
+    val answers = IndexAnswers.of(this)
+    val api = basePath.of("/api/")
+    val projects = basePath.of("/$PROJECTS_SEGMENT/")
+    intercept(ApplicationCallPipeline.Call) {
+        val path = call.request.path()
+        val projectApi = path.startsWith(projects) && path.indexOf('/', projects.length).let { it > 0 && path.startsWith("/api/", it) }
+        if (path.startsWith(api) || projectApi) answers.run { proceed() } else proceed()
+    }
 }
 
 /** The HTTP API of one index, under the current route: what `/api` answers, and each project's `/p/<name>/api`. */
