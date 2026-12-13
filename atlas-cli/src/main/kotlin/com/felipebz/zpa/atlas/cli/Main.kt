@@ -64,7 +64,8 @@ private fun index(args: IndexArguments, environment: (String) -> String?, given:
         moduleReaders().use { readers ->
             // Before the sources are read: what is wrong with the database fails the run at once. Offline, there is none.
             val database = checked.settings?.takeUnless { args.oracleOffline }?.let { settings ->
-                val step = progress.start("dictionary", "connecting to the database as ${settings.user}")
+                val step = progress.start("dictionary", "connecting to the database at ${settings.endpoint} as ${settings.user}, " +
+                    "with the password of ${settings.passwordVariable}")
                 OracleMetadataLoader.connect(settings, applicationHome().resolve("drivers"), args.incremental).also { step.end("connected") }
             }
             // The kept file stands for the database: what is wrong with it fails the run at once too. The replay waits for the sources.

@@ -35,5 +35,9 @@ Out of scope:
   that is what it does without authentication, as [docs/serving.md](docs/serving.md) says. A way past what it is meant
   to give, even without authentication, is in scope: reading other files, reaching the server through a `Host` or
   origin it refuses, running code;
+- what a project file sets: it is the operator's configuration, like a build script. It chooses the sources, the
+  index, the database `index` connects to and the variable that holds its password, and `serve --projects` serves
+  the sources and the index it names. Run and serve only project files you trust, and let only the operator write
+  the projects folder of a server;
 - vulnerabilities of the PL/SQL analyzer itself: report them to [ZPA](https://github.com/felipebz/zpa);
 - vulnerabilities of dependencies or of the base image with no effect on Atlas: they are updated as they are released.

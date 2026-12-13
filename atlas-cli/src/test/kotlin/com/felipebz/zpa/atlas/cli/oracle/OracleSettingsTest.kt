@@ -42,6 +42,19 @@ class OracleSettingsTest {
     }
 
     @Test
+    fun `the endpoint and the password variable can be shown, and nothing else of the URL`() {
+        val settings = settings(arguments(schemas = "test"))
+        assertThat(settings.endpoint).isEqualTo("localhost:1521")
+        assertThat(settings.passwordVariable).isEqualTo("ZPA_ORACLE_PASSWORD")
+        fun endpoint(url: String) = OracleSettings(url, "u", "", listOf("YARD"), emptyList()).endpoint
+        assertThat(endpoint("jdbc:oracle:thin:@db.example.com:1521:shop")).isEqualTo("db.example.com:1521")
+        assertThat(endpoint("jdbc:oracle:thin:@//db.example.com/shop?TNS_ADMIN=/wallet")).isEqualTo("db.example.com")
+        assertThat(endpoint("jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS_LIST=(ADDRESS=(PROTOCOL=TCP)(HOST=a.example.com)(PORT=1521))" +
+            "(ADDRESS=(PROTOCOL=TCP)(HOST=b.example.com)(PORT=1522)))(CONNECT_DATA=(SERVICE_NAME=shop)))")).isEqualTo("a.example.com:1521, b.example.com:1522")
+        assertThat(endpoint("jdbc:oracle:thin:@shop_high?TNS_ADMIN=/wallet")).isEqualTo("shop_high")
+    }
+
+    @Test
     fun `malformed quoted names are rejected`() {
         assertThatThrownBy { settings(arguments(schemas = "\"\"")) }.isInstanceOf(CliValidationException::class.java)
         assertThatThrownBy { settings(arguments(schemas = "te\"st")) }.isInstanceOf(CliValidationException::class.java)

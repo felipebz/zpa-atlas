@@ -78,6 +78,9 @@ tabWidth: 2                     # optional: how wide the page shows a tab, 2, 4 
   `--out`. `tabWidth` is for `serve`.
 - **Paths** are relative to the file's folder.
 - **An option on the command line wins** over the file: `--out other.db` writes elsewhere.
+- **A project file is configuration, like a build script**: it chooses where `index` reads and writes and which
+  database it connects to, with the password of which variable. `index` prints that host and that variable before it
+  connects. Index only with project files you trust.
 
 `serve --projects` serves a folder of project files: see [Serving several projects](serving.md#serving-several-projects).
 
