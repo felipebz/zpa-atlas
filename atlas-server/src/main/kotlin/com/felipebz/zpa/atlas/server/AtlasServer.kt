@@ -17,6 +17,8 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.security.MessageDigest
+import java.util.Base64
 
 @Serializable
 data class ApiError(val error: String)
@@ -433,12 +435,38 @@ private inline fun <reified E : Enum<E>> enumArgument(value: String, name: Strin
     enumValues<E>().firstOrNull { it.name == value } ?: throw InvalidQueryException("Unknown $name value: $value")
 
 /**
- * Headers on every answer: a browser takes each as the type it is sent with, and tells other sites nothing of the
- * page a link was followed from.
+ * Headers on every answer: a browser takes each as the type it is sent with, tells other sites nothing of the page a
+ * link was followed from, and runs only what [CONTENT_SECURITY_POLICY] allows.
  */
 private val SecurityHeaders = createApplicationPlugin("SecurityHeaders") {
     onCall { call ->
         call.response.header("X-Content-Type-Options", "nosniff")
         call.response.header("Referrer-Policy", "same-origin")
+        call.response.header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
     }
 }
+
+/**
+ * What the pages may load: scripts, styles and requests of this server only, plus the inline scripts of the bundle's
+ * pages by their hash; no plugin, no other `<base>`, and no frame of another site around a page. There is no
+ * `form-action`: signing out posts a form that redirects to the identity provider.
+ */
+internal val CONTENT_SECURITY_POLICY: String by lazy {
+    val hashes = inlineScripts().map { "'sha256-${Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(it.toByteArray()))}'" }
+    listOf(
+        "default-src 'self'",
+        (listOf("script-src 'self'") + hashes).joinToString(" "),
+        "style-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "frame-ancestors 'none'"
+    ).joinToString("; ")
+}
+
+/** The text of each distinct inline script of the bundle's pages. */
+internal fun inlineScripts(): Set<String> = (PAGE_NAMES + PROJECTS_PAGE).flatMapTo(LinkedHashSet()) { name ->
+    val page = ServedProject::class.java.classLoader.getResource("web/$name.html")?.readText().orEmpty()
+    INLINE_SCRIPT.findAll(page).map { it.groupValues[1] }
+}
+
+private val INLINE_SCRIPT = Regex("<script>(.*?)</script>", RegexOption.DOT_MATCHES_ALL)

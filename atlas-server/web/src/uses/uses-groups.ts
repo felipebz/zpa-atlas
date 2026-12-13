@@ -61,7 +61,7 @@ async function loadGroups(target: HTMLElement, query: UsesQuery, context: UsesCo
       const name = entity ? `${kindBadge(entity.kind, true)} ${programHtml(entity, context)}` : `<span>${esc(t("usage.groups.none"))}</span>`;
       const width = Math.max(2, Math.round(100 * group.count / largest));
       return `<details class="ugroup" data-container="${esc(entity?.key ?? NO_CONTAINER)}" data-name="${esc((entity?.display ?? "").toLowerCase())}">` +
-        `<summary><span class="ugroup-name">${name}</span><span class="ugroup-bar" aria-hidden="true"><i style="width: ${width}%"></i></span>` +
+        `<summary><span class="ugroup-name">${name}</span><span class="ugroup-bar" aria-hidden="true"><i data-bar-width="${width}"></i></span>` +
         `<span class="grp-n">${esc(formatNumber(group.count))}</span></summary><div class="ugroup-rows"></div></details>`;
     }).join(""));
     const shown = list.querySelectorAll("details.ugroup").length;

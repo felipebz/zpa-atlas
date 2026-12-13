@@ -114,7 +114,7 @@ private fun projectsJson(summaries: List<ProjectSummary>, defaultProject: String
 
 private val OMITTED_WHEN_NULL = setOf("title", "description", "occurrencesByStatus", "parseProblems", "dictionary", "compilationSchema")
 
-private const val PROJECTS_PAGE = "projects"
+internal const val PROJECTS_PAGE = "projects"
 
 /**
  * Several [projects], each under `<base path>/p/<name>/`: its pages, and its API at `p/<name>/api/…`, the API of `/api`

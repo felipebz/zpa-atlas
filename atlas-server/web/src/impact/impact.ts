@@ -244,7 +244,7 @@ function renderGroups(view: ImpactView) {
     const label = "depth" in group ? esc(distanceText(t, group.depth)) : groupLabel(group);
     const width = Math.max(2, Math.round(100 * group.nodes.length / largest));
     return `<details class="ngroup" data-group="${i}"${open ? " open" : ""}><summary><span class="ngroup-name">${label}</span>` +
-      `<span class="ugroup-bar" aria-hidden="true"><i style="width: ${width}%"></i></span><span class="grp-n">${esc(formatNumber(group.nodes.length))}</span></summary>` +
+      `<span class="ugroup-bar" aria-hidden="true"><i data-bar-width="${width}"></i></span><span class="grp-n">${esc(formatNumber(group.nodes.length))}</span></summary>` +
       `<div class="rows"></div></details>`;
   }).join("");
   if (open) for (const details of groupsElement.querySelectorAll<HTMLDetailsElement>("details.ngroup")) buildRows(details);

@@ -7,6 +7,7 @@ import {setupGoto} from "./goto";
 import {nextTheme, setTheme, theme} from "./prefs";
 import {unitLines} from "../forms/forms-view";
 import {coverageHref, esc} from "./html";
+import "./bar-sizes";
 import {formatDate, formatShortDate, t, withDates} from "./i18n";
 import type {ProjectList} from "./project";
 import {

@@ -28,7 +28,7 @@ export function certaintyHtml(byStatus: Count[]) {
   const parts = certaintyParts(byStatus);
   const total = parts.reduce((sum, c) => sum + c.count, 0);
   if (total === 0) return "";
-  const bar = parts.map(c => `<i class="st-${esc(c.value)}" style="flex-grow: ${c.count}"></i>`).join("");
+  const bar = parts.map(c => `<i class="st-${esc(c.value)}" data-bar-grow="${c.count}"></i>`).join("");
   const legend = parts.map(c => `<span class="certainty-part st-text-${esc(c.value)}" title="${esc(statusHint(c.value) ?? c.value)}">` +
     `${MARKS[c.value] ?? "•"} ${esc(formatNumber(c.count))} ${esc(statusLabel(c.value))}</span>`).join("");
   return `<div class="certainty"><div class="certainty-bar" aria-hidden="true">${bar}</div><p class="certainty-legend">${legend}</p></div>`;

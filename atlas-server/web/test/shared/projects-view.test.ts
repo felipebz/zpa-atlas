@@ -27,7 +27,7 @@ describe("projectsHtml", () => {
       `<div class="project-stat"><dt>projects.statNames{&quot;count&quot;:8}</dt><dd>n8</dd></div>` +
       `<div class="project-stat"><dt>status.RESOLVED</dt><dd class="st-text-RESOLVED">projects.share{&quot;percent&quot;:75}</dd></div></dl>`);
     // The bar weighs the statuses in the order a reader weighs them, the proven first.
-    expect(html).toMatch(/<i class="st-RESOLVED" style="flex-grow: 6"><\/i><i class="st-UNVERIFIED" style="flex-grow: 1"><\/i><i class="st-UNRESOLVED" style="flex-grow: 1"><\/i>/);
+    expect(html).toMatch(/<i class="st-RESOLVED" data-bar-grow="6"><\/i><i class="st-UNVERIFIED" data-bar-grow="1"><\/i><i class="st-UNRESOLVED" data-bar-grow="1"><\/i>/);
     expect(html).toContain(`<span title="date(2026-10-22T14:47:16.372Z)">projects.indexedAgo{&quot;ago&quot;:&quot;ago(2026-10-22T14:47:16.372Z)&quot;}</span>`);
     expect(html).toContain(`banner.schema{&quot;schema&quot;:&quot;HR&quot;}`);
     expect(html).toContain(`<a href="p/hr/">header.objects</a><a href="p/hr/query">header.uses</a><a href="p/hr/text">header.code</a>` +

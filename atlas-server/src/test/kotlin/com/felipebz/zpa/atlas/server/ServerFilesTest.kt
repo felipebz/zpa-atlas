@@ -39,6 +39,22 @@ class ServerFilesTest {
     }
 
     @Test
+    fun `every page runs under a policy that allows its own inline script by its hash, and nothing from another site`() = api {
+        for (page in listOf("/", "/entity", "/file", "/query", "/text", "/coverage")) {
+            val answer = client.get(page)
+            val policy = answer.headers["Content-Security-Policy"]!!
+            assertThat(policy).describedAs(page).contains("default-src 'self'", "style-src 'self'", "object-src 'none'", "frame-ancestors 'none'")
+            val scripts = Regex("<script>(.*?)</script>", RegexOption.DOT_MATCHES_ALL).findAll(answer.bodyAsText()).map { it.groupValues[1] }.toList()
+            assertThat(scripts).describedAs(page).isNotEmpty()
+            for (script in scripts) {
+                val hash = java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(script.toByteArray()))
+                assertThat(policy).describedAs(page).contains("'sha256-$hash'")
+            }
+        }
+        assertThat(client.get("/api/run").headers["Content-Security-Policy"]).isNotNull()
+    }
+
+    @Test
     fun `a file answer lists the objects the file declares, each with the members it declares directly, in file order`() = api {
         suspend fun objects(path: String) = json(client.get("/api/file") { parameter("path", path) }.bodyAsText())["result"]!!.jsonObject["objects"]!!.jsonArray.map { o ->
             val obj = o.jsonObject

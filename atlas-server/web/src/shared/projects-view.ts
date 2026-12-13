@@ -64,7 +64,7 @@ function readyHtml(p: ProjectInfo, texts: ProjectsTexts, lang: string): string {
     stats.push(stat(t("projects.share", { percent: Math.round(resolved * 100 / names) }), t("status.RESOLVED"), "st-text-RESOLVED"));
     const legend = parts.map(c => t("projects.statusCount", { count: c.count, status: t(`status.${c.value}`) })).join(" · ");
     bar = `<div class="certainty-bar project-bar" role="img" aria-label="${esc(legend)}" title="${esc(legend)}">` +
-      parts.map(c => `<i class="st-${esc(c.value)}" style="flex-grow: ${c.count}"></i>`).join("") + `</div>`;
+      parts.map(c => `<i class="st-${esc(c.value)}" data-bar-grow="${c.count}"></i>`).join("") + `</div>`;
   }
   const notes = [];
   if (p.parseProblems) {
