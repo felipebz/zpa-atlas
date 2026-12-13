@@ -86,12 +86,12 @@ class PageSignInTest {
         }
         val idp = createClient { }
         application {
-            atlasModule(index, McpSettings(), auth, { a ->
+            atlasModule(index, McpSettings(), auth, IdentityProvider({ a ->
                 oidcIdentity(a) {
                     metadata = this@PageSignInTest.metadata
                     jwt { jwkProviderFactory = { keys.jwkProvider } }
                 }
-            }) { idp }
+            }) { idp })
         }
         val browser = createClient {
             followRedirects = false

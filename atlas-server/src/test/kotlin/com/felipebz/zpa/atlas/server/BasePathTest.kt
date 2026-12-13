@@ -231,12 +231,12 @@ class BasePathTest {
             }
             val idp = createClient { }
             application {
-                atlasModule(index, McpSettings(), auth, { a ->
+                atlasModule(index, McpSettings(), auth, IdentityProvider({ a ->
                     oidcIdentity(a) {
                         metadata = this@BasePathTest.metadata
                         jwt { jwkProviderFactory = { keys.jwkProvider } }
                     }
-                }, auth.basePath) { idp }
+                }) { idp }, auth.basePath)
             }
             val browser = createClient {
                 followRedirects = false

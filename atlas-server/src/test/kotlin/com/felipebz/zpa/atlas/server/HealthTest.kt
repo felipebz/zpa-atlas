@@ -46,12 +46,12 @@ class HealthTest {
         application {
             val issuer = auth?.issuer ?: "https://unused"
             val keys = OpenIdTestKeys.rsa(issuer = issuer, audience = "unused")
-            atlasModule(index, McpSettings(), auth, { a ->
+            atlasModule(index, McpSettings(), auth, IdentityProvider({ a ->
                 oidcIdentity(a) {
                     metadata = OpenIdProviderMetadata(issuer = issuer, authorizationEndpoint = "$issuer/auth", tokenEndpoint = "$issuer/token", jwksUri = "$issuer/certs")
                     jwt { jwkProviderFactory = { keys.jwkProvider } }
                 }
-            }) { error("No provider call") }
+            }) { error("No provider call") })
         }
         test()
     }

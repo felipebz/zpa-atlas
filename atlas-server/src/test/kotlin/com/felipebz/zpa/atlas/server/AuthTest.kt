@@ -77,12 +77,12 @@ class AuthTest {
     ) = testApplication {
         application {
             metrics?.let { atlasMetrics(it) }
-            atlasModule(index, McpSettings(), auth, { a ->
+            atlasModule(index, McpSettings(), auth, IdentityProvider({ a ->
                 oidcIdentity(a) {
                     metadata = this@AuthTest.metadata
                     jwt { jwkProviderFactory = { keyProvider ?: signing.jwkProvider } }
                 }
-            }) { error("The bearer checks call no provider endpoint") }
+            }) { error("The bearer checks call no provider endpoint") })
         }
         test()
     }

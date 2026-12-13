@@ -91,11 +91,21 @@ internal class Identity(val issuer: () -> String, val keys: () -> JwkProvider, v
 
 internal typealias IdentityInstaller = Application.(AuthSettings) -> Identity
 
-internal fun Application.atlasAuth(auth: AuthSettings, identity: IdentityInstaller, providerClient: () -> HttpClient) {
-    val provider = identity(auth)
+/** How the server reaches the OpenID Connect provider: what reads its metadata and keys, and its HTTP client. */
+internal class IdentityProvider(val install: IdentityInstaller, val client: Application.() -> HttpClient) {
+    companion object {
+        /** The provider of the settings, over a CIO client closed when the application stops. */
+        val OIDC = IdentityProvider({ oidcIdentity(it) }) {
+            HttpClient(io.ktor.client.engine.cio.CIO).also { client -> monitor.subscribe(ApplicationStopped) { client.close() } }
+        }
+    }
+}
+
+internal fun Application.atlasAuth(auth: AuthSettings, identity: IdentityProvider) {
+    val provider = identity.install(this, auth)
     val verifier = AccessTokenVerifier(provider, auth.expectedAudience)
     val events = atlasMetricsOrNull()?.let { AuthEvents(it::authEvent) } ?: AuthEvents.NONE
-    val sessions = auth.page?.let { PageSessions(auth, it, provider, verifier, providerClient(), events = events) }
+    val sessions = auth.page?.let { PageSessions(auth, it, provider, verifier, identity.client(this), events = events) }
     install(BearerGate) {
         this.auth = auth
         this.verifier = verifier

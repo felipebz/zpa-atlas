@@ -222,12 +222,12 @@ class ProjectsServerTest {
         val idp = createClient { }
         val basePath = BasePath.parse("/atlas")
         application {
-            atlasProjectsModule(projects(), McpSettings(), AuthSettings(issuer, "https://atlas.example.com/atlas", page = PageClient("atlas-web"), basePath = basePath), { a ->
+            atlasProjectsModule(projects(), McpSettings(), AuthSettings(issuer, "https://atlas.example.com/atlas", page = PageClient("atlas-web"), basePath = basePath), IdentityProvider({ a ->
                 oidcIdentity(a) {
                     metadata = this@ProjectsServerTest.metadata
                     jwt { jwkProviderFactory = { keys.jwkProvider } }
                 }
-            }, basePath) { idp }
+            }) { idp }, basePath)
         }
         test(createClient { followRedirects = false; defaultRequest { header(HttpHeaders.Host, "atlas.example.com") } })
     }

@@ -134,19 +134,16 @@ fun Application.atlasProjectsModule(
     defaultProject: String? = null,
     allowedHosts: List<String> = emptyList()
 ) =
-    atlasProjectsModule(projects, mcp, auth, { oidcIdentity(it) }, basePath, defaultProject, allowedHosts) {
-        HttpClient(io.ktor.client.engine.cio.CIO).also { client -> monitor.subscribe(ApplicationStopped) { client.close() } }
-    }
+    atlasProjectsModule(projects, mcp, auth, IdentityProvider.OIDC, basePath, defaultProject, allowedHosts)
 
 internal fun Application.atlasProjectsModule(
     projects: List<ServedProject>,
     mcp: McpSettings,
     auth: AuthSettings?,
-    identity: IdentityInstaller,
+    identity: IdentityProvider,
     basePath: BasePath = BasePath.ROOT,
     defaultProject: String? = null,
-    allowedHosts: List<String> = emptyList(),
-    providerClient: () -> HttpClient
+    allowedHosts: List<String> = emptyList()
 ) {
     require(projects.isNotEmpty()) { "No project to serve" }
     require(defaultProject == null || projects.any { it.name == defaultProject }) { "The default project $defaultProject is not one of the projects" }
@@ -154,7 +151,7 @@ internal fun Application.atlasProjectsModule(
     val sorted = projects.sortedBy { it.name }
     val names = sorted.map { it.name }.toSet()
     // Any other project name is not served: its 404 says so. (A route for it would also take the served projects' assets.)
-    val hosts = atlasCommon(auth, identity, basePath, allowedHosts, providerClient) { call ->
+    val hosts = atlasCommon(auth, identity, basePath, allowedHosts) { call ->
         val (segment, name) = basePath.below(call.request.path(), 2) ?: return@atlasCommon
         if (segment == PROJECTS_SEGMENT && name !in names) call.respondJson(ApiError("Unknown project: $name"), HttpStatusCode.NotFound)
     }

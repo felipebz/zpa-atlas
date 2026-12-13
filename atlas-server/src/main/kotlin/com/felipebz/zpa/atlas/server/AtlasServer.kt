@@ -81,21 +81,18 @@ fun Application.atlasModule(
     index: AtlasIndex, mcp: McpSettings = McpSettings(), auth: AuthSettings? = null, basePath: BasePath = BasePath.ROOT, tabWidth: Int = DEFAULT_TAB_WIDTH,
     allowedHosts: List<String> = emptyList()
 ) =
-    atlasModule(index, mcp, auth, { oidcIdentity(it) }, basePath, tabWidth, allowedHosts) {
-        HttpClient(io.ktor.client.engine.cio.CIO).also { client -> monitor.subscribe(ApplicationStopped) { client.close() } }
-    }
+    atlasModule(index, mcp, auth, IdentityProvider.OIDC, basePath, tabWidth, allowedHosts)
 
 internal fun Application.atlasModule(
     index: AtlasIndex,
     mcp: McpSettings,
     auth: AuthSettings?,
-    identity: IdentityInstaller,
+    identity: IdentityProvider,
     basePath: BasePath = BasePath.ROOT,
     tabWidth: Int = DEFAULT_TAB_WIDTH,
-    allowedHosts: List<String> = emptyList(),
-    providerClient: () -> HttpClient
+    allowedHosts: List<String> = emptyList()
 ) {
-    val hosts = atlasCommon(auth, identity, basePath, allowedHosts, providerClient)
+    val hosts = atlasCommon(auth, identity, basePath, allowedHosts)
     routing {
         route(basePath.of("/api")) { indexApi(index, tabWidth) }
         // Outside the gate: a probe has no token. It answers whether the index opens, nothing of what is in it.
@@ -117,10 +114,9 @@ internal fun Application.atlasModule(
  */
 internal fun Application.atlasCommon(
     auth: AuthSettings?,
-    identity: IdentityInstaller,
+    identity: IdentityProvider,
     basePath: BasePath,
     allowedHosts: List<String>,
-    providerClient: () -> HttpClient,
     notFound: (suspend (ApplicationCall) -> Unit)? = null
 ): List<String> {
     require(auth == null || auth.basePath == basePath) { "The authentication settings are for base path ${auth?.basePath}, not $basePath" }
@@ -144,7 +140,7 @@ internal fun Application.atlasCommon(
         }
         notFound?.let { answer -> status(HttpStatusCode.NotFound) { call, _ -> answer(call) } }
     }
-    auth?.let { atlasAuth(it, identity, providerClient) }
+    auth?.let { atlasAuth(it, identity) }
     // An API answer reads an index on the threads of [IndexAnswers]; the page, `/health` and the rest keep the others.
     // Registered before the routing, so the routing of an API call runs inside it.
     val answers = IndexAnswers.of(this)

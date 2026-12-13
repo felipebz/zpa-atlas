@@ -324,12 +324,12 @@ class McpProjectsTest {
         val basePath = BasePath.parse("/atlas")
         val idp = createClient { }
         application {
-            atlasProjectsModule(listOf(hr, billing), McpSettings(), AuthSettings(issuer, "https://atlas.example.com/atlas", basePath = basePath), { a ->
+            atlasProjectsModule(listOf(hr, billing), McpSettings(), AuthSettings(issuer, "https://atlas.example.com/atlas", basePath = basePath), IdentityProvider({ a ->
                 oidcIdentity(a) {
                     metadata = this@McpProjectsTest.metadata
                     jwt { jwkProviderFactory = { keys.jwkProvider } }
                 }
-            }, basePath) { idp }
+            }) { idp }, basePath)
         }
         val refused = createClient { }.post("/atlas/mcp") {
             header(HttpHeaders.Host, "atlas.example.com")
