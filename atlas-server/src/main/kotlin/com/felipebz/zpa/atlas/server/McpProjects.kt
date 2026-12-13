@@ -18,57 +18,58 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
 /**
- * One MCP server over several [projects]: the tools of [AtlasMcpTools], each with a `project` argument that picks the
- * index it reads, and `list_projects`. A tool answers as it answers on a server of that project's index alone.
- * `project` is required with more than one project, unless there is a [defaultProject]: a call without it then reads
- * that one, and its answer (or its error) says so, since projects may share names and a wrong one would look right.
+ * What makes one MCP server over several [projects] for each session: the tools of [AtlasMcpTools], each with a
+ * `project` argument that picks the index it reads, and `list_projects`. A tool answers as it answers on a server of
+ * that project's index alone. `project` is required with more than one project, unless there is a [defaultProject]: a
+ * call without it then reads that one, and its answer (or its error) says so, since projects may share names and a
+ * wrong one would look right. The tools, their schemas and descriptions are built once, for every session.
  */
-internal fun projectsMcpServer(
+internal fun projectsMcpServers(
     projects: List<ServedProject>,
     answers: IndexAnswers,
     defaultProject: String? = null,
     maxAnswerChars: Int = McpAnswers.MAX_CHARS,
     metrics: AtlasMetrics? = null
-): Server {
+): () -> Server {
     val sorted = projects.sortedBy { it.name }
     val fallback = defaultProject?.let { name -> sorted.first { it.name == name } }
-    val server = Server(
-        Implementation(name = "zpa-atlas", version = ATLAS_VERSION),
-        ServerOptions(capabilities = ServerCapabilities(tools = ServerCapabilities.Tools(listChanged = false))),
-        instructions = projectsInstructions(sorted, fallback?.name)
-    )
+    val instructions = projectsInstructions(sorted, fallback?.name)
     val tools = sorted.associate { it.name to AtlasMcpTools(it.index, maxAnswerChars).tools.associateBy { tool -> tool.name } }
     val first = AtlasMcpTools(sorted.first().index, maxAnswerChars, answers, metrics)
     val names = sorted.joinToString(", ") { it.name }
-    for (tool in first.tools) {
-        val schema = withProject(tool.schema, sorted, fallback?.name)
-        val accepted = schema.properties?.keys.orEmpty()
-        server.addTool(tool.name, tool.description, schema, toolAnnotations = AtlasMcpTools.READ_ONLY) { request ->
-            first.call(tool.name) {
-                val arguments = Arguments(tool.name, accepted, request.arguments)
-                val named = arguments.string("project")
-                if (named == null && fallback != null) return@call readDefault(fallback) { tools.getValue(fallback.name).getValue(tool.name).body(arguments) }
-                val project = calledProject(sorted, named, names)
-                if (!project.indexed) throw ToolException(notIndexed(project))
-                tools.getValue(project.name).getValue(tool.name).body(arguments)
+    val schemas = first.tools.map { withProject(it.schema, sorted, fallback?.name) }
+    val listDescription = listProjectsDescription(sorted, fallback != null)
+    val noArguments = ToolSchema(properties = JsonObject(emptyMap()))
+    return {
+        val server = Server(
+            Implementation(name = "zpa-atlas", version = ATLAS_VERSION),
+            ServerOptions(capabilities = ServerCapabilities(tools = ServerCapabilities.Tools(listChanged = false))),
+            instructions = instructions
+        )
+        for ((tool, schema) in first.tools.zip(schemas)) {
+            val accepted = schema.properties?.keys.orEmpty()
+            server.addTool(tool.name, tool.description, schema, toolAnnotations = AtlasMcpTools.READ_ONLY) { request ->
+                first.call(tool.name) {
+                    val arguments = Arguments(tool.name, accepted, request.arguments)
+                    val named = arguments.string("project")
+                    if (named == null && fallback != null) return@call readDefault(fallback) { tools.getValue(fallback.name).getValue(tool.name).body(arguments) }
+                    val project = calledProject(sorted, named, names)
+                    if (!project.indexed) throw ToolException(notIndexed(project))
+                    tools.getValue(project.name).getValue(tool.name).body(arguments)
+                }
             }
         }
-    }
-    server.addTool(
-        "list_projects",
-        listProjectsDescription(sorted, fallback != null),
-        ToolSchema(properties = JsonObject(emptyMap())),
-        toolAnnotations = AtlasMcpTools.READ_ONLY
-    ) { request ->
-        first.call("list_projects") {
-            Arguments("list_projects", emptySet(), request.arguments)
-            val answer = ToolJson.encodeToJsonElement(McpProjectList(sorted.map { McpProject.of(it.summary(), it.name == fallback?.name) })).jsonObject
-            // Its answer has no result: the marker goes beside the list it cuts.
-            McpAnswers.fitList(answer, maxAnswerChars, { it.getValue("projects").jsonArray }, { a, rows -> JsonObject(a + ("projects" to rows)) },
-                mark = { a, marker -> JsonObject(a + ("cutForSize" to marker)) })
+        server.addTool("list_projects", listDescription, noArguments, toolAnnotations = AtlasMcpTools.READ_ONLY) { request ->
+            first.call("list_projects") {
+                Arguments("list_projects", emptySet(), request.arguments)
+                val answer = ToolJson.encodeToJsonElement(McpProjectList(sorted.map { McpProject.of(it.summary(), it.name == fallback?.name) })).jsonObject
+                // Its answer has no result: the marker goes beside the list it cuts.
+                McpAnswers.fitList(answer, maxAnswerChars, { it.getValue("projects").jsonArray }, { a, rows -> JsonObject(a + ("projects" to rows)) },
+                    mark = { a, marker -> JsonObject(a + ("cutForSize" to marker)) })
+            }
         }
+        server
     }
-    return server
 }
 
 /**

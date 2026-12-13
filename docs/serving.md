@@ -37,6 +37,10 @@ The server answers MCP at `/mcp` (Streamable HTTP), with read-only tools that gi
 server by another name, give it with `--mcp-allowed-host`. With authentication, the agents sign in too: see
 [Connect an agent](authentication.md#3-connect-an-agent).
 
+Each agent that connects opens a session. At most 1,000 are open at once, and one closes after 10 minutes without a
+request; past that many, a new agent is refused with 503 until a session closes, and the agents already connected
+keep working.
+
 ## Serving under a base path
 
 Several applications can share one host behind a reverse proxy, each under its own path. `--base-path /atlas` serves

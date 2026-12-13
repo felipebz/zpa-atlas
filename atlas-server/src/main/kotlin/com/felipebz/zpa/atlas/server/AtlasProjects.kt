@@ -188,9 +188,8 @@ internal fun Application.atlasProjectsModule(
         get(basePath.of("/$PROJECTS_PAGE.html")) { call.redirectToPage(PROJECTS_PAGE) }
         staticResources(basePath.of("/assets"), "web/assets", index = null)
     }
-    val metrics = atlasMetricsOrNull()
-    val answers = IndexAnswers.of(this)
-    mountMcp(mcp, auth, basePath) { projectsMcpServer(sorted, answers, defaultProject, mcp.maxAnswerChars, metrics) }
+    val servers = projectsMcpServers(sorted, IndexAnswers.of(this), defaultProject, mcp.maxAnswerChars, atlasMetricsOrNull())
+    mountMcp(mcp, auth, basePath, servers)
 }
 
 private class ProjectIndexedConfig {

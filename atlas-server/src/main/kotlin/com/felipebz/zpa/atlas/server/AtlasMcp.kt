@@ -16,6 +16,7 @@ import io.modelcontextprotocol.kotlin.sdk.types.*
 import kotlinx.serialization.json.*
 import java.util.*
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.http.content.TextContent as HttpText
 
@@ -26,12 +27,21 @@ import io.ktor.http.content.TextContent as HttpText
  *     by any other name (another machine's name for it, its address on the network) must list it
  * @param heartbeat how often an open event stream gets a comment, so idle connections are not dropped on the way
  * @param maxAnswerChars the longest tool answer, in characters; a longer one keeps its first rows
+ * @param maxSessions the most sessions open at once; past it, a new one is refused with 503 until one ends
+ * @param sessionIdleTimeout how long a session stays open without a request
  */
 data class McpSettings(
     val allowedHosts: List<String> = emptyList(),
     val heartbeat: Duration = 30.seconds,
-    val maxAnswerChars: Int = McpAnswers.MAX_CHARS
-)
+    val maxAnswerChars: Int = McpAnswers.MAX_CHARS,
+    val maxSessions: Int = MAX_SESSIONS,
+    val sessionIdleTimeout: Duration = 10.minutes
+) {
+    companion object {
+        /** Enough for the agents of a team, and few enough that open sessions cannot exhaust the server's memory. */
+        const val MAX_SESSIONS = 1_000
+    }
+}
 
 /** The host names `/mcp` always accepts, as the MCP SDK's default protection against DNS rebinding does. */
 val MCP_LOCAL_HOSTS = listOf("localhost", "127.0.0.1", "[::1]")
@@ -44,12 +54,14 @@ val MCP_LOCAL_HOSTS = listOf("localhost", "127.0.0.1", "[::1]")
  * was installed before.
  */
 fun Application.atlasMcp(index: AtlasIndex, settings: McpSettings, auth: AuthSettings? = null, basePath: BasePath = BasePath.ROOT) {
-    val metrics = atlasMetricsOrNull()
-    val answers = IndexAnswers.of(this)
-    mountMcp(settings, auth, basePath) { atlasMcpServer(index, answers, settings.maxAnswerChars, metrics) }
+    val tools = AtlasMcpTools(index, settings.maxAnswerChars, IndexAnswers.of(this), atlasMetricsOrNull())
+    mountMcp(settings, auth, basePath) { atlasMcpServer(tools) }
 }
 
-/** `/mcp` as [atlasMcp] mounts it, each session served by a new [server]. */
+/**
+ * `/mcp` as [atlasMcp] mounts it, each session served by a new [server], at most [McpSettings.maxSessions] at once, each
+ * closed after [McpSettings.sessionIdleTimeout] without a request.
+ */
 internal fun Application.mountMcp(settings: McpSettings, auth: AuthSettings?, basePath: BasePath, server: () -> Server) {
     val hosts = (MCP_LOCAL_HOSTS + settings.allowedHosts + listOfNotNull(auth?.publicHost)).distinct()
     install(ClosedToolSchemas) { path = basePath.of("/mcp") }
@@ -58,7 +70,9 @@ internal fun Application.mountMcp(settings: McpSettings, auth: AuthSettings?, ba
         allowedHosts = hosts,
         // With hosts of its own the SDK checks no Origin: check it against the same names.
         allowedOrigins = hosts.map { "http://$it" },
-        sseHeartbeatConfig = { period = settings.heartbeat }
+        sseHeartbeatConfig = { period = settings.heartbeat },
+        sessionIdleTimeout = settings.sessionIdleTimeout,
+        maxSessions = settings.maxSessions
     ) { server() }
 }
 
@@ -100,15 +114,15 @@ internal val ATLAS_VERSION: String = BUILD.getProperty("version", "unknown")
 internal val ATLAS_REVISION: String = BUILD.getProperty("revision", "unknown")
 
 /**
- * One MCP server with the atlas tools, its calls run on [answers] and counted in [metrics] when given; the SDK creates
- * one per session.
+ * One MCP server with [tools], for one session: the SDK creates one per session, and every session shares the same
+ * tools, their schemas and descriptions built once.
  */
-internal fun atlasMcpServer(index: AtlasIndex, answers: IndexAnswers, maxAnswerChars: Int = McpAnswers.MAX_CHARS, metrics: AtlasMetrics? = null): Server {
+internal fun atlasMcpServer(tools: AtlasMcpTools): Server {
     val server = Server(
         Implementation(name = "zpa-atlas", version = ATLAS_VERSION),
         ServerOptions(capabilities = ServerCapabilities(tools = ServerCapabilities.Tools(listChanged = false))),
         instructions = McpToolTexts.INSTRUCTIONS
     )
-    AtlasMcpTools(index, maxAnswerChars, answers, metrics).register(server)
+    tools.register(server)
     return server
 }
