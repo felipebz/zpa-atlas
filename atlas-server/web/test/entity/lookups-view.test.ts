@@ -9,6 +9,7 @@ import {
     lookupState,
     orderedCounts,
     pickerColumns,
+    tableNameAt,
     verdictHref
 } from "../../src/entity/lookups-view";
 
@@ -81,5 +82,22 @@ describe("comparisonText", () => {
       .toEqual({ what: "= P_YARD (variable)", marks: ["under OR", "on TRUNC"] });
     expect(comparisonText(say, { ...base, comparedWith: "LITERAL", operator: "IN_LIST", optional: true }))
       .toEqual({ what: "IN literal", marks: ["NVL: optional"] });
+  });
+});
+
+describe("tableNameAt", () => {
+  it("finds the table as a whole name, without case, a name with $ or # included", () => {
+    expect(tableNameAt("  from yard y, yards s, xyard x", "YARD")).toEqual([7, 11]);
+    expect(tableNameAt("  from yards s, yard_t t", "YARD")).toBeNull();
+    expect(tableNameAt("  select 1 from yard$log l", "YARD$LOG")).toEqual([16, 24]);
+    expect(tableNameAt("  select 1 from yard#, yard", "YARD")).toEqual([23, 27]);
+  });
+
+  it("matches a quoted name's characters literally", () => {
+    const line = `  select id into v_id from "T(A+)+B" t where t.note = 'T${"A".repeat(40)}';`;
+    expect(tableNameAt(line, "T(A+)+B")).toEqual([28, 35]);
+    expect(tableNameAt(`  from "A(B" a`, "A(B")).toEqual([8, 11]);
+    expect(tableNameAt(`  from "D\\E" d, "DE" e`, "D\\E")).toEqual([8, 11]);
+    expect(tableNameAt("  from depot d", "DEP.T")).toBeNull();
   });
 });

@@ -110,3 +110,13 @@ export function comparisonText(say: Say, c: KeyComparison) {
   if (c.functions) marks.push(say("lookups.mark.functions", { functions: c.functions }));
   return { what, marks };
 }
+
+/**
+ * Where [name] is in [line], without case, as a whole name: no letter, digit, `_`, `$` or `#` touches it. A quoted
+ * name may hold any character, so it is matched literally.
+ */
+export function tableNameAt(line: string, name: string): [number, number] | null {
+  const literal = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const found = new RegExp(`(?<![\\p{L}\\p{N}_$#])${literal}(?![\\p{L}\\p{N}_$#])`, "iu").exec(line);
+  return found ? [found.index, found.index + found[0].length] : null;
+}

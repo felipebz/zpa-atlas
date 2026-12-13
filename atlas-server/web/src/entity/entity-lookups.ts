@@ -19,6 +19,7 @@ import {
     lookupState,
     orderedCounts,
     pickerColumns,
+    tableNameAt,
     verdictHref,
     verdictText
 } from "./lookups-view";
@@ -264,14 +265,13 @@ async function showLines(list: HTMLElement, page: KeyLookupPage, first: number) 
     return;
   }
   const byId = new Map(lines.map(l => [l.id, l]));
-  const name = new RegExp(`\\b${page.table.name.replace(/[$#]/g, "\\$&")}\\b`, "i");
   page.rows.forEach((row, i) => {
     const line = row.occurrence === null ? undefined : byId.get(row.occurrence);
     if (!line?.text) return;
     const holder = list.querySelector<HTMLElement>(`.lk-row[data-row="${first + i}"] .lk-code`);
     if (!holder) return;
-    const found = name.exec(line.text);
-    holder.append(codeLineNode(shownLine(line.text, found ? [[found.index, found.index + found[0].length]] : null, line.colors)));
+    const found = tableNameAt(line.text, page.table.name);
+    holder.append(codeLineNode(shownLine(line.text, found ? [found] : null, line.colors)));
     holder.hidden = false;
   });
 }
