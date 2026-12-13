@@ -414,10 +414,15 @@ export function buildTree(view: ImpactView, nameOf: (index: number) => string = 
 
 // ---- CSV ----------------------------------------------------------------------------------------------------------
 
-/** A CSV field: quoted when it holds a comma, a quote, a line break or leading or trailing space; quotes doubled. */
+/**
+ * A CSV field: quoted when it holds a comma, a quote, a line break or leading or trailing space; quotes doubled. Text
+ * that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so that a spreadsheet reads it
+ * as text and not as a formula.
+ */
 export function csvField(value: string | number) {
   const text = String(value);
-  return /[",\r\n]|^\s|\s$/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  const cell = typeof value === "string" && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return /[",\r\n]|^\s|\s$/.test(text) ? `"${cell.replace(/"/g, '""')}"` : cell;
 }
 
 /** [rows] as CSV text: fields joined by commas, records by CRLF (RFC 4180). */

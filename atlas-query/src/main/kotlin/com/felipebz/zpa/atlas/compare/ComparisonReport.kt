@@ -172,8 +172,8 @@ object ComparisonReport {
         Files.createDirectories(directory)
         fun write(name: String, header: List<String>, rows: List<List<String>>) {
             Files.writeString(directory.resolve(name), buildString {
-                append(Csv.line(header))
-                rows.forEach { append(Csv.line(it)) }
+                append(Csv.reportLine(header))
+                rows.forEach { append(Csv.reportLine(it)) }
             })
         }
         val unitHeader = listOf("owner", "name", "type")

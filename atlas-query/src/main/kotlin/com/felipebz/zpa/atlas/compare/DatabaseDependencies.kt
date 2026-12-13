@@ -153,6 +153,13 @@ data class DatabaseDependencies(
 object Csv {
     fun line(fields: List<String>): String = fields.joinToString(",") { quote(it) } + "\n"
 
+    /**
+     * [line] for a report opened in a spreadsheet: a field that starts with `=`, `+`, `-`, `@`, a tab or a carriage
+     * return gets a leading `'`, so that it is read as text and not as a formula. [parse] does not undo it.
+     */
+    fun reportLine(fields: List<String>): String =
+        fields.joinToString(",") { quote(if (it.isNotEmpty() && it[0] in "=+-@\t\r") "'$it" else it) } + "\n"
+
     fun quote(field: String): String =
         if (field.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + field.replace("\"", "\"\"") + "\"" else field
 

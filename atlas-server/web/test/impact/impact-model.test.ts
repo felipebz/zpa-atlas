@@ -186,6 +186,17 @@ describe("csv", () => {
     expect(csvField(3)).toBe("3");
   });
 
+  it("makes text that a spreadsheet would read as a formula start with a quote", () => {
+    expect(csvField("=cmd|'x'!A0.sql")).toBe("'=cmd|'x'!A0.sql");
+    expect(csvField("+1+1.sql")).toBe("'+1+1.sql");
+    expect(csvField("-1+1.sql")).toBe("'-1+1.sql");
+    expect(csvField("@SUM(A1).sql")).toBe("'@SUM(A1).sql");
+    expect(csvField("\tYARD.sql")).toBe(`"'\tYARD.sql"`);
+    expect(csvField("\rYARD.sql")).toBe(`"'\rYARD.sql"`);
+    expect(csvField('=HYPERLINK("x",1).sql')).toBe(`"'=HYPERLINK(""x"",1).sql"`);
+    expect(csvField(-1)).toBe("-1");
+  });
+
   it("joins fields with commas and records with CRLF", () => {
     expect(csvText([["Name", "Depth"], ["A,B", 2]])).toBe('Name,Depth\r\n"A,B",2\r\n');
   });
