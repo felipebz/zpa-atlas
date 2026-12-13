@@ -23,7 +23,9 @@ import kotlinx.serialization.json.*
  * `project` is required with more than one project, unless there is a [defaultProject]: a call without it then reads
  * that one, and its answer (or its error) says so, since projects may share names and a wrong one would look right.
  */
-internal fun projectsMcpServer(projects: List<ServedProject>, defaultProject: String? = null, maxAnswerChars: Int = McpAnswers.MAX_CHARS): Server {
+internal fun projectsMcpServer(
+    projects: List<ServedProject>, defaultProject: String? = null, maxAnswerChars: Int = McpAnswers.MAX_CHARS, metrics: AtlasMetrics? = null
+): Server {
     val sorted = projects.sortedBy { it.name }
     val fallback = defaultProject?.let { name -> sorted.first { it.name == name } }
     val server = Server(
@@ -32,13 +34,13 @@ internal fun projectsMcpServer(projects: List<ServedProject>, defaultProject: St
         instructions = projectsInstructions(sorted, fallback?.name)
     )
     val tools = sorted.associate { it.name to AtlasMcpTools(it.index, maxAnswerChars).tools.associateBy { tool -> tool.name } }
-    val first = AtlasMcpTools(sorted.first().index, maxAnswerChars)
+    val first = AtlasMcpTools(sorted.first().index, maxAnswerChars, metrics = metrics)
     val names = sorted.joinToString(", ") { it.name }
     for (tool in first.tools) {
         val schema = withProject(tool.schema, sorted, fallback?.name)
         val accepted = schema.properties?.keys.orEmpty()
         server.addTool(tool.name, tool.description, schema, toolAnnotations = AtlasMcpTools.READ_ONLY) { request ->
-            first.call {
+            first.call(tool.name) {
                 val arguments = Arguments(tool.name, accepted, request.arguments)
                 val named = arguments.string("project")
                 if (named == null && fallback != null) return@call readDefault(fallback) { tools.getValue(fallback.name).getValue(tool.name).body(arguments) }
@@ -54,7 +56,7 @@ internal fun projectsMcpServer(projects: List<ServedProject>, defaultProject: St
         ToolSchema(properties = JsonObject(emptyMap())),
         toolAnnotations = AtlasMcpTools.READ_ONLY
     ) { request ->
-        first.call {
+        first.call("list_projects") {
             Arguments("list_projects", emptySet(), request.arguments)
             val answer = ToolJson.encodeToJsonElement(McpProjectList(sorted.map { McpProject.of(it.summary(), it.name == fallback?.name) })).jsonObject
             // Its answer has no result: the marker goes beside the list it cuts.
@@ -102,8 +104,10 @@ private fun readDefault(project: ServedProject, body: () -> JsonElement): JsonEl
     val answer = try {
         body()
     } catch (e: RuntimeException) {
-        if (e is ToolException || e is InvalidQueryException || e is QueryTimeoutException || e is SchemaMismatchException) {
-            throw ToolException(told(e.message ?: "The call failed"))
+        // The refusal keeps its kind: a wrong argument stays one.
+        when (e) {
+            is InvalidQueryException -> throw InvalidQueryException(told(e.message ?: "The call failed"))
+            is ToolException, is QueryTimeoutException, is SchemaMismatchException -> throw ToolException(told(e.message ?: "The call failed"))
         }
         throw e
     }

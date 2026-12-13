@@ -5,15 +5,10 @@
 
 package com.felipebz.zpa.atlas.server
 
-import com.felipebz.zpa.atlas.query.AtlasIndex
-import com.felipebz.zpa.atlas.query.CodeColorer
-import com.felipebz.zpa.atlas.query.Count
-import com.felipebz.zpa.atlas.query.ModuleTexts
+import com.felipebz.zpa.atlas.query.*
 import io.ktor.client.*
 import io.ktor.http.*
 import io.ktor.server.application.*
-import io.ktor.server.cio.*
-import io.ktor.server.engine.*
 import io.ktor.server.http.content.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
@@ -31,7 +26,7 @@ internal const val PROJECTS_SEGMENT = "p"
  * [sources] its sources folder, null when it is not on this machine. The index file may not exist yet: the project is
  * then not indexed, and is served as soon as the file appears. [title] and [description] tell people and agents which
  * codebase it is. [colorer] colors its files' text on the file page, [moduleTexts] rebuilds its Forms modules' text;
- * [tabWidth] is how wide its pages show a tab.
+ * [tabWidth] is how wide its pages show a tab; [observer] is told of every open of its index (its metrics).
  */
 class ServedProject(
     val name: String,
@@ -42,13 +37,14 @@ class ServedProject(
     colorer: CodeColorer? = null,
     /** The width the project's pages show a tab with by default, one of [TAB_WIDTHS]. */
     val tabWidth: Int = DEFAULT_TAB_WIDTH,
-    moduleTexts: ModuleTexts? = null
+    moduleTexts: ModuleTexts? = null,
+    observer: IndexObserver? = null
 ) {
     init {
         require(NAME.matches(name)) { "A project name is lower-case letters, digits, '-' and '_', starting with a letter or a digit: $name" }
     }
 
-    val index = AtlasIndex(indexFile, sources, colorer = colorer, moduleTexts = moduleTexts)
+    val index = AtlasIndex(indexFile, sources, colorer = colorer, moduleTexts = moduleTexts, observer = observer)
 
     /** Whether the index file exists: the project has been indexed. */
     val indexed: Boolean get() = Files.isRegularFile(indexFile)
@@ -186,7 +182,8 @@ internal fun Application.atlasProjectsModule(
         get(basePath.of("/$PROJECTS_PAGE.html")) { call.redirectToPage(PROJECTS_PAGE) }
         staticResources(basePath.of("/assets"), "web/assets", index = null)
     }
-    mountMcp(mcp, auth, basePath) { projectsMcpServer(sorted, defaultProject, mcp.maxAnswerChars) }
+    val metrics = atlasMetricsOrNull()
+    mountMcp(mcp, auth, basePath) { projectsMcpServer(sorted, defaultProject, mcp.maxAnswerChars, metrics) }
 }
 
 private class ProjectIndexedConfig {
@@ -248,24 +245,18 @@ private suspend fun ApplicationCall.projectsHealth(projects: List<ServedProject>
 }
 
 /**
- * Starts the server over [projects] and blocks.
+ * Starts the server over [projects] and blocks; with [Listeners.metrics], also the listener of `/metrics`.
  *
  * @throws AuthDiscoveryException when [auth] is given and its issuer's discovery document cannot be read: the server
  *     does not start
  */
 fun serveProjects(
     projects: List<ServedProject>,
-    host: String,
-    port: Int,
+    listeners: Listeners,
     mcp: McpSettings = McpSettings(),
     auth: AuthSettings? = null,
     basePath: BasePath = BasePath.ROOT,
     defaultProject: String? = null
 ) {
-    val server = embeddedServer(CIO, host = host, port = port) { atlasProjectsModule(projects, mcp, auth, basePath, defaultProject) }
-    try {
-        server.start(wait = true)
-    } catch (e: Throwable) {
-        throw generateSequence(e) { it.cause }.filterIsInstance<AuthDiscoveryException>().firstOrNull() ?: e
-    }
+    runServers(atlasServers(listeners) { atlasProjectsModule(projects, mcp, auth, basePath, defaultProject) })
 }

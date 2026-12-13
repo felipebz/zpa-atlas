@@ -10,7 +10,7 @@ command, so `docker run IMAGE index …` and `docker run IMAGE stats …` work, 
 | `/opt/zpa-atlas/drivers` | The Oracle JDBC driver, for `index` with the dictionary. Not bundled.                        |
 | `/opt/zpa-atlas/readers` | Readers of other Forms export formats, for `index` and `serve`: see [Oracle Forms modules](forms.md#serving). They are code `index` and `serve` load and run: mount the folder read-only, with only JARs you trust. |
 | User                  | `atlas`, UID 10001 and GID 10001.                                                               |
-| Port                  | 8080.                                                                                           |
+| Port                  | 8080; 9090 for the [metrics](#metrics), only when `ZPA_ATLAS_METRICS_PORT=9090`.               |
 
 `serve` reads every option from an environment variable too: `ZPA_ATLAS_` and the option's name, in upper case with `_`
 for `-`, such as `ZPA_ATLAS_DB` for `--db`. The command line wins, and a blank variable counts as unset. The image sets
@@ -160,6 +160,55 @@ curl -i http://127.0.0.1:8080/atlas/health
 
 ```sh
 curl -i http://127.0.0.1:8080/health
+```
+
+## Metrics
+
+`ZPA_ATLAS_METRICS_PORT=9090` serves Prometheus metrics at `/metrics` on port 9090, a listener of its own, with no
+authentication and no base path (see [Metrics](serving.md#metrics) for what they hold). **Do not publish that port**:
+publish 8080 alone, and let Prometheus reach 9090 from inside the network. The health check stays on 8080.
+
+```sh
+docker run -d --name atlas -e ZPA_ATLAS_METRICS_PORT=9090 -p 127.0.0.1:8080:8080 \
+  -v "$PWD/data:/data:ro" -v "$PWD/path/to/sources:/sources:ro" ghcr.io/felipebz/zpa-atlas
+docker exec atlas wget -q -O - http://127.0.0.1:9090/metrics | head
+```
+
+In Kubernetes, name the port in the pod and leave it out of the Service the ingress routes to. With the Prometheus
+Operator, a `PodMonitor` scrapes it:
+
+```yaml
+# In the pod's container
+ports:
+  - name: http
+    containerPort: 8080
+  - name: metrics
+    containerPort: 9090
+env:
+  - name: ZPA_ATLAS_METRICS_PORT
+    value: "9090"
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: zpa-atlas
+spec:
+  selector:
+    matchLabels:
+      app: zpa-atlas
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+```
+
+Without the operator, a `scrape_configs` job of Prometheus does the same:
+
+```yaml
+scrape_configs:
+  - job_name: zpa-atlas
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["atlas.internal:9090"]
 ```
 
 ## Published tags

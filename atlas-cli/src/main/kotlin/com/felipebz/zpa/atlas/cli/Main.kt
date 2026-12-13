@@ -276,15 +276,18 @@ internal class ServeLaunch(
     /** How wide the page of `--db` shows a tab; each project has its own. */
     val tabWidth: Int = DEFAULT_TAB_WIDTH,
     /** What rebuilds the text of a Forms module of `--db`; each project has its own. */
-    val moduleTexts: ModuleTexts? = null
+    val moduleTexts: ModuleTexts? = null,
+    /** The metrics and the port of their listener; null without `--metrics-port`. */
+    val metrics: MetricsEndpoint? = null
 )
 
 private fun launch(serve: ServeLaunch) {
     if (serve.projects.isNotEmpty()) {
-        serveProjects(serve.projects, serve.host, serve.port, serve.mcp, serve.auth, serve.basePath, serve.defaultProject)
+        serveProjects(serve.projects, Listeners(serve.host, serve.port, serve.metrics), serve.mcp, serve.auth, serve.basePath, serve.defaultProject)
     } else {
-        val index = AtlasIndex(serve.database!!, serve.sources, colorer = ZpaCodeColorer, moduleTexts = serve.moduleTexts)
-        com.felipebz.zpa.atlas.server.serve(index, serve.host, serve.port, serve.mcp, serve.auth, serve.basePath, serve.tabWidth)
+        val observer = serve.metrics?.metrics?.index(AtlasMetrics.DEFAULT_PROJECT)
+        val index = AtlasIndex(serve.database!!, serve.sources, colorer = ZpaCodeColorer, moduleTexts = serve.moduleTexts, observer = observer)
+        com.felipebz.zpa.atlas.server.serve(index, Listeners(serve.host, serve.port, serve.metrics), serve.mcp, serve.auth, serve.basePath, serve.tabWidth)
     }
 }
 
@@ -296,6 +299,7 @@ private fun serve(args: ServeArguments, environment: (String) -> String?, launch
     val database = Path.of(args.db)
     if (!Files.isRegularFile(database)) throw CliValidationException("Index file does not exist: ${args.db}")
     if (args.port !in 1..65535) throw CliValidationException("--port must be between 1 and 65535")
+    val metrics = metricsEndpoint(args)
     val tabWidth = tabWidth(args)
     val sources = servedSources(args, database)
     val mcpHosts = mcpAllowedHosts(args)
@@ -305,13 +309,14 @@ private fun serve(args: ServeArguments, environment: (String) -> String?, launch
     System.err.println("Serving ${args.db} on $address${basePath.of("/")} (sources: ${sources ?: "not available"})")
     System.err.println("MCP at $address${basePath.of("/mcp")}, for Host ${mcpHostNames(mcpHosts, auth)}")
     if (auth != null) printAuthentication(auth, "/mcp and /api")
+    metrics?.let { printMetrics(args, it) }
     if (args.host !in MCP_LOCAL_HOSTS && mcpHosts.isEmpty() && auth == null) {
         System.err.println("Warning: /mcp accepts only local host names; clients on other machines need --mcp-allowed-host with the name they use")
     }
     // The server rebuilds module texts for as long as it runs: launch returns when it stops.
     moduleReaders().use { readers ->
         launch(ServeLaunch(database, sources, args.host, args.port, McpSettings(allowedHosts = mcpHosts), auth, basePath, tabWidth = tabWidth,
-            moduleTexts = ReaderModuleTexts(readers)))
+            moduleTexts = ReaderModuleTexts(readers), metrics = metrics))
     }
     return 0
 }
@@ -325,6 +330,7 @@ private fun serveProjects(args: ServeArguments, environment: (String) -> String?
         if (option in given) throw CliValidationException("$option and --projects both say what to serve: give --projects alone, as each project file names its index and sources")
     }
     if (args.port !in 1..65535) throw CliValidationException("--port must be between 1 and 65535")
+    val metrics = metricsEndpoint(args)
     val tabWidth = tabWidth(args)
     val mcpHosts = mcpAllowedHosts(args)
     val basePath = basePath(args)
@@ -337,7 +343,7 @@ private fun serveProjects(args: ServeArguments, environment: (String) -> String?
             val sources = Path.of(project["sources"]!!)
             ServedProject(
                 project.name, Path.of(project["index"]!!), sources.takeIf { Files.isDirectory(it) }, project.title, project.description, ZpaCodeColorer,
-                project.tabWidth ?: tabWidth, moduleTexts
+                project.tabWidth ?: tabWidth, moduleTexts, metrics?.metrics?.index(project.name)
             )
         }
         val defaultProject = defaultProject(args, projects)
@@ -353,11 +359,23 @@ private fun serveProjects(args: ServeArguments, environment: (String) -> String?
                 else -> ""
             })
         if (auth != null) printAuthentication(auth, "/mcp, /api and every project's API")
+        metrics?.let { printMetrics(args, it) }
         warnings.forEach { System.err.println(if (it.startsWith("Warning: ")) it else "Warning: $it") }
-        launch(ServeLaunch(null, null, args.host, args.port, McpSettings(allowedHosts = mcpHosts), auth, basePath, projects, defaultProject))
+        launch(ServeLaunch(null, null, args.host, args.port, McpSettings(allowedHosts = mcpHosts), auth, basePath, projects, defaultProject, metrics = metrics))
     }
     return 0
 }
+
+/** The metrics of `--metrics-port`, or null without it; a port out of range, or the server's own, is an error. */
+private fun metricsEndpoint(args: ServeArguments): MetricsEndpoint? {
+    val port = args.metricsPort ?: return null
+    if (port !in 1..65535) throw CliValidationException("--metrics-port must be between 1 and 65535")
+    if (port == args.port) throw CliValidationException("--metrics-port must differ from --port: the metrics have a listener of their own")
+    return MetricsEndpoint(AtlasMetrics(), port)
+}
+
+private fun printMetrics(args: ServeArguments, metrics: MetricsEndpoint) =
+    System.err.println("Metrics at http://${args.host}:${metrics.port}/metrics, without authentication: do not publish that port")
 
 /** `--default-project`, or null without it; a name that is not one of [projects] is an error. */
 private fun defaultProject(args: ServeArguments, projects: List<ServedProject>): String? {

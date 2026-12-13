@@ -121,6 +121,17 @@ class ServeEnvironmentTest {
     }
 
     @Test
+    fun `metrics have a listener only with a metrics port, and not on the server's own port`() {
+        val base = mapOf("ZPA_ATLAS_DB" to database().toString(), "ZPA_ATLAS_SOURCES" to sources().toString())
+        assertThat(serve(base).second!!.metrics).isNull()
+        val (code, launch) = serve(base + ("ZPA_ATLAS_METRICS_PORT" to "9090"))
+        assertThat(code).isEqualTo(0)
+        launch!!.metrics!!.metrics.use { assertThat(launch.metrics!!.port).isEqualTo(9090) }
+        assertThat(serve(base, "--metrics-port", "8080").first).isEqualTo(2)
+        assertThat(serve(base, "--metrics-port", "0").first).isEqualTo(2)
+    }
+
+    @Test
     fun `the help names the variable of every option of serve, and none is the start script's`() {
         val options = ServeArguments::class.java.declaredFields.mapNotNull { it.getAnnotation(Parameter::class.java) }
         assertThat(options).isNotEmpty.allSatisfy { option ->

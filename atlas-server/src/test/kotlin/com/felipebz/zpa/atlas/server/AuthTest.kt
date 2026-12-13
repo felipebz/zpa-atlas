@@ -13,38 +13,22 @@ import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.felipebz.zpa.atlas.Fixture
 import com.felipebz.zpa.atlas.query.AtlasIndex
-import io.ktor.client.HttpClient
-import io.ktor.client.plugins.defaultRequest
-import io.ktor.client.plugins.sse.SSE
-import io.ktor.client.request.delete
-import io.ktor.client.request.get
-import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
-import io.ktor.server.auth.oidc.OpenIdProviderMetadata
-import io.ktor.server.auth.oidc.OpenIdTestKeys
-import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
-import io.ktor.utils.io.ExperimentalKtorApi
+import io.ktor.client.*
+import io.ktor.client.plugins.*
+import io.ktor.client.plugins.sse.*
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.http.*
+import io.ktor.server.auth.oidc.*
+import io.ktor.server.testing.*
+import io.ktor.utils.io.*
 import io.modelcontextprotocol.kotlin.sdk.client.Client
 import io.modelcontextprotocol.kotlin.sdk.client.StreamableHttpClientTransport
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolRequestParams
 import io.modelcontextprotocol.kotlin.sdk.types.Implementation
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.*
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterAll
@@ -54,8 +38,7 @@ import org.junit.jupiter.api.TestInstance
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.Base64
-import java.util.Date
+import java.util.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.ExperimentalTime
@@ -89,9 +72,11 @@ class AuthTest {
         auth: AuthSettings = AuthSettings(issuer, publicUrl),
         signing: OpenIdTestKeys = keys,
         keyProvider: JwkProvider? = null,
+        metrics: AtlasMetrics? = null,
         test: suspend ApplicationTestBuilder.() -> Unit
     ) = testApplication {
         application {
+            metrics?.let { atlasMetrics(it) }
             atlasModule(index, McpSettings(), auth, { a ->
                 oidcIdentity(a) {
                     metadata = this@AuthTest.metadata
@@ -142,6 +127,25 @@ class AuthTest {
         }
         assertThat(responses[3].contentType()?.withoutParameters()).isEqualTo(ContentType.Application.Json)
         assertThat(Json.parseToJsonElement(responses[3].bodyAsText()).jsonObject["error"]!!.jsonPrimitive.content).startsWith("Unauthorized")
+    }
+
+    @Test
+    fun `access token checks are counted by outcome, with nothing of who`() {
+        val metrics = AtlasMetrics()
+        metrics.use {
+            server(metrics = it) {
+                http(keys.accessToken { subject = "yard-keeper" }).get("/api/run")
+                http().get("/api/run")
+                http("not-a-token").get("/api/run")
+            }
+            val events = it.scrape().lines().filter { line -> line.startsWith("atlas_auth_events_total{") }
+                .associate { line -> line.substringBefore(' ') to line.substringAfterLast(' ').toDouble() }
+            assertThat(events).containsExactlyInAnyOrderEntriesOf(mapOf(
+                "atlas_auth_events_total{kind=\"bearer_token\",outcome=\"accepted\"}" to 1.0,
+                "atlas_auth_events_total{kind=\"bearer_token\",outcome=\"refused\"}" to 2.0
+            ))
+            assertThat(it.scrape()).doesNotContain("yard-keeper")
+        }
     }
 
     @Test
@@ -355,7 +359,7 @@ class AuthTest {
     @Test
     fun `an issuer that cannot be read stops the server before it serves`() {
         val auth = AuthSettings("http://127.0.0.1:1/realms/atlas", "http://localhost:8080")
-        assertThatThrownBy { serve(index, "127.0.0.1", 0, McpSettings(), auth) }
+        assertThatThrownBy { serve(index, Listeners("127.0.0.1", 0), McpSettings(), auth) }
             .isInstanceOf(AuthDiscoveryException::class.java)
             .hasMessageContaining("Cannot read the OpenID Connect configuration of http://127.0.0.1:1/realms/atlas")
     }

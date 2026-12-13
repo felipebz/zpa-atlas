@@ -146,6 +146,13 @@ class ServeArguments {
     var port: Int = 8080
 
     @Parameter(
+        names = ["--metrics-port"],
+        description = "Port of a separate listener, on the same --host, that serves Prometheus metrics at /metrics, with neither " +
+            "authentication nor base path (default: none, no metrics). Keep it off the published address [env ZPA_ATLAS_METRICS_PORT]"
+    )
+    var metricsPort: Int? = null
+
+    @Parameter(
         names = ["--base-path"],
         description = "The path to serve everything under, such as /atlas, behind a reverse proxy that passes the path unchanged " +
             "(default: the root). Nothing outside it is answered [env ZPA_ATLAS_BASE_PATH]"

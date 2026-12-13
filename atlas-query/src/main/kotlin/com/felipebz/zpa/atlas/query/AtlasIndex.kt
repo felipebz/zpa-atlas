@@ -17,6 +17,7 @@ import java.time.Duration
  * @param queryTimeout how long an occurrence query may run before it is interrupted ([QueryTimeoutException])
  * @param colorer what colors a file's text for [file]; null when the server colors none
  * @param moduleTexts what rebuilds a Forms module's text from its file; null when the server reads none
+ * @param observer told of every open of the file; null when nothing watches
  */
 class AtlasIndex(
     val database: Path,
@@ -25,7 +26,8 @@ class AtlasIndex(
     /** The most nodes [impactView] answers. */
     private val maxViewNodes: Int = MAX_VIEW_NODES,
     private val colorer: CodeColorer? = null,
-    private val moduleTexts: ModuleTexts? = null
+    private val moduleTexts: ModuleTexts? = null,
+    private val observer: IndexObserver? = null
 ) {
 
     /**
@@ -556,7 +558,7 @@ class AtlasIndex(
         return read(timed = true) { connection, _ -> OccurrenceQueryReader(connection).groupOccurrences(query, dimensions, offset, limit) }
     }
 
-    private fun <T> read(timed: Boolean = false, body: (Connection, RunStamp) -> T): Answer<T> = readIndex(database, queryTimeout, timed, body)
+    private fun <T> read(timed: Boolean = false, body: (Connection, RunStamp) -> T): Answer<T> = readIndex(database, queryTimeout, timed, observer, body)
 
     companion object {
         val DEFAULT_QUERY_TIMEOUT: Duration = Duration.ofSeconds(10)

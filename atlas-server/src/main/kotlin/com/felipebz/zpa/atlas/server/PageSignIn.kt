@@ -61,7 +61,8 @@ internal class PageSessions(
     private val identity: Identity,
     private val verifier: AccessTokenVerifier,
     private val http: HttpClient,
-    private val maxEntries: Int = MAX_ENTRIES
+    private val maxEntries: Int = MAX_ENTRIES,
+    private val events: AuthEvents = AuthEvents.NONE
 ) {
     class Session(tokens: Tokens, val name: String) {
         @Volatile
@@ -91,7 +92,8 @@ internal class PageSessions(
         return session.lock.withLock {
             val tokens = session.tokens
             if (fresh(tokens)) return session
-            val refreshed = tokens.refresh?.takeIf { tokens.refreshExpires == null || tokens.refreshExpires.isAfter(Instant.now()) }?.let { refresh(it, tokens.id) }
+            val usable = tokens.refresh?.takeIf { tokens.refreshExpires == null || tokens.refreshExpires.isAfter(Instant.now()) }
+            val refreshed = usable?.let { refreshCounted(it, tokens.id) }
             if (refreshed == null) {
                 sessions.remove(id)
                 null
@@ -105,6 +107,17 @@ internal class PageSessions(
     fun end(id: String): Session? = sessions.remove(id)
 
     private fun fresh(tokens: Tokens) = tokens.accessExpires.isAfter(Instant.now().plusSeconds(5))
+
+    private suspend fun refreshCounted(refreshToken: String, idToken: String?): Tokens? {
+        val refreshed = try {
+            refresh(refreshToken, idToken)
+        } catch (e: ProviderUnavailableException) {
+            events(AtlasMetrics.AuthKind.SESSION_REFRESH, AtlasMetrics.AuthOutcome.UNAVAILABLE)
+            throw e
+        }
+        events(AtlasMetrics.AuthKind.SESSION_REFRESH, if (refreshed == null) AtlasMetrics.AuthOutcome.REFUSED else AtlasMetrics.AuthOutcome.ACCEPTED)
+        return refreshed
+    }
 
     private suspend fun refresh(refreshToken: String, idToken: String?): Tokens? {
         val response = tokenRequest("grant_type" to "refresh_token", "refresh_token" to refreshToken) ?: return null
@@ -280,8 +293,8 @@ internal fun ApplicationCall.cookieValues(name: String): List<String> =
     request.headers.getAll(HttpHeaders.Cookie).orEmpty().flatMap { it.split(';') }.map { it.trim() }
         .filter { it.startsWith("$name=") }.map { it.substring(name.length + 1) }
 
-internal fun Application.pageSignIn(auth: AuthSettings, sessions: PageSessions) {
-    val page = SignInPage(auth, sessions)
+internal fun Application.pageSignIn(auth: AuthSettings, sessions: PageSessions, events: AuthEvents = AuthEvents.NONE) {
+    val page = SignInPage(auth, sessions, events)
     val base = auth.basePath
     routing {
         get(base.of("/auth/login")) { page.login(call) }
@@ -292,7 +305,7 @@ internal fun Application.pageSignIn(auth: AuthSettings, sessions: PageSessions) 
 }
 
 /** The answers of the page sign-in routes of [pageSignIn], with the cookies they set. */
-private class SignInPage(private val auth: AuthSettings, private val sessions: PageSessions) {
+private class SignInPage(private val auth: AuthSettings, private val sessions: PageSessions, private val events: AuthEvents) {
     private val secure = URI(auth.publicUrl).scheme == "https"
     private val origin = URI(auth.publicUrl).let { "${it.scheme}://${it.rawAuthority}" }
     private val home = auth.basePath.of("/")
@@ -314,13 +327,13 @@ private class SignInPage(private val auth: AuthSettings, private val sessions: P
         val query = call.request.queryParameters
         val bound = call.request.cookies[PageSessions.LOGIN_COOKIE]
         call.cookie(PageSessions.LOGIN_COOKIE, "", loginCookiePath, maxAge = 0)
-        query["error"]?.let { return call.refuse(HttpStatusCode.Forbidden, "The identity provider refused the sign-in: $it.") }
+        query["error"]?.let { return refused(call, HttpStatusCode.Forbidden, "The identity provider refused the sign-in: $it.") }
         val state = query["state"]
         val code = query["code"]
         if (state == null || code == null || bound != state) {
-            return call.refuse(HttpStatusCode.BadRequest, "The sign-in expired or was not started here. Sign in again.")
+            return refused(call, HttpStatusCode.BadRequest, "The sign-in expired or was not started here. Sign in again.")
         }
-        query["iss"]?.let { if (it != auth.issuer) return call.refuse(HttpStatusCode.BadRequest, "The sign-in answer came from another issuer.") }
+        query["iss"]?.let { if (it != auth.issuer) return refused(call, HttpStatusCode.BadRequest, "The sign-in answer came from another issuer.") }
         val result = try {
             sessions.callback(state, code)
         } catch (e: ProviderUnavailableException) {
@@ -330,13 +343,21 @@ private class SignInPage(private val auth: AuthSettings, private val sessions: P
         when (result) {
             is PageSessions.SignIn.Refused -> {
                 call.application.log.debug("Sign-in refused: {}", result.message)
-                call.refuse(result.status, result.message)
+                refused(call, result.status, result.message)
             }
             is PageSessions.SignIn.Done -> {
+                events(AtlasMetrics.AuthKind.PAGE_LOGIN, AtlasMetrics.AuthOutcome.ACCEPTED)
                 call.cookie(PageSessions.COOKIE, result.sessionId, cookiePath)
                 call.respondRedirect("${auth.base}${result.returnTo}")
             }
         }
+    }
+
+    /** A sign-in that did not end in a session: counted, unavailable when the provider could not be reached. */
+    private suspend fun refused(call: ApplicationCall, status: HttpStatusCode, message: String) {
+        val outcome = if (status == HttpStatusCode.ServiceUnavailable) AtlasMetrics.AuthOutcome.UNAVAILABLE else AtlasMetrics.AuthOutcome.REFUSED
+        events(AtlasMetrics.AuthKind.PAGE_LOGIN, outcome)
+        call.refuse(status, message)
     }
 
     /** Ends the session of a sign-out posted from this server's page, and sends the browser to the provider's logout. */

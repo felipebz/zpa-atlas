@@ -13,9 +13,11 @@ WORKDIR /src
 COPY . .
 # Empty: the version of gradle.properties. A release passes its own.
 ARG VERSION=
+# The commit, for atlas_build_info; empty: unknown.
+ARG REVISION=
 # A snapshot zpaVersion is looked up again on every build: it takes the newest one, as the Build workflow does.
 RUN --mount=type=cache,target=/root/.gradle/wrapper \
-    ./gradlew --no-daemon ${VERSION:+-Pversion=$VERSION} :atlas-cli:installDist
+    ./gradlew --no-daemon ${VERSION:+-Pversion=$VERSION} ${REVISION:+-Prevision=$REVISION} :atlas-cli:installDist
 
 # The user, without running anything on the target platform: its passwd and group are the runtime image's plus one line.
 COPY --from=docker.io/bellsoft/liberica-runtime-container:jre-25-musl@sha256:215f428753e0770f837906d8ff77b7f99b7f6e0815c46b30b28c67414e95148b /etc/passwd /etc/group /users/
@@ -52,7 +54,8 @@ USER 10001:10001
 WORKDIR /data
 # The index: kept apart from the container, and writable when the container's file system is read-only.
 VOLUME ["/data"]
-EXPOSE 8080
+# 8080: the server. 9090: the metrics, only when ZPA_ATLAS_METRICS_PORT=9090; never publish it.
+EXPOSE 8080 9090
 
 # On the port the server listens on, ZPA_ATLAS_PORT when it is set, and under ZPA_ATLAS_BASE_PATH when that is set.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

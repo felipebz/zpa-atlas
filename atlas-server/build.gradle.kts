@@ -26,6 +26,9 @@ dependencies {
     implementation(libs.java.jwt)
     implementation(libs.jwks.rsa)
     implementation(libs.mcp.server)
+    implementation(libs.ktor.server.metrics.micrometer)
+    implementation(platform(libs.micrometer.bom))
+    implementation(libs.micrometer.registry.prometheus)
     testImplementation(platform(libs.ktor.bom))
     testImplementation(libs.mcp.client)
     testImplementation(libs.ktor.server.test.host)
@@ -108,7 +111,8 @@ val webBuild = tasks.register<NpmTask>("webBuild") {
 
 tasks.processResources {
     from(webBuild) { into("web") }
-    val versions = mapOf("atlasVersion" to project.version.toString())
+    // The commit the build is of, for atlas_build_info: -Prevision=<sha>; unknown without it.
+    val versions = mapOf("atlasVersion" to project.version.toString(), "atlasRevision" to (findProperty("revision")?.toString() ?: "unknown"))
     inputs.properties(versions)
     filesMatching("zpa-atlas-server.properties") {
         expand(versions)

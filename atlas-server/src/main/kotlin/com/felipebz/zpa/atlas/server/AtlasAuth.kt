@@ -6,16 +6,11 @@
 package com.felipebz.zpa.atlas.server
 
 import com.auth0.jwk.JwkProvider
-import io.ktor.client.HttpClient
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
-import io.ktor.server.application.Application
-import io.ktor.server.application.install
-import io.ktor.server.response.header
-import io.ktor.server.response.respondText
-import io.ktor.server.routing.get
-import io.ktor.server.routing.routing
+import io.ktor.client.*
+import io.ktor.http.*
+import io.ktor.server.application.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -99,13 +94,15 @@ internal typealias IdentityInstaller = Application.(AuthSettings) -> Identity
 internal fun Application.atlasAuth(auth: AuthSettings, identity: IdentityInstaller, providerClient: () -> HttpClient) {
     val provider = identity(auth)
     val verifier = AccessTokenVerifier(provider, auth.expectedAudience)
-    val sessions = auth.page?.let { PageSessions(auth, it, provider, verifier, providerClient()) }
+    val events = atlasMetricsOrNull()?.let { AuthEvents(it::authEvent) } ?: AuthEvents.NONE
+    val sessions = auth.page?.let { PageSessions(auth, it, provider, verifier, providerClient(), events = events) }
     install(BearerGate) {
         this.auth = auth
         this.verifier = verifier
         this.sessions = sessions
+        this.events = events
     }
-    sessions?.let { pageSignIn(auth, it) }
+    sessions?.let { pageSignIn(auth, it, events) }
     val metadata = buildJsonObject {
         put("resource", auth.resource)
         put("authorization_servers", JsonArray(listOf(JsonPrimitive(auth.issuer))))

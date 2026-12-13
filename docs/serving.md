@@ -16,6 +16,7 @@ zpa-atlas serve --projects <folder> [--default-project <name>]
 | `--tab-width` | How wide the page shows a tab: 2, 4 or 8 (default). A project file's `tabWidth` wins. |
 | `--base-path` | Serve everything under a path, such as `/atlas`: see [Serving under a base path](#serving-under-a-base-path). |
 | `--mcp-allowed-host` | More host names `/mcp` accepts, besides `localhost`, `127.0.0.1` and `[::1]`. |
+| `--metrics-port` | Serve Prometheus metrics at `/metrics` on a listener of their own: see [Metrics](#metrics). Default: none. |
 | `--oidc-…`, `--public-url` | Authentication; without them there is none. See [Authentication](authentication.md). |
 
 - Every option can also come from the environment: `ZPA_ATLAS_` and the option's name in upper case, with `_` for `-`
@@ -80,3 +81,33 @@ does not.
 - `--default-project <name>` lets agents leave the project out; every answer then says which project it read, since a
   fork shares most names with its origin and a wrong one would look right.
 - With authentication, one sign-in covers every project.
+
+## Metrics
+
+`--metrics-port 9090` serves Prometheus metrics at `http://<host>:9090/metrics`, on the same `--host` as the server,
+in a listener of its own: no authentication and no base path, so a scraper needs no token. Without the option nothing
+is exposed.
+
+**Do not publish the metrics port.** It answers anyone who reaches it. Route only the server's port through the proxy
+or the ingress, and let Prometheus reach the metrics port from inside the network.
+
+A proxy in front of the server already sees each request's host, status and time. The server adds what only it knows:
+
+| Metric | Labels | What |
+|---|---|---|
+| `atlas_http_server_requests_seconds` (histogram) | `route`, `method`, `status` | Requests and their time. `route` is the route's template, such as `/api/source`, never the path asked for; a request no route takes is `unmatched`. |
+| `atlas_mcp_tool_calls_total` | `tool`, `outcome` | MCP tool calls: `ok`, `invalid_arguments` (an argument refused), `refused` (an unknown entity or project, a query too long, an index of another schema version) or `error` (an unexpected failure). |
+| `atlas_mcp_tool_duration_seconds` (histogram) | `tool` | How long the tool calls took. |
+| `atlas_mcp_results_cut_total` | `tool` | Answers cut to fit the size limit (`cutForSize`): agents may be missing rows. |
+| `atlas_index_info` | `project`, `schema_version`, `atlas_version`, `zpa_version` | 1, for the index each project serves. |
+| `atlas_index_finished_timestamp_seconds` | `project` | When the served index was written: alert on an old one, and see a new one arrive. |
+| `atlas_index_open_failures_total` | `project` | Times the index did not open or was of another schema version, as when `/health` answers 503. |
+| `atlas_auth_events_total` | `kind`, `outcome` | With authentication only. `kind`: `page_login`, `bearer_token`, `session_refresh`; `outcome`: `accepted`, `refused`, `unavailable` (the identity provider could not be reached). |
+| `atlas_build_info` | `version`, `revision` | 1, for the build of the server. |
+
+The JVM's and the process's own metrics (`jvm_…`, `process_…`, `system_…`) come too. No label holds a key, a path, a
+searched text or a user. `project` is the project's name, or `default` with `--db`.
+
+The index metrics are those of the last request that read the index: the server opens the file for each request, and
+nothing is read for a scrape. After a re-index, they change with the next request; `/health` counts, so a probe keeps
+them current. They appear once the index has been read.

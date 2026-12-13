@@ -20,12 +20,13 @@ import kotlinx.serialization.json.*
 
 /**
  * The tools: what `tools/list` shows of each ([McpToolTexts], [McpSchemas]) and what answers a call; every answer at
- * most [maxChars] characters, but for a single row.
+ * most [maxChars] characters, but for a single row. Each call is counted in [metrics] when given.
  */
 internal class AtlasMcpTools(
     private val index: AtlasIndex,
     private val maxChars: Int = McpAnswers.MAX_CHARS,
-    private val io: CoroutineDispatcher = Dispatchers.IO
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val metrics: AtlasMetrics? = null
 ) {
     private val schemas = McpSchemas(indexCodes())
 
@@ -65,7 +66,7 @@ internal class AtlasMcpTools(
         for (tool in tools) {
             val accepted = tool.schema.properties?.keys.orEmpty()
             server.addTool(tool.name, tool.description, tool.schema, toolAnnotations = READ_ONLY) {
-                call {
+                call(tool.name) {
                     tool.body(
                         Arguments(tool.name, accepted, it.arguments)
                     )
@@ -727,22 +728,40 @@ internal class AtlasMcpTools(
     }
 
     /**
-     * Runs [body] off the request thread; a refused request is an error result the agent can act on, not a protocol
-     * error: `isError`, and the JSON `{"error": message}` ([ApiError], as `/api` writes its errors), whatever refused
-     * it.
+     * Runs [body], the call of [tool], off the request thread; a refused request is an error result the agent can act
+     * on, not a protocol error: `isError`, and the JSON `{"error": message}` ([ApiError], as `/api` writes its errors),
+     * whatever refused it. The call is counted by how it ended: answered, refused for its arguments, refused for
+     * another reason (an unknown entity or project, a query too long, an index of another schema version), or failed.
      */
-    internal suspend fun call(body: () -> JsonElement): CallToolResult = withContext(io) {
+    internal suspend fun call(tool: String, body: () -> JsonElement): CallToolResult = withContext(io) {
+        val started = System.nanoTime()
+        var outcome = AtlasMetrics.ToolOutcome.ERROR
         try {
-            CallToolResult(content = listOf(TextContent(ToolJson.encodeToString(JsonElement.serializer(), body()))))
+            val answer = body()
+            outcome = AtlasMetrics.ToolOutcome.OK
+            if (metrics != null && cut(answer)) metrics.resultCut(tool)
+            CallToolResult(content = listOf(TextContent(ToolJson.encodeToString(JsonElement.serializer(), answer))))
         } catch (e: ToolException) {
+            outcome = AtlasMetrics.ToolOutcome.REFUSED
             refusal(e.message!!)
         } catch (e: InvalidQueryException) {
+            outcome = AtlasMetrics.ToolOutcome.INVALID_ARGUMENTS
             refusal(e.message ?: "Invalid request")
         } catch (e: QueryTimeoutException) {
+            outcome = AtlasMetrics.ToolOutcome.REFUSED
             refusal(e.message!!)
         } catch (e: SchemaMismatchException) {
+            outcome = AtlasMetrics.ToolOutcome.REFUSED
             refusal(e.message!!)
+        } finally {
+            metrics?.toolCall(tool, outcome, System.nanoTime() - started)
         }
+    }
+
+    /** Whether [answer] was cut to fit: its `cutForSize`, in its result or, for an answer without one, beside its list. */
+    private fun cut(answer: JsonElement): Boolean {
+        val fields = answer as? JsonObject ?: return false
+        return "cutForSize" in fields || (fields[RESULT] as? JsonObject)?.containsKey("cutForSize") == true
     }
 
     private fun refusal(message: String) =

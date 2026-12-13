@@ -9,8 +9,6 @@ import com.felipebz.zpa.atlas.query.*
 import io.ktor.client.*
 import io.ktor.http.*
 import io.ktor.server.application.*
-import io.ktor.server.cio.*
-import io.ktor.server.engine.*
 import io.ktor.server.http.content.*
 import io.ktor.server.plugins.compression.*
 import io.ktor.server.plugins.statuspages.*
@@ -401,21 +399,16 @@ private fun ApplicationCall.long(name: String): Long? =
     optional(name)?.let { it.toLongOrNull() ?: throw InvalidQueryException("$name must be an integer") }
 
 /**
- * Starts the server and blocks.
+ * Starts the server and blocks; with [Listeners.metrics], also the listener of `/metrics`.
  *
  * @throws AuthDiscoveryException when [auth] is given and its issuer's discovery document cannot be read: the server
  *     does not start
  */
 fun serve(
-    index: AtlasIndex, host: String, port: Int, mcp: McpSettings = McpSettings(), auth: AuthSettings? = null, basePath: BasePath = BasePath.ROOT,
+    index: AtlasIndex, listeners: Listeners, mcp: McpSettings = McpSettings(), auth: AuthSettings? = null, basePath: BasePath = BasePath.ROOT,
     tabWidth: Int = DEFAULT_TAB_WIDTH
 ) {
-    val server = embeddedServer(CIO, host = host, port = port) { atlasModule(index, mcp, auth, basePath, tabWidth) }
-    try {
-        server.start(wait = true)
-    } catch (e: Throwable) {
-        throw generateSequence(e) { it.cause }.filterIsInstance<AuthDiscoveryException>().firstOrNull() ?: e
-    }
+    runServers(atlasServers(listeners) { atlasModule(index, mcp, auth, basePath, tabWidth) })
 }
 
 private inline fun <reified E : Enum<E>> enumArgument(value: String, name: String): E =

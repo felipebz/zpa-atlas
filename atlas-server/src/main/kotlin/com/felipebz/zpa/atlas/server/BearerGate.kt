@@ -25,6 +25,7 @@ internal class BearerGateConfig {
     lateinit var auth: AuthSettings
     lateinit var verifier: AccessTokenVerifier
     var sessions: PageSessions? = null
+    var events: AuthEvents = AuthEvents.NONE
 }
 
 /**
@@ -41,6 +42,7 @@ internal val BearerGate = createApplicationPlugin("BearerGate", ::BearerGateConf
     val auth = pluginConfig.auth
     val verifier = pluginConfig.verifier
     val sessions = pluginConfig.sessions
+    val events = pluginConfig.events
     val resourceMetadata = "resource_metadata=\"${auth.metadataUrl}\""
     onCall { call ->
         val area = protectedArea(call, auth.basePath) ?: return@onCall
@@ -56,16 +58,21 @@ internal val BearerGate = createApplicationPlugin("BearerGate", ::BearerGateConf
         }
         when (val verdict = verifier.verify(authorization)) {
             is TokenVerdict.Valid -> if (auth.scope != null && auth.scope !in verdict.scopes) {
+                events(AtlasMetrics.AuthKind.BEARER_TOKEN, AtlasMetrics.AuthOutcome.REFUSED)
                 call.application.log.debug("Access token refused: scope {} missing", auth.scope)
                 call.response.header(HttpHeaders.WWWAuthenticate, "Bearer error=\"insufficient_scope\", scope=\"${auth.scope}\", $resourceMetadata")
                 call.respondJson(ApiError("The access token lacks the scope ${auth.scope}"), HttpStatusCode.Forbidden)
+            } else {
+                events(AtlasMetrics.AuthKind.BEARER_TOKEN, AtlasMetrics.AuthOutcome.ACCEPTED)
             }
             is TokenVerdict.Invalid -> {
+                events(AtlasMetrics.AuthKind.BEARER_TOKEN, AtlasMetrics.AuthOutcome.REFUSED)
                 call.application.log.debug("Access token refused: {}", verdict.reason)
                 call.response.header(HttpHeaders.WWWAuthenticate, "Bearer $resourceMetadata" + (auth.scope?.let { ", scope=\"$it\"" } ?: ""))
                 call.respondJson(ApiError("Unauthorized: an access token from ${auth.issuer} is required"), HttpStatusCode.Unauthorized)
             }
             is TokenVerdict.Unavailable -> {
+                events(AtlasMetrics.AuthKind.BEARER_TOKEN, AtlasMetrics.AuthOutcome.UNAVAILABLE)
                 call.application.log.warn("Access token not checked: {}", verdict.reason)
                 call.respondJson(ApiError("The identity provider cannot be reached to check the access token; try again later"), HttpStatusCode.ServiceUnavailable)
             }
@@ -84,6 +91,15 @@ private fun protectedArea(call: ApplicationCall, basePath: BasePath): String? {
         return area.takeIf { it == "api" }
     }
     return name.takeIf { it == "mcp" || it == "api" }
+}
+
+/** What is told of each sign-in, access token check and session refresh: its kind and outcome, nothing of who. */
+internal fun interface AuthEvents {
+    operator fun invoke(kind: AtlasMetrics.AuthKind, outcome: AtlasMetrics.AuthOutcome)
+
+    companion object {
+        val NONE = AuthEvents { _, _ -> }
+    }
 }
 
 internal sealed interface TokenVerdict {
