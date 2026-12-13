@@ -14,9 +14,22 @@ import java.sql.Connection
 
 /**
  * Source snippets and the file view, read from [sourcesRoot] over one open connection; a Forms module's text is
- * rebuilt from its file by [moduleTexts].
+ * rebuilt from its file by [moduleTexts]. The colors of a whole text are kept in [colorCache] when given; a reader that
+ * has colored one whole text colors more only up to [wholeTextChars] characters, and each line of the others alone.
  */
-internal class SourceReader(private val connection: Connection, private val sourcesRoot: Path?, private val moduleTexts: ModuleTexts? = null) {
+internal class SourceReader(
+    private val connection: Connection,
+    private val sourcesRoot: Path?,
+    private val moduleTexts: ModuleTexts? = null,
+    private val colorCache: ColorCache? = null,
+    wholeTextChars: Int = WHOLE_TEXT_CHARS
+) {
+    private val conditions by lazy {
+        connection.query("SELECT ccflags, database_version FROM run") { it.getString(1) to it.getString(2) }.single()
+    }
+
+    private var wholeTextLeft = wholeTextChars
+    private var coloredWhole = false
 
     /** [AtlasIndex.source] after its checks: lines [first] to [last], those the file has; with [colorer], each line's colors. */
     fun source(path: String, first: Int, last: Int, colorer: CodeColorer? = null): SourceSnippet? {
@@ -154,21 +167,32 @@ internal class SourceReader(private val connection: Connection, private val sour
 
     /**
      * The colors of [lines] (line number to its text) as `[startCol, endCol, color]` on each line: from the whole of
-     * [file], read once, when it is served as indexed; from each line alone when the file changed since indexing or
-     * cannot be read (the whole text would not be the one the line came from). A line the colorer cannot read has none.
+     * [file] when it is served as indexed; from each line alone when the file changed since indexing or cannot be read
+     * (the whole text would not be the one the line came from), or when this reader has colored as many whole texts as
+     * it may and [file]'s colors are not kept. A line the colorer cannot read has none.
      */
-    fun lineColors(colorer: CodeColorer, file: SourceText?, lines: Map<Int, String>): Map<Int, List<List<Int>>> =
-        if (file != null && !file.stale) wholeTextColors(colorer, file.text, lines) else eachLineColors(colorer, lines)
-
-    /** The colors of [lines] cut from those of the whole [text]; none at all when the colorer cannot read it. */
-    private fun wholeTextColors(colorer: CodeColorer, text: String, lines: Map<Int, String>): Map<Int, List<List<Int>>> {
+    fun lineColors(colorer: CodeColorer, file: SourceText?, lines: Map<Int, String>): Map<Int, List<List<Int>>> {
+        if (file == null || file.stale) return eachLineColors(colorer, lines)
+        val kept = colorCache?.get(cacheKey(file))
+        if (kept == null && coloredWhole && file.text.length > wholeTextLeft) return eachLineColors(colorer, lines)
         val result = HashMap<Int, List<List<Int>>>()
-        val spans = colorsOf(colorer, text) ?: return result
+        val spans = kept ?: wholeColors(colorer, file) ?: return result
         val byLine = HashMap<Int, MutableList<List<Int>>>()
         for (span in spans) addSpan(byLine, span, lines)
         for (line in lines.keys) result[line] = byLine[line].orEmpty()
         return result
     }
+
+    /** The colors of the whole of [file], kept in [colorCache], or read from it; null when the colorer fails on it. */
+    private fun wholeColors(colorer: CodeColorer, file: SourceText): List<List<Int>>? {
+        val key = cacheKey(file)
+        colorCache?.get(key)?.let { return it }
+        wholeTextLeft -= file.text.length
+        coloredWhole = true
+        return colorsOf(colorer, file.text)?.also { colorCache?.put(key, it) }
+    }
+
+    private fun cacheKey(file: SourceText) = "${file.digest}\u0000${conditions.first}\u0000${conditions.second}"
 
     /** Adds to [byLine] the part of [span] on each of [lines] it covers, as `[startCol, endCol, color]`, when not empty. */
     private fun addSpan(byLine: MutableMap<Int, MutableList<List<Int>>>, span: List<Int>, lines: Map<Int, String>) {
@@ -195,7 +219,7 @@ internal class SourceReader(private val connection: Connection, private val sour
         val file = sourceFile(path)
         val text = readSource(file) ?: return null
         // The colors are of the text served, stale or not: they come from reading it now, not from the index.
-        val colors = colorer?.let { colorsOf(it, text.text) }
+        val colors = colorer?.let { wholeColors(it, text) }
         if (text.stale) return FileView(path, true, text.lines, emptyList(), emptyList(), file.parseStatus, emptyList(), colors, file.kind)
         val entityIndexes = LinkedHashMap<Long, Int>()
         fun indexOf(id: Long) = entityIndexes.getOrPut(id) { entityIndexes.size }
@@ -227,7 +251,7 @@ internal class SourceReader(private val connection: Connection, private val sour
 
     /** The colors of [text] with the run's conditional compilation; none when the colorer fails on it. */
     fun colorsOf(colorer: CodeColorer, text: String): List<List<Int>>? {
-        val (ccflags, version) = connection.query("SELECT ccflags, database_version FROM run") { it.getString(1) to it.getString(2) }.single()
+        val (ccflags, version) = conditions
         return try {
             colorer.colors(text, ccflags, version)
         } catch (_: Exception) {
@@ -268,8 +292,8 @@ internal class SourceReader(private val connection: Connection, private val sour
 
     private class SourceFile(val id: Long, val path: String, val sha256: String, val encoding: String, val parseStatus: String, val kind: String)
 
-    /** A file's [text] as decoded, its [lines], and whether it changed since indexing. */
-    class SourceText(val text: String, val lines: List<String>, val stale: Boolean)
+    /** A file's [text] as decoded, its [lines], whether it changed since indexing, and the SHA-256 of its bytes. */
+    class SourceText(val text: String, val lines: List<String>, val stale: Boolean, val digest: String)
 
     private fun sourceFile(path: String): SourceFile =
         connection.query("SELECT id, sha256, encoding, parse_status, kind FROM source_file WHERE path = ?", listOf(path)) {
@@ -304,13 +328,17 @@ internal class SourceReader(private val connection: Connection, private val sour
             // The charset the indexer decoded this file with, so lines and columns match the stored spans.
             AtlasIndex.decode(bytes, file.encoding)
         }
-        return SourceText(text, text.lines(), sha256(bytes) != file.sha256)
+        val digest = sha256(bytes)
+        return SourceText(text, text.lines(), digest != file.sha256, digest)
     }
 
     private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private companion object {
         const val FORMS_MODULE = "FORMS_MODULE"
+
+        /** The characters of whole texts a reader colors once it has colored one, about 4 MB. */
+        const val WHOLE_TEXT_CHARS = 4 * 1024 * 1024
 
         /** The kinds whose definition contains lines, as `source_line` takes them. */
         val LINE_CONTAINERS = listOf("PACKAGE", "PROCEDURE", "FUNCTION", "TRIGGER", "VIEW", "MATERIALIZED_VIEW", "TYPE", "CURSOR").joinToString { "'$it'" }

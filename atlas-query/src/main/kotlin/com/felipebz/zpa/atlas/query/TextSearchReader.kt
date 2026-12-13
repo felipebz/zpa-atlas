@@ -13,7 +13,12 @@ import java.sql.Connection
  * contain it, case folded. A line is in a container when its innermost container (`source_line.entity_id`) is that
  * entity or one of its contents (`CONTAINS`), as an occurrence is for `find_occurrences`.
  */
-internal class TextSearchReader(private val connection: Connection, private val sourcesRoot: Path?, private val moduleTexts: ModuleTexts? = null) {
+internal class TextSearchReader(
+    private val connection: Connection,
+    private val sourcesRoot: Path?,
+    private val moduleTexts: ModuleTexts? = null,
+    private val colorCache: ColorCache? = null
+) {
 
     /** [AtlasIndex.searchText] after its checks; with [colorer], each row's colors. */
     fun search(
@@ -63,7 +68,7 @@ internal class TextSearchReader(private val connection: Connection, private val 
             "${with}SELECT file_id, count(*) FROM source_line WHERE $where AND file_id IN (${fileIds.keys.joinToString(",") { "?" }}) GROUP BY file_id",
             cteParameters + parameters + fileIds.keys
         ) { fileIds.getValue(it.getLong(1)) to it.getLong(2) }.toMap()
-        val reader = SourceReader(connection, sourcesRoot, moduleTexts)
+        val reader = SourceReader(connection, sourcesRoot, moduleTexts, colorCache)
         val served = page.map { it.path }.distinct().associateWith { reader.served(it) }
         val colors = colorer?.let { lineColors(reader, it, page, served) }
         return TextPage(

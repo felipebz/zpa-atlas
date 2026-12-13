@@ -29,6 +29,8 @@ class AtlasIndex(
     private val moduleTexts: ModuleTexts? = null,
     private val observer: IndexObserver? = null
 ) {
+    /** The colors of the whole texts colored last, for every request: a text is colored once while it stays. */
+    private val colorCache = ColorCache()
 
     /**
      * The run summary last read, with the run it was read from. Its counts scan every occurrence, a second or more on
@@ -140,7 +142,7 @@ class AtlasIndex(
         return read { connection, _ ->
             val page = PlaceReader(connection).groups(key, filter, offset, limit) ?: return@read null
             // Each row's line of code, every file read once for the page.
-            val texts = SourceReader(connection, sourcesRoot, moduleTexts).placeLines(page.groups.flatMap { g -> g.rows.mapNotNull { it.shown } }.toSet(), colorer)
+            val texts = SourceReader(connection, sourcesRoot, moduleTexts, colorCache).placeLines(page.groups.flatMap { g -> g.rows.mapNotNull { it.shown } }.toSet(), colorer)
             page.copy(groups = page.groups.map { g -> g.copy(rows = g.rows.map { row -> row.copy(shown = row.shown?.let { texts[it] ?: it }) }) })
         }
     }
@@ -438,7 +440,7 @@ class AtlasIndex(
 
     /** The units lines [line] to [endLine] of [path] are in ([SourceReader.lineUnits]): empty for a file not indexed. */
     fun lineUnits(path: String, line: Int, endLine: Int): Answer<List<LineUnit>> =
-        read { connection, _ -> SourceReader(connection, sourcesRoot, moduleTexts).lineUnits(path, line, endLine) }
+        read { connection, _ -> SourceReader(connection, sourcesRoot, moduleTexts, colorCache).lineUnits(path, line, endLine) }
 
     /**
      * The lines of an indexed file from [line] to [endLine] (to [line] when null), [context] more on each side, at most
@@ -454,7 +456,7 @@ class AtlasIndex(
         val first = (line - context).coerceAtLeast(1)
         val last = (endLine ?: line) + context
         if (last - first + 1 > SOURCE_LINES_MAX) throw InvalidQueryException("At most $SOURCE_LINES_MAX lines at once")
-        return read { connection, _ -> SourceReader(connection, sourcesRoot, moduleTexts).source(path, first, last, colorer.takeIf { colors }) }
+        return read { connection, _ -> SourceReader(connection, sourcesRoot, moduleTexts, colorCache).source(path, first, last, colorer.takeIf { colors }) }
     }
 
     /**
@@ -465,7 +467,7 @@ class AtlasIndex(
      */
     fun occurrenceLines(ids: List<Long>, colors: Boolean = false): Answer<List<OccurrenceLine>> {
         if (ids.size > 500) throw InvalidQueryException("At most 500 ids")
-        return read { connection, _ -> SourceReader(connection, sourcesRoot, moduleTexts).occurrenceLines(ids.distinct(), colorer.takeIf { colors }) }
+        return read { connection, _ -> SourceReader(connection, sourcesRoot, moduleTexts, colorCache).occurrenceLines(ids.distinct(), colorer.takeIf { colors }) }
     }
 
     /**
@@ -477,7 +479,7 @@ class AtlasIndex(
      * @throws InvalidQueryException when [path] is not a file of the index or leaves the sources root
      */
     fun file(path: String, colors: Boolean = false): Answer<FileView?> =
-        read { connection, _ -> SourceReader(connection, sourcesRoot, moduleTexts).file(path, colorer.takeIf { colors }) }
+        read { connection, _ -> SourceReader(connection, sourcesRoot, moduleTexts, colorCache).file(path, colorer.takeIf { colors }) }
 
     /**
      * The objects of the Forms module, block or item [key] as a tree, in the order of the module's file ([FormsTree]);
@@ -492,7 +494,7 @@ class AtlasIndex(
      * (no sources).
      */
     fun formsFile(path: String, key: String? = null, unitKind: String? = null, colors: Boolean = false): Answer<FormsFile?> =
-        read { connection, _ -> FormsReader(connection).file(path, key, unitKind, SourceReader(connection, sourcesRoot, moduleTexts), colorer.takeIf { colors }) }
+        read { connection, _ -> FormsReader(connection).file(path, key, unitKind, SourceReader(connection, sourcesRoot, moduleTexts, colorCache), colorer.takeIf { colors }) }
 
     /**
      * The lines of the indexed files that contain [text], a literal piece of text compared without case (`*` and every
@@ -520,7 +522,7 @@ class AtlasIndex(
             throw InvalidQueryException("containerName has more than ${OccurrenceQuerySql.MAX_SEGMENTS} segments")
         }
         return read(timed = true) { connection, _ ->
-            TextSearchReader(connection, sourcesRoot, moduleTexts).search(text, paths, container, containerName, after, limit, colorer.takeIf { colors })
+            TextSearchReader(connection, sourcesRoot, moduleTexts, colorCache).search(text, paths, container, containerName, after, limit, colorer.takeIf { colors })
         }
     }
 
