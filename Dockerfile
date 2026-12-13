@@ -13,10 +13,9 @@ WORKDIR /src
 COPY . .
 # Empty: the version of gradle.properties. A release passes its own.
 ARG VERSION=
-# --refresh-dependencies only matters when zpaVersion names a snapshot of zpa: it then takes the newest one, as the
-# Build workflow does. A stable zpaVersion resolves to the same JARs either way.
+# A snapshot zpaVersion is looked up again on every build: it takes the newest one, as the Build workflow does.
 RUN --mount=type=cache,target=/root/.gradle/wrapper \
-    ./gradlew --no-daemon --refresh-dependencies ${VERSION:+-Pversion=$VERSION} :atlas-cli:installDist
+    ./gradlew --no-daemon ${VERSION:+-Pversion=$VERSION} :atlas-cli:installDist
 
 # The user, without running anything on the target platform: its passwd and group are the runtime image's plus one line.
 COPY --from=docker.io/bellsoft/liberica-runtime-container:jre-25-musl@sha256:215f428753e0770f837906d8ff77b7f99b7f6e0815c46b30b28c67414e95148b /etc/passwd /etc/group /users/

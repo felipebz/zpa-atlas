@@ -128,7 +128,7 @@ jobs:
 
       # Not in the image.
       - name: Build atlas-devtools
-        run: ./gradlew :atlas-devtools:installDist --refresh-dependencies
+        run: ./gradlew :atlas-devtools:installDist
 
       - name: Install the Oracle JDBC driver
         shell: bash

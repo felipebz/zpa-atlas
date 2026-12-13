@@ -9,6 +9,8 @@ sonar {
     properties {
         property("sonar.projectKey", "com.felipebz.zpa:zpa-atlas")
         property("sonar.projectName", "ZPA Atlas")
+        // The scanner runs on the build's JDK instead of downloading its own.
+        property("sonar.scanner.skipJreProvisioning", "true")
     }
 }
 
@@ -23,6 +25,11 @@ allprojects {
         maven {
             setUrl("https://central.sonatype.com/repository/maven-snapshots/")
         }
+    }
+
+    // A snapshot of zpa is looked up again on every build, for the newest one; other dependencies stay cached.
+    configurations.configureEach {
+        resolutionStrategy.cacheChangingModulesFor(0, TimeUnit.SECONDS)
     }
 
     tasks.withType<Test>().configureEach {
