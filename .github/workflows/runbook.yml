@@ -1,14 +1,17 @@
 name: Runbook
 
-# The atlas-devtools runbook (atlas-devtools/README.md) on a real corpus: utPLSQL, deployed to a throwaway Oracle
-# service container, indexed with metadata, measured and compared with ALL_DEPENDENCIES. The runbook is a measurement,
-# not a gate: it fails only when a step fails, never on a match rate. The Oracle integration test of atlas-devtools runs
-# against the same container (schema ZPA_PROBE) and is a gate: its expected classes must match.
+# The atlas-devtools runbook (atlas-devtools/README.md) on utPLSQL. A measurement, not a gate: it fails only when a step
+# fails, never on a match rate. The Oracle integration test is a gate.
 on:
   pull_request:
     branches:
       - main
-  push:
+  # Build -> Image -> Runbook: the most levels workflow_run chains.
+  workflow_run:
+    workflows:
+      - Image
+    types:
+      - completed
     branches:
       - main
   workflow_dispatch:
@@ -21,13 +24,44 @@ permissions:
   contents: read
 
 jobs:
+  # Image completes as success even when Build failed and nothing was published: look for the tag itself.
+  image:
+    name: zpa-atlas image
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'workflow_run'
+    runs-on: ubuntu-26.04
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+      ref: ${{ steps.resolve.outputs.ref }}
+    steps:
+      # Not github.sha: on workflow_run, that is the newest commit of main.
+      - name: Resolve
+        id: resolve
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          commit="${HEAD_SHA:-${GITHUB_SHA}}"
+          echo "commit=${commit}" >> "$GITHUB_OUTPUT"
+          [[ "${GITHUB_EVENT_NAME}" == pull_request ]] && exit 0
+          base="ghcr.io/felipebz/zpa-atlas:sha-${commit:0:7}"
+          if digest="$(docker buildx imagetools inspect "${base}" --format '{{json .Manifest.Digest}}' 2>/dev/null)"; then
+            echo "ref=${base}@$(jq -r . <<< "${digest}")" >> "$GITHUB_OUTPUT"
+          elif [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch ]]; then
+            echo "::error::No ${base}: the Image workflow publishes it once Build passes on a commit of main."
+            exit 1
+          else
+            echo "::notice::No ${base}: Build did not pass on ${commit}, so there is nothing to index with."
+          fi
+
   runbook:
     name: Runbook and Oracle integration test (${{ matrix.oracle.name }})
+    needs: image
+    if: github.event_name == 'pull_request' || needs.image.outputs.ref != ''
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
-        # One entry per database version: the image of the service and the service name of its pluggable database.
         oracle:
           - name: Oracle Free 26ai
             image: gvenzl/oracle-free:23.26.4-slim-faststart@sha256:cebd977833411a42170777d8e9ccf616a028a2bb137ae96498354ab6c7510268
@@ -38,7 +72,6 @@ jobs:
         image: ${{ matrix.oracle.image }}
         env:
           ORACLE_PASSWORD: oracle
-          # The schema of the Oracle integration test, created in the pluggable database by the image.
           APP_USER: zpa_probe
           APP_USER_PASSWORD: zpa_probe
         ports:
@@ -52,14 +85,16 @@ jobs:
     env:
       UTPLSQL_REF: ${{ inputs.utplsql_ref || 'v3.2.4' }}
       ORACLE_URL: jdbc:oracle:thin:@//localhost:1521/${{ matrix.oracle.service }}
-      # The password of the UT3 schema of this job's throwaway database: not a secret.
+      # Throwaway database: not a secret.
       ZPA_ORACLE_PASSWORD: ut3
       JAVA_OPTS: -Xmx4g
+      ATLAS_IMAGE: ${{ needs.image.outputs.ref || 'zpa-atlas:runbook' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Check out utPLSQL
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -69,33 +104,46 @@ jobs:
           path: utplsql
           persist-credentials: false
 
+      - if: github.event_name == 'pull_request'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image (pull request)
+        if: github.event_name == 'pull_request'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: zpa-atlas:runbook
+          build-args: |
+            REVISION=${{ github.sha }}
+
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: 25
 
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
 
-      - name: Build the distributions
-        run: ./gradlew :atlas-cli:installDist :atlas-devtools:installDist --refresh-dependencies
+      # Not in the image.
+      - name: Build atlas-devtools
+        run: ./gradlew :atlas-devtools:installDist --refresh-dependencies
 
       - name: Install the Oracle JDBC driver
         shell: bash
         run: |
           set -euo pipefail
-          # The driver of the version catalog, the one the Oracle integration test runs with.
           OJDBC_VERSION="$(sed -n 's/^ojdbc = "\(.*\)"$/\1/p' gradle/libs.versions.toml)"
           jar="ojdbc17-${OJDBC_VERSION}.jar"
-          curl -fsSL -o "${RUNNER_TEMP}/${jar}" "https://repo1.maven.org/maven2/com/oracle/database/jdbc/ojdbc17/${OJDBC_VERSION}/${jar}"
-          for dist in atlas-cli/build/install/zpa-atlas atlas-devtools/build/install/atlas-devtools; do
-            mkdir -p "${dist}/drivers"
-            cp "${RUNNER_TEMP}/${jar}" "${dist}/drivers/"
-            echo "${GITHUB_WORKSPACE}/${dist}/bin" >> "${GITHUB_PATH}"
-          done
+          mkdir -p "${RUNNER_TEMP}/drivers"
+          curl -fsSL -o "${RUNNER_TEMP}/drivers/${jar}" "https://repo1.maven.org/maven2/com/oracle/database/jdbc/ojdbc17/${OJDBC_VERSION}/${jar}"
+          dist=atlas-devtools/build/install/atlas-devtools
+          mkdir -p "${dist}/drivers"
+          cp "${RUNNER_TEMP}/drivers/${jar}" "${dist}/drivers/"
+          echo "${GITHUB_WORKSPACE}/${dist}/bin" >> "${GITHUB_PATH}"
 
-      # SQL*Plus comes from a second container of the database image, as in utPLSQL's own pipeline. install.sql spools
-      # install.log next to the scripts, and the client runs as the image's oracle user.
+      # SQL*Plus from the database image, as in utPLSQL's pipeline. install.sql spools install.log into the sources.
       - name: Install utPLSQL as UT3
         shell: bash
         run: |
@@ -106,31 +154,38 @@ jobs:
             "sys/oracle@//127.0.0.1:1521/${{ matrix.oracle.service }} as sysdba" \
             @install_headless.sql UT3 "${ZPA_ORACLE_PASSWORD}" users
 
+      # The index records /sources, where the demo image serves them.
       - name: Index with metadata
         run: |
           mkdir -p runbook
-          zpa-atlas index --sources utplsql/source --out runbook/atlas.db --compilation-schema UT3 \
+          git -C utplsql rev-parse HEAD > runbook/utplsql-commit.txt
+          docker run --rm --no-healthcheck --network host --user "$(id -u):$(id -g)" \
+            -e ZPA_ORACLE_PASSWORD -e JAVA_OPTS \
+            -v "${GITHUB_WORKSPACE}/utplsql/source:/sources:ro" -v "${GITHUB_WORKSPACE}/runbook:/data" \
+            -v "${RUNNER_TEMP}/drivers:/opt/zpa-atlas/drivers:ro" \
+            "${ATLAS_IMAGE}" index --sources /sources --out /data/atlas.db --compilation-schema UT3 \
             --oracle-url "${ORACLE_URL}" --oracle-user ut3 --oracle-schemas UT3
 
+      # The index records /sources, not the checkout.
       - name: Measure
         run: |
-          zpa-atlas stats runbook/atlas.db > runbook/stats.txt
-          atlas-devtools timings runbook/atlas.db > runbook/timings.txt
+          docker run --rm --no-healthcheck -v "${GITHUB_WORKSPACE}/runbook:/data:ro" "${ATLAS_IMAGE}" \
+            stats /data/atlas.db > runbook/stats.txt
+          atlas-devtools timings --sources utplsql/source runbook/atlas.db > runbook/timings.txt
 
       - name: Compare with ALL_DEPENDENCIES
         run: |
-          atlas-devtools compare-deps --db runbook/atlas.db --out runbook/compare \
+          atlas-devtools compare-deps --db runbook/atlas.db --sources utplsql/source --out runbook/compare \
             --oracle-url "${ORACLE_URL}" --oracle-user ut3 --oracle-schemas UT3 \
             --save-dependencies runbook/deps.csv > runbook/compare.txt
 
-      # Runs whatever the runbook steps did: both results are reported, and either failure fails the job. The test
-      # resets the ZPA_PROBE schema before and after; UT3 is not touched.
+      # A gate, unlike the steps above: runs whatever they did.
       - name: Oracle integration test
         if: ${{ !cancelled() }}
         env:
           ATLAS_IT_ORACLE_URL: ${{ env.ORACLE_URL }}
           ATLAS_IT_ORACLE_USER: zpa_probe
-          # The password of the throwaway database's test schema: not a secret.
+          # Throwaway database: not a secret.
           ATLAS_IT_ORACLE_PASSWORD: zpa_probe
         run: ./gradlew :atlas-devtools:integrationTest
 
@@ -140,6 +195,7 @@ jobs:
         run: |
           {
             echo "### utPLSQL ${UTPLSQL_REF} on ${{ matrix.oracle.name }}"
+            echo "Indexed with \`${ATLAS_IMAGE}\`"
             for report in compare stats timings; do
               [[ -f "runbook/${report}.txt" ]] || continue
               printf '\n<details%s><summary>%s.txt</summary>\n\n```\n' "$([[ ${report} == compare ]] && echo ' open')" "${report}"
@@ -160,3 +216,100 @@ jobs:
             atlas-devtools/build/reports/tests/integrationTest/
           retention-days: 14
           if-no-files-found: warn
+
+  # The first push creates the package private.
+  demo:
+    name: Publish the utPLSQL demo image
+    needs:
+      - image
+      - runbook
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      IMAGE: ghcr.io/felipebz/zpa-atlas-demo
+      BASE: ${{ needs.image.outputs.ref }}
+      COMMIT: ${{ needs.image.outputs.commit }}
+      UTPLSQL_REF: ${{ inputs.utplsql_ref || 'v3.2.4' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.image.outputs.commit }}
+
+      # The matrix has one entry: its outputs are runbook-utplsql-0.
+      - name: Download the index
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runbook-utplsql-0
+          path: artifact
+
+      - name: Commits
+        id: commits
+        run: |
+          mv artifact/runbook runbook
+          echo "utplsql=$(cat runbook/utplsql-commit.txt)" >> "$GITHUB_OUTPUT"
+          echo "short=${COMMIT:0:7}" >> "$GITHUB_OUTPUT"
+
+      # Fresh: the runbook's copy got install.log.
+      - name: Check out the indexed utPLSQL
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: utPLSQL/utPLSQL
+          ref: ${{ steps.commits.outputs.utplsql }}
+          path: utplsql
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Only COPY on top of the base: arm64 builds without an emulator.
+      - name: Build and push for both platforms
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .github/demo
+          build-contexts: |
+            atlas=docker-image://${{ env.BASE }}
+            index=runbook
+            sources=utplsql/source
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:sha-${{ steps.commits.outputs.short }}
+          labels: |
+            org.opencontainers.image.title=zpa-atlas-demo
+            org.opencontainers.image.description=zpa-atlas serving an index of utPLSQL ${{ env.UTPLSQL_REF }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.COMMIT }}
+            org.opencontainers.image.base.name=${{ env.BASE }}
+            com.felipebz.zpa-atlas-demo.utplsql-ref=${{ env.UTPLSQL_REF }}
+            com.felipebz.zpa-atlas-demo.utplsql-commit=${{ steps.commits.outputs.utplsql }}
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+
+      - name: Remove old images
+        uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          package: zpa-atlas-demo
+          delete-tags: 'sha-*'
+          keep-n-tagged: 20
+          exclude-tags: latest
+          delete-untagged: true
+          delete-orphaned-images: true
