@@ -10,7 +10,7 @@ zpa-atlas serve --projects <folder> [--default-project <name>]
 | Option | What it does |
 |---|---|
 | `--db` | The index to serve. |
-| `--sources` | Where the page reads the code from. Default: the folder recorded in the index. |
+| `--sources` | Where the page reads the code from: the folder the index was made from. Without it, the page shows no code. |
 | `--projects` | A folder of project files, served together: see [Serving several projects](#serving-several-projects). |
 | `--host`, `--port` | Where to listen. Default: `127.0.0.1`, `8080`. |
 | `--tab-width` | How wide the page shows a tab: 2, 4 or 8 (default). A project file's `tabWidth` wins. |

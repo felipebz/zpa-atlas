@@ -129,7 +129,7 @@ class ServeArguments {
     @Parameter(names = ["--db"], description = "Index database to serve, unless --projects is given [env ZPA_ATLAS_DB]", required = true)
     var db: String = ""
 
-    @Parameter(names = ["--sources"], description = "Folder of the indexed sources (default: the folder recorded in the index, when it exists) [env ZPA_ATLAS_SOURCES]")
+    @Parameter(names = ["--sources"], description = "Folder of the indexed sources; without it, the page shows no code [env ZPA_ATLAS_SOURCES]")
     var sources: String = ""
 
     @Parameter(

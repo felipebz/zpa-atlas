@@ -138,7 +138,7 @@ Set the page client's secret, then start the server under `/atlas`:
 
 ```sh
 export ATLAS_WEB_SECRET='<the Client Secret of atlas-web>'
-zpa-atlas serve --db atlas.db --base-path /atlas \
+zpa-atlas serve --db atlas.db --sources src --base-path /atlas \
   --oidc-issuer https://id.example.com/realms/atlas \
   --public-url https://atlas.example.com/atlas \
   --oidc-scope atlas.read \
@@ -148,7 +148,7 @@ zpa-atlas serve --db atlas.db --base-path /atlas \
 Without a base path:
 
 ```sh
-zpa-atlas serve --db atlas.db \
+zpa-atlas serve --db atlas.db --sources src \
   --oidc-issuer https://id.example.com/realms/atlas \
   --public-url https://atlas.example.com \
   --oidc-scope atlas.read \

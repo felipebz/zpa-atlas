@@ -303,7 +303,7 @@ private fun serve(args: ServeArguments, environment: (String) -> String?, launch
     if (args.port !in 1..65535) throw CliValidationException("--port must be between 1 and 65535")
     val metrics = metricsEndpoint(args)
     val tabWidth = tabWidth(args)
-    val sources = servedSources(args, database)
+    val sources = servedSources(args)
     val allowedHosts = allowedHosts(args)
     val basePath = basePath(args)
     val auth = authSettings(args, environment, basePath)
@@ -313,6 +313,7 @@ private fun serve(args: ServeArguments, environment: (String) -> String?, launch
     printHosts(args, allowedHosts, auth)
     if (auth != null) printAuthentication(auth, "/mcp and /api")
     metrics?.let { printMetrics(args, it) }
+    if (sources == null) printSourcesHint(database)
     // The server rebuilds module texts for as long as it runs: launch returns when it stops.
     moduleReaders().use { readers ->
         launch(ServeLaunch(database, sources, args.host, args.port, McpSettings(), auth, basePath, tabWidth = tabWidth,
@@ -411,11 +412,19 @@ private fun printProjects(projects: List<ServedProject>, folder: ProjectFolder, 
     return warnings
 }
 
-/** `--sources`, which must exist; without it, the sources folder [database] was indexed from, or null when it is not here. */
-private fun servedSources(args: ServeArguments, database: Path): Path? = if (args.sources.isNotBlank()) {
-    Path.of(args.sources).also { if (!Files.isDirectory(it)) throw CliValidationException("Sources folder does not exist: ${args.sources}") }
-} else {
-    Path.of(AtlasIndex(database, null).run().result.sourcesRoot).takeIf { Files.isDirectory(it) }
+/**
+ * `--sources`, which must exist, or null without it. The folder recorded in the index is not taken: whoever wrote the
+ * index would choose which files the server reads.
+ */
+private fun servedSources(args: ServeArguments): Path? = args.sources.takeIf { it.isNotBlank() }?.let { sources ->
+    Path.of(sources).also { if (!Files.isDirectory(it)) throw CliValidationException("Sources folder does not exist: $sources") }
+}
+
+/** Says that the page shows no code without `--sources`, naming the folder [database] was indexed from when it opens. */
+private fun printSourcesHint(database: Path) {
+    val recorded = runCatching { AtlasIndex(database, null).run().result.sourcesRoot }.getOrNull()
+    System.err.println("Served without sources: the page shows no code. Pass --sources with the folder the index was made from" +
+        (recorded?.let { " (it was made from $it)" } ?: ""))
 }
 
 /** `--allowed-host`, trimmed and without repeats; a value with a scheme or port is an error. */

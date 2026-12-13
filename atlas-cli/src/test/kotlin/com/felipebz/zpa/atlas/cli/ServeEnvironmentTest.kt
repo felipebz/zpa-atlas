@@ -56,6 +56,18 @@ class ServeEnvironmentTest {
     }
 
     @Test
+    fun `without --sources nothing is served from the folder the index records`() {
+        val src = sources()
+        Files.writeString(src.resolve("yard.sql"), "create or replace procedure yard is begin null; end;\n/\n")
+        val db = temp.resolve("yard.db")
+        assertThat(execute(arrayOf("index", "--sources", src.toString(), "--out", db.toString()), { null }) { }).isEqualTo(0)
+        val (code, launch) = serve(emptyMap(), "--db", db.toString())
+        assertThat(code).isEqualTo(0)
+        assertThat(launch!!.sources).isNull()
+        assertThat(serve(emptyMap(), "--db", db.toString(), "--sources", src.toString()).second!!.sources).isEqualTo(src)
+    }
+
+    @Test
     fun `a blank variable is unset`() {
         val (missing, _) = serve(mapOf("ZPA_ATLAS_DB" to "  "))
         assertThat(missing).isEqualTo(2)
