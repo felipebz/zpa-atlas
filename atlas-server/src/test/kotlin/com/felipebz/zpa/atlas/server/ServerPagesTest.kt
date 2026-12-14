@@ -49,7 +49,7 @@ class ServerPagesTest {
     private fun references(html: String) = Regex("""(?:src|href)="\./(assets/[^"]+)"""").findAll(html).map { "/" + it.groupValues[1] }.toList()
 
     @Test
-    fun `the web pages are served with every script and stylesheet they reference`() = api {
+    fun `the web pages are served with every script, stylesheet and icon they reference`() = api {
         for (page in listOf("/", "/entity", "/file", "/query", "/impact", "/coverage")) {
             val response = client.get(page)
             assertThat(response.status).describedAs(page).isEqualTo(HttpStatusCode.OK)
@@ -58,8 +58,12 @@ class ServerPagesTest {
             for (asset in assets) {
                 val served = client.get(asset)
                 assertThat(served.status).describedAs(asset).isEqualTo(HttpStatusCode.OK)
-                assertThat(served.contentType().toString()).describedAs(asset)
-                    .matches(if (asset.endsWith(".js")) "(text|application)/javascript.*" else "text/css.*")
+                val type = when (asset.substringAfterLast('.')) {
+                    "js" -> "(text|application)/javascript.*"
+                    "svg" -> "image/svg\\+xml.*"
+                    else -> "text/css.*"
+                }
+                assertThat(served.contentType().toString()).describedAs(asset).matches(type)
             }
         }
         assertThat(client.get("/").bodyAsText()).contains("zpa-atlas")

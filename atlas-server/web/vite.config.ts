@@ -20,6 +20,8 @@ export default defineConfig({
   build: {
     outDir: "../build/web-bundle",
     emptyOutDir: true,
+    // The Content-Security-Policy of the server allows no `data:` image, so the icons stay files.
+    assetsInlineLimit: (file) => (/favicon(-dark)?\.svg$/.test(file) ? false : undefined),
     rollupOptions: {
       input: ["index.html", "entity.html", "file.html", "query.html", "impact.html", "text.html", "coverage.html", "projects.html"]
     }
