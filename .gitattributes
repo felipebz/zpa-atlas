@@ -6,3 +6,7 @@ atlas-query/src/test/resources/** text eol=lf
 atlas-devtools/src/integrationTest/resources/** text eol=lf
 /gradlew text eol=lf
 /dev/oracle/oracle-probe text eol=lf
+# Oracle sources the language bar would otherwise count as Standard ML, SQL or nothing.
+*.fun linguist-language=PLSQL
+*.typ linguist-language=PLSQL
+*.sql linguist-language=PLSQL
