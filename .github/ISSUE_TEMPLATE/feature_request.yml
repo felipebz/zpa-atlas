@@ -1,0 +1,26 @@
+name: Feature request
+description: A question Atlas should answer, or a way to use it that it does not support.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste your own code or names: use invented ones (`SHOP`, `pack_orders`, `save_line`).
+  - type: textarea
+    id: question
+    attributes:
+      label: What you want to know or do
+      description: The question about the code, or the task, in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How you do it today
+      description: With Atlas, other tools, or by hand, and what is missing.
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: A small invented example, and the answer you would expect for it.
+      render: sql

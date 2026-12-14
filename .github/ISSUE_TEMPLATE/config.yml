@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/felipebz/zpa-atlas/security/advisories/new
+    about: Privately, never in a public issue.
+  - name: Documentation
+    url: https://zpa.felipebz.com/docs/atlas/
+    about: Indexing, serving, the answers and what to trust in them.

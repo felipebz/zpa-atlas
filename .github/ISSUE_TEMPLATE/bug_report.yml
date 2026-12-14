@@ -1,0 +1,63 @@
+name: Bug report
+description: Atlas answers something wrong, misses a use, or fails.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste your own code, names, paths or index files: reduce the problem to a small example with invented
+        names (`SHOP`, `pack_orders`, `save_line`). To report a vulnerability, follow [SECURITY.md](https://github.com/felipebz/zpa-atlas/blob/main/SECURITY.md) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Atlas version
+      description: The release, the image tag, or the commit.
+      placeholder: 0.1.0, edge, sha-1a2b3c4
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where you saw it
+      multiple: true
+      options:
+        - zpa-atlas index
+        - zpa-atlas serve (start, options)
+        - The web page
+        - An MCP client (agent)
+        - The JSON API
+        - SQL on the index file
+        - The container image
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command or request
+      description: The command line, the page and view, or the MCP tool with its arguments.
+      render: shell
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: A small PL/SQL or SQL example, with invented names, that shows the problem.
+      render: sql
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What Atlas answered
+      description: The answer, the error, or the log lines.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system and Java version, or the container runtime. Whether the index used the Oracle dictionary.
+      placeholder: Linux, JDK 25, indexed with --oracle-offline
