@@ -2,9 +2,8 @@
 
 ## Supported versions
 
-Atlas has no release yet: fixes go to `main` and to the `edge` image (see
-[Published tags](docs/container.md#published-tags)). Once releases are published, the newest one receives security
-fixes; older ones do not.
+The newest release receives security fixes; older ones do not. Fixes also go to `main` and to the `edge` image before
+a release carries them (see [Published tags](docs/container.md#published-tags)).
 
 ## Reporting a vulnerability
 
