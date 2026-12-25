@@ -148,6 +148,9 @@ internal class FileState(strings: FactStrings = FactStrings()) {
      */
     val elementValues = HashMap<SourceSpan, AstNode>()
 
+    /** The other expressions written to columns, by span, in the code of the file: [IntoClauses.writtenReads] reads their value functions. */
+    val writtenExpressions = HashMap<SourceSpan, AstNode>()
+
     /** Notes the name [expression] is when its [value] is a `NAME`, or may be an element's, in the code of the file. */
     fun nameValue(expression: AstNode, value: ExpressionValue, context: Context) {
         if (context.dynamic != null) return

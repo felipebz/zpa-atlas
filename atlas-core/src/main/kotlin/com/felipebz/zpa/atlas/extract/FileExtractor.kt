@@ -193,6 +193,7 @@ class FileExtractor internal constructor(
         intos = places.intos(shapes)
         valueMethods.record(shapes)
         ValueNames(state, IntoTargets(state, plsql, context::nameBinding)).resolve(shapes)
+        places.writtenReads()
         return build(ParseStatus.OK.takeIf { state.recoveredRegions == 0 } ?: ParseStatus.RECOVERED).also { result = it }
     }
 

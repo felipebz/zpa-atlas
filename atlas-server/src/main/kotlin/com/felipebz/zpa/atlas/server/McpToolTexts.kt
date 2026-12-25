@@ -18,7 +18,7 @@ internal object McpToolTexts {
             "- search_entities: key from name (pack.proc, tab.col).\n" +
             "- get_entity: kind, definitions (routine spec, bodies), members, columns, declaration, docs, views; " +
             "a column's datatype, NOT NULL, keys. find_referencing_keys: foreign keys to them.\n" +
-            "- find_column_places: where a column's value lands, whether each holds a size (size, else today's); " +
+            "- find_column_places: where a column's value lands, if it holds or cuts a size (size, else today's); " +
             "find_written_columns: columns written with it (grow too); together: all growing with it (keys, " +
             "writes, rounds), their places: find_column_places together.\n" +
             "- find_usages: who uses an entity (spec, body, members, views); group_usages: counts by routine, " +
@@ -115,14 +115,14 @@ internal object McpToolTexts {
 
     const val WRITTEN =
         "The columns written with a column's value, which must grow when it grows: needs a COLUMN key. Row: column, " +
-            "type (datatype, length, unit, scale as find_column_places gives a column's), via: SAME_STATEMENT " +
+            "type (datatype, length, unit, scale as in find_column_places), via: SAME_STATEMENT " +
             "(insert-select, update set b = a, merge), TRIGGER_ROW (:new.a), TARGET (read into variable, field, Forms " +
             "item, global: through; block DML: no line), PARAMETER (target passed; parameter written; passedThrough: " +
             "earlier ones, in order), RECORD (record written whole: field at the column's position); written (as " +
             "written); path, line: first write's value. sure (a write surely carries it) or doubts: " +
             "TARGET_WRITTEN_ELSEWHERE, TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED (functions, outer first, " +
             "or ||), EXPRESSION, TYPE_ONLY (a field by type alone, none read into it). verdict of size S (size, else the " +
-            "column's), as find_column_places (number to text: chars S needs): FITS, SMALLER, UNKNOWN (verdictReason), " +
+            "column's), as find_column_places (number to text: chars S needs): SMALLER, CUT, FITS, UNKNOWN (verdictReason), " +
             "FOLLOWS (growing); room (concatenated). viaView: via view. parents: columns its foreign keys reference, type " +
             "(grow too). The column itself is left out. notFollowed: all rows' writes not followed: TARGET_NOT_KNOWN, " +
             "ARGUMENT_NOT_BOUND (overload undecided, arguments untaken), CALL_NOT_RESOLVED (no routine), " +
@@ -133,29 +133,28 @@ internal object McpToolTexts {
             "group_by COLUMN, FILE counts instead: count, writes, sure (as a row), verdict (worst), totalGroups. " +
             "together: the set to grow with it to S: members (column, type: none if not known, round, reason " +
             "PARENT|CHILD|WRITTEN, from, foreignKey, path, line), paged, total, rounds, byReason; leftOut (why FITS, " +
-            "DOUBTS, UNKNOWN; verdict, doubts), byWhy; notFollowed; stopped. find_column_places together: it as growing."
+            "CUT, DOUBTS, UNKNOWN; verdict, doubts), byWhy; notFollowed; stopped. find_column_places together: it as growing."
 
     const val PLACES =
-        "Where a column's value lands in PL/SQL: needs a COLUMN key. Row: variable, parameter, field, Forms item, " +
-            "global taking it: placeClass, verdict vs size S (size, else the column's; number: integer digits), fitsUpTo: " +
-            "largest S it fits (none: S moot). Rows by verdict, file, line; viaView: via view; counts per verdict; " +
-            "fitsUpTo: places by largest S; parents: columns its foreign keys reference (type; grow too). group_by " +
-            "TARGET, FILE, VERDICT, COLUMN (read): groups (values, count), totalGroups. placeClass (its verdicts): " +
-            "FIXED_SIZE (length, precision, PLS_INTEGER; Forms number item: Maximum Length): SMALLER, MASKED, FITS, " +
-            "UNKNOWN, OWN_SIZE without S; ANCHORED_ELSEWHERE (other column's %TYPE, typeSource): its size vs S (none: " +
-            "FITS), FOLLOWS in growing (together: find_written_columns' set and the asked column, places too: alsoReads, " +
-            "sharedPlaces, together); NO_SIZE (NUMBER, CLOB, DATE): FITS; ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor " +
-            "record): FOLLOWS; CALLER_DECIDES (OUT, IN OUT parameter of no size: callers' arguments: rows; callersNotFollowed " +
-            "FORMS_CODE: a call binds none; find_usages on its container): CALLER_DECIDES; UNKNOWN (reason): UNKNOWN. " +
-            "verdict: SMALLER (< S; number to text, Forms number: < chars S needs (+ point, scale; a minus sign not " +
-            "counted)), MASKED (fits; maskDigits < S), FITS (>= S, or SUBSTR keeps fit), UNKNOWN, verdictReason " +
-            "UNIT_MISMATCH (< 4 bytes/CHAR), OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (text to number). source: " +
-            "SELECT_INTO, FETCH, RETURNING, ASSIGNMENT, OUT_ARGUMENT, IN_ARGUMENT (argumentOf, routine; callCount, one at " +
-            "callPath:callLine), RETURNED (callCount), BLOCK_QUERY (Forms item, no line). line (where it lands), " +
-            "shownLine (argument, column, target), code, shownCode (Forms unit, line). declaredType, length, unit (BYTE, " +
-            "CHAR, DIGITS), unitSource (WRITTEN; COMPILED: unitCompiledIn; OPTION: unwritten, optionUnit), comparedSize, " +
-            "comparedUnit, functions (outer first; SUBSTR: kept, keptUnit), concatenated (in ||; room left). optionUnit " +
-            "(bare length's unit), optionSized (places it sizes)."
+        "Where a column's value lands in PL/SQL: needs a COLUMN key. Row: variable, parameter, field, Forms item, global " +
+            "taking it: placeClass, verdict vs S (size, else the column's; number: integer digits), CUT: fits, but SUBSTR, " +
+            "LPAD, RPAD cuts S silently; fitsUpTo: largest S taken whole (none: S moot). Rows by verdict, file, line; " +
+            "viaView; counts by verdict, fitsUpTo; parents: columns its foreign keys reference (type; grow too). group_by " +
+            "TARGET, FILE, VERDICT, COLUMN (read): groups (values, count), totalGroups. placeClass (its verdicts): FIXED_SIZE " +
+            "(length, precision, PLS_INTEGER; Forms number: Maximum Length): SMALLER, MASKED, FITS, UNKNOWN, OWN_SIZE (no S); " +
+            "ANCHORED_ELSEWHERE (other column's %TYPE, typeSource): its size vs S (none: FITS), FOLLOWS in growing (together: " +
+            "find_written_columns' set, this column, places too: alsoReads, sharedPlaces, together); NO_SIZE (NUMBER, CLOB, " +
+            "DATE): FITS; ANCHORED_TO_COLUMN (%TYPE, %ROWTYPE, cursor record): FOLLOWS; CALLER_DECIDES (OUT, IN OUT, no size: " +
+            "callers' arguments: rows; callersNotFollowed FORMS_CODE: a call binds none; find_usages on its container): same; " +
+            "UNKNOWN (reason): UNKNOWN. verdict: SMALLER (< S; number to text, Forms number: < chars S needs (+ point, scale; " +
+            "a minus sign not counted)), MASKED (fits; maskDigits < S), FITS (>= S, or what lands), UNKNOWN, verdictReason " +
+            "UNIT_MISMATCH (< 4 bytes/CHAR), OTHER_COLUMN_UNKNOWN, NO_LENGTH, OTHER_KIND (text to number), " +
+            "LENGTH_NOT_LITERAL. source: SELECT_INTO, FETCH, RETURNING, ASSIGNMENT, OUT_ARGUMENT, IN_ARGUMENT (argumentOf, " +
+            "routine; callCount, one: callPath:callLine), RETURNED (callCount), BLOCK_QUERY (Forms item, no line). line " +
+            "(target), shownLine (argument, column, target), code, shownCode (Forms unit, line). declaredType, length, unit " +
+            "(BYTE, CHAR, DIGITS), unitSource (WRITTEN; COMPILED: unitCompiledIn; OPTION: unwritten, optionUnit), " +
+            "comparedSize, comparedUnit, functions (outer first; SUBSTR: kept, keptUnit; pad: exactLength), concatenated (||; " +
+            "room left). optionUnit (bare length's unit), optionSized (places it sizes)."
 
     const val KEY_LOOKUPS =
         "What breaks if a table's key stops being unique: needs the key of a TABLE or VIEW; columns, K, default to " +

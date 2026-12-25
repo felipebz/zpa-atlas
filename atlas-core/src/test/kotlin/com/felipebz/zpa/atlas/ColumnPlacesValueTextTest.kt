@@ -120,7 +120,7 @@ class ColumnPlacesValueTextTest {
             .map { it.substringBefore(" ") + " " + it.substringAfter(": ").substringBefore(" ") }).containsExactly(
             "EXPRESSION_NVL_DECODE_CONDITION: 1",                    // v4: the DECODE only compares code
             "EXPRESSION_NVL_OTHER_ARITHMETIC: 2",                    // v17: the + around max(order_id), not MAX; v11's subquery
-            "EXPRESSION_NVL_OTHER_LPAD: 1",                          // v13
+            "EXPRESSION_NVL_OTHER_INITCAP: 1",                       // v13
             "EXPRESSION_NVL_TO_CHAR: 4",                             // v2, v8, v15 (through UPPER), v16 (through an inner NVL)
             "EXPRESSION_SEVERAL_COLUMNS_OTHER_GREATEST: 1",          // m3
             "RETURNED_EXPRESSION_NVL_OTHER_COMPARISON: 1"            // ok: code_of's result compared
@@ -267,14 +267,14 @@ class ColumnPlacesValueTextTest {
               begin
                 l := fmt_code(p_code);
                 l := m(p_code);
-                l := lpad(p_code, 30);
+                l := initcap(p_code);
               end;
             end;
             /
             create or replace procedure show_names is
               l varchar2(30);
             begin
-              select fmt_code(code), lpad(code, 30) into l, l from orders where rownum = 1;
+              select fmt_code(code), initcap(code) into l, l from orders where rownum = 1;
               for r in (select code from orders) loop
                 pk_names.take(r.code);
               end loop;
@@ -287,9 +287,9 @@ class ColumnPlacesValueTextTest {
         assertThat(Fixture.query(db, "SELECT message FROM coverage_note WHERE kind = 'COLUMN_VALUE_NOT_FOLLOWED' ORDER BY message")
             .map { it.substringBefore(" ", "") + " " + it.substringAfter(": ").substringBefore(" ") }).containsExactly(
             "ARGUMENT_EXPRESSION_OTHER_ELEMENT: 1",
-            "ARGUMENT_EXPRESSION_OTHER_LPAD: 1",
+            "ARGUMENT_EXPRESSION_OTHER_INITCAP: 1",
             "ARGUMENT_EXPRESSION_OTHER_ROUTINE: 1",
-            "EXPRESSION_OTHER_LPAD: 1",
+            "EXPRESSION_OTHER_INITCAP: 1",
             "EXPRESSION_OTHER_ROUTINE: 1"
         )
     }
@@ -663,7 +663,7 @@ class ColumnPlacesValueTextTest {
                 select nvl(amount, 0) into v10 from orders where order_id = p_id;
                 select nvl(trim(code), (select max(code) from order_notes)) into v11 from orders where order_id = p_id;
                 select nvl2(code, note, 'x') into v12 from orders where order_id = p_id;
-                select nvl(lpad(code, 10), 'x') into v13 from orders where order_id = p_id;
+                select nvl(initcap(code), 'x') into v13 from orders where order_id = p_id;
                 select coalesce(lower(code), 'x') into v14 from orders where order_id = p_id;
                 select nvl(upper(to_char(order_id)), 'x') into v15 from orders where order_id = p_id;
                 select nvl(nvl(to_char(order_id), 'a'), 'b') into v16 from orders where order_id = p_id;

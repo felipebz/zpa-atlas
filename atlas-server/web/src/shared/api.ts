@@ -562,10 +562,10 @@ export interface ParentColumn {
 export type PlaceClass = "FIXED_SIZE" | "UNKNOWN" | "CALLER_DECIDES" | "ANCHORED_ELSEWHERE" | "NO_SIZE" | "ANCHORED_TO_COLUMN";
 
 /**
- * What a place's target means for a size S of the column: smaller than S, decided by each caller (an `OUT` parameter),
+ * What a place's target means for a size S of the column: smaller than S, taking a value cut on the way without an error, decided by each caller (an `OUT` parameter),
  * not known, holds S, follows the column (`%TYPE`), or a size of its own when S is not known.
  */
-export type Verdict = "SMALLER" | "MASKED" | "CALLER_DECIDES" | "UNKNOWN" | "FITS" | "FOLLOWS" | "OWN_SIZE";
+export type Verdict = "SMALLER" | "CUT" | "MASKED" | "CALLER_DECIDES" | "UNKNOWN" | "FITS" | "FOLLOWS" | "OWN_SIZE";
 
 /** What a size counts: bytes, characters, or a number's digits before the point. */
 export type SizeUnit = "BYTE" | "CHAR" | "DIGITS";
@@ -630,10 +630,10 @@ export interface ColumnPlace {
   reason: string | null;
   /** What the target means for the size compared. */
   verdict: Verdict;
-  /** The largest size S at which the place fits: FITS up to it; null when the verdict does not depend on S. */
+  /** The largest size S at which the place takes the whole value: FITS or FOLLOWS up to it; null when the verdict does not depend on S. */
   fitsUpTo: number | null;
   /** Why the verdict is UNKNOWN when the target's declaration is known: a unit, a length or a kind that does not compare. */
-  verdictReason: "UNIT_MISMATCH" | "OTHER_COLUMN_UNKNOWN" | "NO_LENGTH" | "OTHER_KIND" | null;
+  verdictReason: "UNIT_MISMATCH" | "OTHER_COLUMN_UNKNOWN" | "NO_LENGTH" | "OTHER_KIND" | "LENGTH_NOT_LITERAL" | null;
   /** The size compared: the target's own, or the other column's for ANCHORED_ELSEWHERE. */
   comparedSize: number | null;
   comparedUnit: SizeUnit | null;
@@ -646,6 +646,8 @@ export interface ColumnPlace {
   /** Through SUBSTR or SUBSTRB: the most of the value they keep, in keptUnit, which the size is compared with too. */
   kept?: number | null;
   keptUnit?: "CHAR" | "BYTE" | null;
+  /** Through LPAD or RPAD: the characters every value has, which the size is compared with alone. */
+  exactLength?: number | null;
   /** The line of code the row shows (the call's argument for a parameter, else where its statement reads the column, else the target), with the piece to mark. */
   shown: PlaceLine | null;
   /** In a Forms module, the code [line] is in and its line there; null elsewhere. */

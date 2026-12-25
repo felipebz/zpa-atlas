@@ -53,8 +53,9 @@ enum class NotFollowed { TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND, CALL_NOT_RESOLVED
  *
  * [sure] when at least one of those writes is; else [doubts] ([LinkDoubt]), with the [functions] the value goes
  * through, outer first, and whether it is [concatenated]. Against a size `S` of [from]'s value: [verdict] (`FITS`,
- * `SMALLER`, `UNKNOWN` with [verdictReason]; `FOLLOWS` for a column of the set that grows with [from]), and [room]
- * for a concatenated value that fits. [again] for a column a link
+ * `SMALLER`, `CUT`, `UNKNOWN` with [verdictReason]; `FOLLOWS` for a column of the set that grows with [from]), and [room]
+ * for a concatenated value that fits; the worst verdict, and what the value goes through there, when what lands differs
+ * among the writes. [again] for a column a link
  * reached at an earlier hop (or the column asked about), not followed on from there.
  */
 @Serializable
@@ -118,7 +119,7 @@ data class WriteCount(val writes: Int, val sure: Int)
 
 /**
  * A group of written columns: its [values], one per dimension; [count] its rows; [writes] the writes they gather;
- * [sure] when at least one of those writes is, as a row is; [verdict] the worst of its rows' (`SMALLER`, then `UNKNOWN`, `FITS`,
+ * [sure] when at least one of those writes is, as a row is; [verdict] the worst of its rows' (`SMALLER`, then `UNKNOWN`, `CUT`, `FITS`,
  * `FOLLOWS`).
  */
 @Serializable
@@ -143,8 +144,11 @@ data class WrittenColumnGroupsPage(
     val notFollowed: List<Count>
 )
 
-private val VERDICT_ORDER = listOf("SMALLER", "UNKNOWN", "FITS", "FOLLOWS")
+private val VERDICT_ORDER = listOf("SMALLER", "UNKNOWN", "CUT", "FITS", "FOLLOWS")
 
 /** The worst of [verdicts], in [VERDICT_ORDER]; null when there is none. */
 internal fun worstVerdict(verdicts: List<String?>): String? =
-    verdicts.filterNotNull().minByOrNull { VERDICT_ORDER.indexOf(it).let { i -> if (i < 0) VERDICT_ORDER.size else i } }
+    verdicts.filterNotNull().minByOrNull(::verdictRank)
+
+/** Where [verdict] stands in [VERDICT_ORDER], the worst first; last when it is not there. */
+internal fun verdictRank(verdict: String): Int = VERDICT_ORDER.indexOf(verdict).let { if (it < 0) VERDICT_ORDER.size else it }

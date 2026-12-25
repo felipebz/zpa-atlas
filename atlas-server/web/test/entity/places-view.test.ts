@@ -70,8 +70,8 @@ const COLUMN = { datatype: "VARCHAR2", length: 10, unit: "BYTE" as const, scale:
 
 describe("verdict buttons", () => {
   it("lists the verdicts in the page's order, FOLLOWS off by default", () => {
-    expect(VERDICTS).toEqual(["SMALLER", "MASKED", "CALLER_DECIDES", "UNKNOWN", "FITS", "FOLLOWS", "OWN_SIZE"]);
-    expect(DEFAULT_VERDICTS).toEqual(["SMALLER", "MASKED", "CALLER_DECIDES", "UNKNOWN", "FITS", "OWN_SIZE"]);
+    expect(VERDICTS).toEqual(["SMALLER", "CUT", "MASKED", "CALLER_DECIDES", "UNKNOWN", "FITS", "FOLLOWS", "OWN_SIZE"]);
+    expect(DEFAULT_VERDICTS).toEqual(["SMALLER", "CUT", "MASKED", "CALLER_DECIDES", "UNKNOWN", "FITS", "OWN_SIZE"]);
   });
 
   it("orders the counts and says each in words with the size compared", () => {
@@ -87,22 +87,24 @@ describe("verdict buttons", () => {
 
   it("says every verdict in both languages", () => {
     expect(VERDICTS.map(v => verdictLabel(say, v, 10)))
-      .toEqual(["smaller than 10", "mask under 10", "caller decides", "not known", "fits", "follows the column", "own size"]);
+      .toEqual(["smaller than 10", "cut above 10", "mask under 10", "caller decides", "not known", "fits", "follows the column", "own size"]);
     expect(VERDICTS.map(v => verdictLabel(sayPt, v, 10)))
-      .toEqual(["menor que 10", "máscara abaixo de 10", "quem chama decide", "não se sabe", "cabe", "segue a coluna", "tamanho próprio"]);
+      .toEqual(["menor que 10", "cortado acima de 10", "máscara abaixo de 10", "quem chama decide", "não se sabe", "cabe", "segue a coluna", "tamanho próprio"]);
     expect(verdictLabel(say, "SMALLER", null)).toBe("smaller than ?");
   });
 
-  it("gives each verdict a tooltip: the class's meaning, or its own words for SMALLER, MASKED and FITS", () => {
+  it("gives each verdict a tooltip: the class's meaning, or its own words for SMALLER, CUT, MASKED and FITS", () => {
     expect(verdictTitle(say, "FOLLOWS", 10)).toBe(en["places.classTitle.ANCHORED_TO_COLUMN"]);
     expect(verdictTitle(say, "CALLER_DECIDES", 10)).toBe(en["places.classTitle.CALLER_DECIDES"]);
     expect(verdictTitle(say, "UNKNOWN", 10)).toBe(en["places.classTitle.UNKNOWN"]);
     expect(verdictTitle(say, "OWN_SIZE", null)).toBe(en["places.classTitle.FIXED_SIZE"]);
     expect(verdictTitle(say, "SMALLER", 10)).toBe("Has a size of its own smaller than 10: a longer value does not fit.");
     expect(verdictTitle(say, "MASKED", 8)).toBe("A Forms number item that holds a value of 8, but whose format mask shows fewer digits: Forms shows it as ######.");
-    expect(verdictTitle(say, "FITS", 10)).toBe("Takes a value of 10: a size of 10 or more, no size limit, or room for all that SUBSTR keeps of the value.");
+    expect(verdictTitle(say, "FITS", 10)).toBe("Takes a value of 10: a size of 10 or more, or no size limit.");
     expect(verdictTitle(sayPt, "FITS", 10))
-      .toBe("Recebe um valor de 10: tamanho 10 ou maior, sem limite de tamanho, ou espaço para tudo o que o SUBSTR deixa do valor.");
+      .toBe("Recebe um valor de 10: tamanho 10 ou maior, ou sem limite de tamanho.");
+    expect(verdictTitle(say, "CUT", 20)).toBe("Takes the value, but SUBSTR, LPAD or RPAD cuts a value of 20 without an error: the rest is lost.");
+    expect(verdictTitle(sayPt, "CUT", 20)).toBe("Recebe o valor, mas o SUBSTR, o LPAD ou o RPAD corta um valor de 20 sem erro: o resto se perde.");
   });
 });
 
@@ -313,6 +315,30 @@ describe("functionsText", () => {
     expect(placeDetail(say, s1, 20).flatMap(line => line.parts)).toContainEqual({ text: "through SUBSTR(…): at most 5 characters of the value" });
     expect(functionsText(say, s1, 4)).toBe("through SUBSTR(…)");
   });
+
+  // r1 reads rpad(code, 10), r9 rpad(substr(code, 1, 3), 10), r11 nvl(rpad(code, 10), 'none').
+  it("says the length LPAD or RPAD gives every value, whatever the size compared or a SUBSTR inside", () => {
+    const r1 = place({ targetWritten: "r1", functions: ["RPAD"], exactLength: 10, verdict: "CUT" });
+    const r9 = place({ targetWritten: "r9", functions: ["RPAD", "SUBSTR"], exactLength: 10, verdict: "CUT" });
+    const r11 = place({ targetWritten: "r11", functions: ["NVL", "RPAD"], exactLength: 10, verdict: "CUT" });
+    expect(functionsText(say, r1, 20)).toBe("through RPAD(…): exactly 10 characters");
+    expect(functionsText(sayPt, r1, 20)).toBe("por RPAD(…): exatamente 10 caracteres");
+    expect(functionsText(say, r1, 4)).toBe("through RPAD(…): exactly 10 characters");
+    expect(functionsText(say, r9, 20)).toBe("through RPAD(SUBSTR(…)): exactly 10 characters");
+    expect(functionsText(sayPt, r9, 20)).toBe("por RPAD(SUBSTR(…)): exatamente 10 caracteres");
+    expect(functionsText(say, r11, 20)).toBe("through NVL(RPAD(…)): another argument may be read instead, and exactly 10 characters");
+    expect(functionsText(sayPt, r11, 20)).toBe("por NVL(RPAD(…)): pode ser lido outro argumento no lugar, e exatamente 10 caracteres");
+  });
+
+  it("shows a cut value's target by its size, or as following the column", () => {
+    expect(sizeShown(say, place({ verdict: "CUT", comparedSize: 10 }), 20, "CHAR")).toEqual({ text: "10", fill: 0.5 });
+    expect(sizeShown(say, place({ verdict: "CUT", placeClass: "ANCHORED_TO_COLUMN", comparedSize: null, comparedUnit: null }), 20, "CHAR")).toEqual({ text: "%TYPE", fill: null });
+  });
+
+  it("says SUBSTRB's bytes are what does not compare when the target counts none", () => {
+    const cut = place({ verdict: "UNKNOWN", verdictReason: "UNIT_MISMATCH", comparedSize: null, comparedUnit: null, functions: ["SUBSTRB"] });
+    expect(placeDetail(say, cut, 20).flatMap(line => line.parts)).toContainEqual({ text: "the column counts characters, SUBSTRB cuts by bytes" });
+  });
 });
 
 describe("parameterText", () => {
@@ -375,7 +401,7 @@ describe("reasons and calls", () => {
     expect(verdictReasonText(sayPt, "UNIT_MISMATCH")).toBe("a coluna conta caracteres, o destino conta bytes");
     expect(verdictReasonText(say, "OTHER_COLUMN_UNKNOWN")).toBe("the other column's size is not known");
     expect(verdictReasonText(sayPt, "OTHER_COLUMN_UNKNOWN")).toBe("o tamanho da outra coluna não é conhecido");
-    for (const reason of ["NO_LENGTH", "OTHER_KIND"]) {
+    for (const reason of ["NO_LENGTH", "OTHER_KIND", "LENGTH_NOT_LITERAL"]) {
       expect(verdictReasonText(say, reason)).not.toBe(reason);
       expect(verdictReasonText(sayPt, reason)).not.toBe(reason);
     }

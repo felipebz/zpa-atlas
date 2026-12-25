@@ -428,6 +428,7 @@ export default {
   "places.empty": "Nenhum lugar com esses filtros.",
   "places.verdicts": "Lugares a listar",
   "places.verdict.SMALLER": "menor que {size}",
+  "places.verdict.CUT": "cortado acima de {size}",
   "places.verdict.MASKED": "máscara abaixo de {size}",
   "places.verdict.CALLER_DECIDES": "quem chama decide",
   "places.verdict.UNKNOWN": "não se sabe",
@@ -435,8 +436,9 @@ export default {
   "places.verdict.FOLLOWS": "segue a coluna",
   "places.verdict.OWN_SIZE": "tamanho próprio",
   "places.verdictTitle.SMALLER": "Tem tamanho próprio menor que {size}: um valor mais longo não cabe.",
+  "places.verdictTitle.CUT": "Recebe o valor, mas o SUBSTR, o LPAD ou o RPAD corta um valor de {size} sem erro: o resto se perde.",
   "places.verdictTitle.MASKED": "Um item numérico do Forms que recebe um valor de {size}, mas cuja máscara de formato mostra menos dígitos: o Forms o mostra como ######.",
-  "places.verdictTitle.FITS": "Recebe um valor de {size}: tamanho {size} ou maior, sem limite de tamanho, ou espaço para tudo o que o SUBSTR deixa do valor.",
+  "places.verdictTitle.FITS": "Recebe um valor de {size}: tamanho {size} ou maior, ou sem limite de tamanho.",
   "places.classTitle.FIXED_SIZE": "Tem tamanho ou precisão próprios.",
   "places.classTitle.UNKNOWN": "O índice não soube dizer o tipo ou o tamanho do destino.",
   "places.classTitle.CALLER_DECIDES": "Um parâmetro OUT ou IN OUT cujo tipo não tem tamanho próprio: o valor vai para o argumento de cada chamada, cuja declaração decide o tipo e o tamanho.",
@@ -445,6 +447,8 @@ export default {
   "places.verdictReason.OTHER_COLUMN_UNKNOWN": "o tamanho da outra coluna não é conhecido",
   "places.verdictReason.NO_LENGTH": "o seu tipo não tem um tamanho a comparar",
   "places.verdictReason.OTHER_KIND": "os dígitos de um texto não são conhecidos, para um destino numérico",
+  "places.verdictReason.LENGTH_NOT_LITERAL": "o LPAD ou o RPAD dá ao valor um tamanho que não é um literal",
+  "places.verdictReason.CUT_UNIT_MISMATCH": "a coluna conta caracteres, o SUBSTRB corta por bytes",
   "places.maskDigits": "sua máscara de formato mostra {digits} dígitos antes do separador decimal",
   "places.compare": "Comparar com",
   "places.compareUnit.BYTE": "bytes",
@@ -500,6 +504,15 @@ export default {
   "places.functionsOther": "por {functions}: pode ser lido outro argumento no lugar",
   "places.functionsLength": "por {functions}: o valor pode mudar de tamanho",
   "places.functionsOtherLength": "por {functions}: pode ser lido outro argumento no lugar, e o valor pode mudar de tamanho",
+  "places.functionsExact": {
+    "=0": "por {functions}: exatamente {count} caracteres", one: "por {functions}: exatamente {count} caractere",
+    other: "por {functions}: exatamente {count} caracteres"
+  },
+  "places.functionsOtherExact": {
+    "=0": "por {functions}: pode ser lido outro argumento no lugar, e exatamente {count} caracteres",
+    one: "por {functions}: pode ser lido outro argumento no lugar, e exatamente {count} caractere",
+    other: "por {functions}: pode ser lido outro argumento no lugar, e exatamente {count} caracteres"
+  },
   "places.functionsKept.CHAR": {
     "=0": "por {functions}: no máximo {count} caracteres do valor", one: "por {functions}: no máximo {count} caractere do valor",
     other: "por {functions}: no máximo {count} caracteres do valor"

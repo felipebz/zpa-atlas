@@ -108,6 +108,7 @@ internal object WrittenValues {
         is ColumnValues.Rows -> values.of(position).mapIndexed { index, node ->
             val value = ExpressionValues.of(node, context::hasHoles)
             state.nameValue(node, value, context)
+            if (value.kind == ValueKind.EXPRESSION && context.dynamic == null) state.writtenExpressions[spanOf(node)] = node
             WrittenValueFact(index + 1, value.kind, value.value, spanOf(node))
         }
         is ColumnValues.None -> {

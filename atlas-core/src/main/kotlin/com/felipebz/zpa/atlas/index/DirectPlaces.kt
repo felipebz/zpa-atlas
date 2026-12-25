@@ -379,9 +379,9 @@ internal class DirectPlaces(private val types: PlaceTypes, private val lengths: 
         /**
          * The functions as a place row tells them: those a value went through, outer first, without the concatenations,
          * and whether there was one. Chains that differ only in where a concatenation is (`||,TRIM` and `TRIM,||`, after a
-         * cycle that mixes them) are the same row.
+         * cycle that mixes them) are the same row, as those that differ only in what a trim with no padding inside takes off.
          */
-        fun written(functions: List<String>) = functions.filter { it != CONCATENATED } to (CONCATENATED in functions)
+        fun written(functions: List<String>) = ValueLengths.withoutIdleTrims(functions.filter { it != CONCATENATED }) to (CONCATENATED in functions)
 
         /** [functions] as the row tells them ([written]), as a list: the concatenation, if any, last. */
         private fun rowFunctions(functions: List<String>) =

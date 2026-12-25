@@ -149,11 +149,14 @@ internal class WrittenColumnsReader(
         }
     }
 
-    /** One link to a written column, its writes gathered ([candidates]). */
+    /** What a value goes through to a written column: the [functions], outer first, whether [concatenated], and what they make of its length. */
+    private class Way(val functions: List<String>, val concatenated: Boolean, val kept: Kept?)
+
+    /** One link to a written column, its writes gathered ([candidates]); [ways] differ in what lands, the row being of the worst. */
     private class Link(
         val from: Long, val column: Long, val via: WrittenVia, val through: Long?, val written: String?, val parameter: Long?, val viaView: Boolean,
-        val writes: Int, val file: Long, val line: Int?, val sure: Boolean, val doubts: List<LinkDoubt>, val functions: List<String>,
-        val concatenated: Boolean, val kept: Kept?, val passedThrough: List<Long> = emptyList(), val files: Map<Long, WriteCount> = emptyMap()
+        val writes: Int, val file: Long, val line: Int?, val sure: Boolean, val doubts: List<LinkDoubt>, val ways: List<Way>,
+        val passedThrough: List<Long> = emptyList(), val files: Map<Long, WriteCount> = emptyMap()
     )
 
     /** A place of the column: its target and field, and what the value goes through on the way. */
@@ -236,11 +239,12 @@ internal class WrittenColumnsReader(
         private fun link(group: List<Candidate>): Link {
             val first = group.minWith(compareBy<Candidate>({ path(it.file) }, { it.line ?: 0 }))
             val sure = group.filter { it.doubts.isEmpty() }
-            val shown = sure.firstOrNull() ?: group.first()
+            val lands = sure.ifEmpty { group }.distinctBy { it.kept }
+            val ways = if (lands.size > 1) lands.map { Way(it.functions, it.concatenated, it.kept) }
+                else listOf(Way(group.firstNotNullOfOrNull { it.functions.takeIf { f -> f.isNotEmpty() } }.orEmpty(), group.any { it.concatenated }, lands.single().kept))
             return Link(from, first.column, first.via, first.through, first.written, first.parameter, first.viaView, group.size, first.file, first.line,
                 sure.isNotEmpty(), if (sure.isNotEmpty()) emptyList() else group.flatMap { it.doubts }.distinct().sorted(),
-                group.firstNotNullOfOrNull { it.functions.takeIf { f -> f.isNotEmpty() } }.orEmpty(), group.any { it.concatenated }, shown.kept,
-                first.passedThrough, group.groupBy { it.file }.mapValues { (_, writes) -> WriteCount(writes.size, writes.count { it.doubts.isEmpty() }) })
+                ways, first.passedThrough, group.groupBy { it.file }.mapValues { (_, writes) -> WriteCount(writes.size, writes.count { it.doubts.isEmpty() }) })
         }
     }
 
@@ -460,8 +464,22 @@ internal class WrittenColumnsReader(
     }
 
     /**
+     * What a read inside a written expression goes through ([expressions]), [trims] the trim of blanks among it. Told only
+     * of a value that some function gives another length, in the expression or on the way to the target read.
+     */
+    private class Around(val functions: List<String>, val concatenated: Boolean, val trims: String?, val kept: Kept?) {
+        /** What the value goes through to land in the column: [place]'s functions, then these. */
+        fun over(place: Place): Triple<List<String>, Boolean, Kept?> =
+            if (kept == null && place.kept == null) Triple(place.functions, place.concatenated, null)
+            else Triple(functions + place.functions, concatenated || place.concatenated,
+                (kept ?: Kept.NOTHING).after(place.kept, functions.any { it == "REPLACE" || it == "REGEXP_REPLACE" }, trims))
+    }
+
+    /**
      * The expressions written to a column in the statement that reads, inside them, the column or a target it is read
      * into; a record's field read there links the column of that field alone, and the whole record read there none.
+     * A read through a function that gives the value another length (`rpad(code, 10)`), or of a target that holds one
+     * (`upper(v)` of a `v` read through `substr`), says what lands, as a place does.
      * A read whose field the index cannot tell (an element's field, `l(i).f`, inside an expression) of a target the
      * column is read into field by field links none, and is counted in [notFollowed].
      */
@@ -470,24 +488,32 @@ internal class WrittenColumnsReader(
         notFollowed: MutableMap<String, Long>, viaView: (Long) -> Boolean
     ): List<Candidate> = (viewed + targets).toList().chunked(CHUNK).flatMap { chunk ->
         connection.query(
-            """SELECT r.entity_id, w.occurrence_id, w.row_number, o.entity_id, o.file_id, w.start_line, e.key, r.written
+            """SELECT r.entity_id, w.occurrence_id, w.row_number, o.entity_id, o.file_id, w.start_line, e.key, r.written, v.functions, v.concatenated, v.trims, ${Kept.columns("v")}
                FROM occurrence r JOIN entity e ON e.id = r.entity_id JOIN sql_statement s ON s.id = r.statement_id
                JOIN occurrence o ON o.file_id = r.file_id AND o.start_line BETWEEN s.start_line AND s.end_line AND o.statement_id = r.statement_id AND o.id <> r.id
                JOIN written_value w ON w.occurrence_id = o.id AND w.value_kind = 'EXPRESSION'
+               LEFT JOIN written_value_read v ON v.occurrence_id = w.occurrence_id AND v.row_number = w.row_number
+                 AND (v.start_line < r.start_line OR v.start_line = r.start_line AND v.start_col <= r.start_col)
+                 AND (v.end_line > r.end_line OR v.end_line = r.end_line AND v.end_col >= r.end_col)
                WHERE r.entity_id IN (${marks(chunk)}) AND instr(',' || r.roles || ',', ',READ,') > 0
                  AND (w.start_line < r.start_line OR w.start_line = r.start_line AND w.start_col <= r.start_col)
                  AND (w.end_line > r.end_line OR w.end_line = r.end_line AND w.end_col >= r.end_col)""", chunk
         ) { rs ->
-            Value(rs.getLong(2), rs.getInt(3), "EXPRESSION", null, rs.getLong(1), fieldRead(rs.getString(7), rs.getString(8)), null, rs.getLong(4), rs.getLong(5), rs.getInt(6))
-        }.flatMap { value ->
+            Value(rs.getLong(2), rs.getInt(3), "EXPRESSION", null, rs.getLong(1), fieldRead(rs.getString(7), rs.getString(8)), null, rs.getLong(4), rs.getLong(5), rs.getInt(6)) to
+                rs.getObject(10)?.let { Around(rs.getString(9)?.split(',').orEmpty(), rs.getInt(10) == 1, rs.getString(11), Kept.read(rs, 12)) }
+        }.flatMap { (value, around) ->
             val read = value.entity!!
-            if (read in viewed) listOf(Candidate(value.occurrence to value.row, value.column, value.file, value.line, WrittenVia.SAME_STATEMENT, null, null, null,
-                viaView(read), setOf(LinkDoubt.EXPRESSION), emptyList(), false, null))
+            if (read in viewed) {
+                val resized = around?.takeIf { it.kept != null }
+                listOf(Candidate(value.occurrence to value.row, value.column, value.file, value.line, WrittenVia.SAME_STATEMENT, null, null, null,
+                    viaView(read), setOf(LinkDoubt.EXPRESSION), resized?.functions.orEmpty(), resized?.concatenated == true, resized?.kept))
+            }
             else byTarget[read].orEmpty().also { places ->
                 if (value.field == null && places.none { it.field == null }) notFollowed.mergeCount(NotFollowed.FIELD_NOT_KNOWN, 1)
             }.filter { it.field == value.field }.map { place ->
+                val (functions, concatenated, kept) = around?.over(place) ?: Triple(place.functions, place.concatenated, null)
                 Candidate(value.occurrence to value.row, value.column, value.file, value.line, WrittenVia.TARGET, read, null, null, viaView(place.column),
-                    doubtsOf(place, doubts) + LinkDoubt.EXPRESSION, place.functions, place.concatenated, null)
+                    doubtsOf(place, doubts) + LinkDoubt.EXPRESSION, functions, concatenated, kept)
             }
         }
     }
@@ -540,12 +566,11 @@ internal class WrittenColumnsReader(
 
     private fun places(columns: Set<Long>): List<Place> = columns.toList().chunked(CHUNK).flatMap { chunk ->
         connection.query(
-            """SELECT p.column_id, p.target_entity_id, t.key, t.kind, p.field, p.class, p.functions, p.concatenated, p.kept_length, p.kept_unit, p.skipped, p.skipped_unit, p.parameter_mode
+            """SELECT p.column_id, p.target_entity_id, t.key, t.kind, p.field, p.class, p.functions, p.concatenated, p.parameter_mode, ${Kept.columns("p")}
                FROM column_place p LEFT JOIN entity t ON t.id = p.target_entity_id WHERE p.column_id IN (${marks(chunk)})""", chunk
         ) { rs ->
-            val kept = Kept(longOrNull(rs, 9)?.toInt(), rs.getString(10), longOrNull(rs, 11)?.toInt(), rs.getString(12)).takeIf { it.length != null || it.skipped != null }
             Place(rs.getLong(1), longOrNull(rs, 2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6),
-                rs.getString(7)?.split(',').orEmpty(), rs.getInt(8) == 1, kept, rs.getString(13) != null)
+                rs.getString(7)?.split(',').orEmpty(), rs.getInt(8) == 1, Kept.read(rs, 10), rs.getString(9) != null)
         }
     }
 
@@ -575,12 +600,12 @@ internal class WrittenColumnsReader(
     private fun row(link: Link, hop: Int, again: Boolean, datatype: String?, against: Against, grows: Boolean): WrittenColumn {
         val size = PlaceVerdicts.size(datatype, optionUnit)
         val placeClass = placeClass(size, grows)
-        val limit = PlaceVerdicts.limit(link.kept, against.size, against.unit).takeIf { placeClass == "FIXED_SIZE" }
-        val decided = PlaceVerdicts.decide(placeClass, OwnSize(size?.length, size?.unit), null, against.copy(limit = limit), link.concatenated)
+        val (way, decided) = link.ways.map { it to PlaceVerdicts.decide(placeClass, OwnSize(size?.length, size?.unit), null, against.copy(kept = it.kept), it.concatenated) }
+            .minBy { (_, decided) -> verdictRank(decided.verdict.name) }
         return WrittenColumn(
             entity(link.column), ColumnSize(size?.datatype, size?.length, size?.unit, size?.scale), entity(link.from), hop, link.via.name,
             link.through?.let(::entity), link.written, link.parameter?.let(::entity), path(link.file), link.line, link.writes, link.viaView, link.sure,
-            link.doubts.map { it.name }, link.functions, link.concatenated, decided.verdict.name, decided.reason?.name, decided.room, again,
+            link.doubts.map { it.name }, way.functions, way.concatenated, decided.verdict.name, decided.reason?.name, decided.room, again,
             link.passedThrough.map(::entity).ifEmpty { null }
         )
     }

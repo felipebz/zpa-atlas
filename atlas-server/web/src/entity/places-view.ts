@@ -17,7 +17,7 @@ import {codeUnitName} from "../forms/forms-view";
 import type {Params, Say} from "../shared/i18n-format";
 
 /** The verdicts in the order the page shows their buttons (OWN_SIZE only comes when the size compared is not known). */
-export const VERDICTS: readonly Verdict[] = ["SMALLER", "MASKED", "CALLER_DECIDES", "UNKNOWN", "FITS", "FOLLOWS", "OWN_SIZE"];
+export const VERDICTS: readonly Verdict[] = ["SMALLER", "CUT", "MASKED", "CALLER_DECIDES", "UNKNOWN", "FITS", "FOLLOWS", "OWN_SIZE"];
 
 /** The verdicts listed until the reader says otherwise: all but the targets that follow the column. */
 export const DEFAULT_VERDICTS: readonly Verdict[] = VERDICTS.filter(v => v !== "FOLLOWS");
@@ -46,12 +46,12 @@ export const verdictLabel = (say: Say, verdict: string, size: number | null) =>
 
 /** The class whose meaning a verdict's button says as its tooltip. */
 const VERDICT_CLASSES: Record<Verdict, string> = {
-  SMALLER: "FIXED_SIZE", MASKED: "FIXED_SIZE", CALLER_DECIDES: "CALLER_DECIDES", UNKNOWN: "UNKNOWN", FITS: "FIXED_SIZE", FOLLOWS: "ANCHORED_TO_COLUMN", OWN_SIZE: "FIXED_SIZE"
+  SMALLER: "FIXED_SIZE", CUT: "FIXED_SIZE", MASKED: "FIXED_SIZE", CALLER_DECIDES: "CALLER_DECIDES", UNKNOWN: "UNKNOWN", FITS: "FIXED_SIZE", FOLLOWS: "ANCHORED_TO_COLUMN", OWN_SIZE: "FIXED_SIZE"
 };
 
-/** What a verdict means, for its button's tooltip: SMALLER, MASKED and FITS their own words with [size], the others their class's. */
+/** What a verdict means, for its button's tooltip: SMALLER, CUT, MASKED and FITS their own words with [size], the others their class's. */
 export function verdictTitle(say: Say, verdict: string, size: number | null) {
-  if (verdict === "SMALLER" || verdict === "MASKED" || verdict === "FITS") return say("places.verdictTitle." + verdict, { size: size ?? "?" });
+  if (verdict === "SMALLER" || verdict === "CUT" || verdict === "MASKED" || verdict === "FITS") return say("places.verdictTitle." + verdict, { size: size ?? "?" });
   const placeClass = VERDICT_CLASSES[verdict as Verdict];
   return placeClass === undefined ? verdict : classTitle(say, placeClass);
 }
@@ -104,13 +104,13 @@ export function sizeText(say: Say, place: { length: number | null; unit: SizeUni
 
 /**
  * What a row shows of a place's size against the size compared [size] (S): `%TYPE` for a target that follows the
- * column, its mode for an `OUT` parameter, `?` when not known; else the size compared, with its unit only when it is
+ * column (its value cut or not), its mode for an `OUT` parameter, `?` when not known; else the size compared, with its unit only when it is
  * not the column's ([columnUnit]), and how much of S it holds (0 to 1, full at S or more; null when S is not known or
  * the target has no size). A target with no size of its own reads `—`.
  */
-export function sizeShown(say: Say, place: Pick<ColumnPlace, "verdict" | "parameterMode" | "comparedSize" | "comparedUnit" | "maskDigits">,
+export function sizeShown(say: Say, place: Pick<ColumnPlace, "verdict" | "placeClass" | "parameterMode" | "comparedSize" | "comparedUnit" | "maskDigits">,
                           size: number | null, columnUnit: SizeUnit | null): { text: string; fill: number | null; mask?: string } {
-  if (place.verdict === "FOLLOWS") return { text: "%TYPE", fill: null };
+  if (place.verdict === "FOLLOWS" || (place.verdict === "CUT" && place.placeClass === "ANCHORED_TO_COLUMN")) return { text: "%TYPE", fill: null };
   if (place.verdict === "CALLER_DECIDES") return { text: place.parameterMode ?? "OUT", fill: null };
   if (place.verdict === "UNKNOWN") return { text: "?", fill: null };
   if (place.comparedSize === null) return { text: "—", fill: null };
@@ -206,14 +206,16 @@ export function concatenatedText(say: Say, place: Pick<ColumnPlace, "concatenate
 
 /**
  * The value functions a place reads its column through, outer first, in words (`through UPPER(TRIM(…))`); null when read
- * directly. The most `SUBSTR` or `SUBSTRB` keep is said when it is below the size compared [size] (or there is none).
+ * directly. The length `LPAD` or `RPAD` gives every value is said; the most `SUBSTR` or `SUBSTRB` keep, when it is below
+ * the size compared [size] (or there is none).
  */
-export function functionsText(say: Say, place: Pick<ColumnPlace, "functions" | "kept" | "keptUnit">, size: number | null = null): string | null {
+export function functionsText(say: Say, place: Pick<ColumnPlace, "functions" | "kept" | "keptUnit" | "exactLength">, size: number | null = null): string | null {
   if (place.functions.length === 0) return null;
   const functions = place.functions.map(f => f + "(").join("") + "…" + ")".repeat(place.functions.length);
   // NVL, NVL2 and COALESCE may give back another argument; REPLACE and REGEXP_REPLACE take text out or put it in; the
   // others give back the column's value, or it trimmed or in another case; SUBSTR keeps at most a part of it.
   const other = place.functions.some(f => f === "NVL" || f === "NVL2" || f === "COALESCE");
+  if (place.exactLength != null) return say(other ? "places.functionsOtherExact" : "places.functionsExact", { functions, count: place.exactLength });
   const kept = place.kept ?? null;
   if (kept !== null && place.keptUnit && (size === null || kept < size)) {
     return say((other ? "places.functionsOtherKept." : "places.functionsKept.") + place.keptUnit, { functions, count: kept });
@@ -352,7 +354,7 @@ export function rowAt(say: Say, p: Pick<ColumnPlace, "path" | "line" | "shown" |
 
 /**
  * What a place's row leaves out, line by line: the declared type (with an unwritten unit or length), the declaration
- * that decides it, the functions (with what `SUBSTR` keeps below the size compared [size]), the concatenation and the
+ * that decides it, the functions (with the length `LPAD` or `RPAD` gives, or what `SUBSTR` keeps below the size compared [size]), the concatenation and the
  * room it leaves, the function whose result it is, the OUT parameter it is passed for, the parameter it receives and the
  * call that passes the column, what an OUT parameter leaves to its callers, why it is not known, the view read through,
  * and the target's file and line. The group's routine is not said again.
@@ -388,7 +390,11 @@ export function placeDetail(say: Say, p: ColumnPlace, size: number | null = null
   const mode = parameterText(say, p);
   if (mode !== null) lines.push({ parts: [{ text: mode }], className: "uses-gap" });
   if (p.reason !== null) lines.push({ parts: [{ text: reasonText(say, p.reason) }], className: "uses-gap", title: p.reason });
-  if (p.verdictReason !== null) lines.push({ parts: [{ text: verdictReasonText(say, p.verdictReason) }], className: "uses-gap", title: p.verdictReason });
+  // The bytes may be those SUBSTRB cuts by, not the target's.
+  if (p.verdictReason !== null) {
+    const why = p.verdictReason === "UNIT_MISMATCH" && p.comparedUnit !== "BYTE" ? "CUT_UNIT_MISMATCH" : p.verdictReason;
+    lines.push({ parts: [{ text: verdictReasonText(say, why) }], className: "uses-gap", title: p.verdictReason });
+  }
   if (p.maskDigits != null) lines.push({ parts: [{ text: say("places.maskDigits", { digits: p.maskDigits }) }], className: "muted" });
   if (p.viaView) lines.push({ parts: [{ view: p.read }], className: "muted" });
   // On a phone the group's header has no file: the target's file and line, said to be the target's when the row shows

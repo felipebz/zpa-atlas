@@ -137,8 +137,16 @@ data class OccurrenceFact(
     val unvaluedReason: String? = null
 )
 
-/** The value a column write writes in row [row] of its statement, classified as call arguments are. */
-data class WrittenValueFact(val row: Int, val valueKind: ValueKind, val value: String?, val span: SourceSpan, val name: ValueName? = null)
+/**
+ * The value a column write writes in row [row] of its statement, classified as call arguments are; for an `EXPRESSION`,
+ * the names whose value it writes, changed or joined to other text ([reads]).
+ */
+data class WrittenValueFact(
+    val row: Int, val valueKind: ValueKind, val value: String?, val span: SourceSpan, val name: ValueName? = null, val reads: List<WrittenRead> = emptyList()
+)
+
+/** A name read at [span] whose value is written through [functions] (outer first). */
+data class WrittenRead(val span: SourceSpan, val functions: List<String>)
 
 /** One written actual of a call: its 1-based [ordinal], its label when named, and the formal it binds to when proven. */
 data class CallArgumentFact(

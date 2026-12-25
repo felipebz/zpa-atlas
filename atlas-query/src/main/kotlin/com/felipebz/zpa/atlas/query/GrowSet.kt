@@ -16,10 +16,11 @@ import java.sql.Connection
 enum class GrowReason { PARENT, CHILD, WRITTEN }
 
 /**
- * Why a column linked to the set stays out of it: [FITS] it already holds a value of size `S`; [DOUBTS] it is written
- * with the value only with doubts ([WrittenColumn.doubts]) and does not fit; [UNKNOWN] whether it fits is not known.
+ * Why a column linked to the set stays out of it: [FITS] it already holds a value of size `S`; [CUT] a value of size `S`
+ * is cut before it is written there, without an error; [DOUBTS] it is written with the value only with doubts
+ * ([WrittenColumn.doubts]) and does not fit; [UNKNOWN] whether it fits is not known.
  */
-enum class GrowLeftOutWhy { FITS, DOUBTS, UNKNOWN }
+enum class GrowLeftOutWhy { FITS, CUT, DOUBTS, UNKNOWN }
 
 /**
  * A column of the set: [column] with its [type] today (null when the index does not know it), the [round] it joined in (1 for those linked to the column
@@ -180,6 +181,7 @@ internal class GrowSetReader(
         }
         val why = when {
             verdict == Verdict.FITS.name -> GrowLeftOutWhy.FITS
+            verdict == Verdict.CUT.name -> GrowLeftOutWhy.CUT
             !sure -> GrowLeftOutWhy.DOUBTS
             else -> GrowLeftOutWhy.UNKNOWN
         }

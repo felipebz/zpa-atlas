@@ -156,37 +156,37 @@ class SubstrPlacesTest {
             }
 
     @Test
-    fun `each target of a value read through SUBSTR fits by what it keeps, by the column's size or by neither`() {
+    fun `each target of a value read through SUBSTR fits by what it keeps, by the column's size or by neither, a longer value cut`() {
         assertThat(places("CODE")).containsExactly(
-            "x1 CODE RETURNED SUBSTR FITS kept 3 CHAR",                   // code_of's result, in SQL
+            "x1 CODE RETURNED SUBSTR CUT kept 3 CHAR",                   // code_of's result, in SQL
             "l CODE SELECT_INTO - FITS", "l CODE SELECT_INTO - FITS",
             "l1 CODE IN_ARGUMENT SUBSTR SMALLER kept 3 CHAR",             // take's, from take(substr(r.code, 1, 3))
             "l CODE SELECT_INTO - FITS",
             "p_out CODE ASSIGNMENT SUBSTR CALLER_DECIDES",
-            "s1 CODE SELECT_INTO SUBSTR FITS kept 5 CHAR",
+            "s1 CODE SELECT_INTO SUBSTR CUT kept 5 CHAR",
             "s2 CODE SELECT_INTO SUBSTR SMALLER kept 8 CHAR",
-            "s3 CODE SELECT_INTO SUBSTR FITS kept 3 CHAR",                // a negative start
+            "s3 CODE SELECT_INTO SUBSTR CUT kept 3 CHAR",                // a negative start
             "s4 CODE SELECT_INTO SUBSTR FITS kept 5 CHAR",                // start 16 of 20
             "s5 CODE SELECT_INTO SUBSTR SMALLER",                         // a length not literal: no limit
             "s6 CODE SELECT_INTO SUBSTR UNKNOWN UNIT_MISMATCH kept 5 CHAR",
-            "s9 CODE SELECT_INTO UPPER,SUBSTR FITS kept 3 CHAR",
+            "s9 CODE SELECT_INTO UPPER,SUBSTR CUT kept 3 CHAR",
             "s10 CODE SELECT_INTO REPLACE,SUBSTR SMALLER",                // the REPLACE outside drops the limit
-            "s11 CODE SELECT_INTO SUBSTR,REPLACE FITS kept 5 CHAR",
-            "s12 CODE SELECT_INTO SUBSTR concatenated FITS room 2 kept 3 CHAR",
-            "s13 CODE SELECT_INTO NVL,SUBSTR FITS kept 3 CHAR",
-            "s14 CODE SELECT_INTO SUBSTR,SUBSTR FITS kept 4 CHAR",
-            "s15 CODE SELECT_INTO SUBSTR FITS kept 3 CHAR",
-            "codes CODE SELECT_INTO BULK SUBSTR FITS kept 3 CHAR",
+            "s11 CODE SELECT_INTO SUBSTR,REPLACE CUT kept 5 CHAR",
+            "s12 CODE SELECT_INTO SUBSTR concatenated CUT room 2 kept 3 CHAR",
+            "s13 CODE SELECT_INTO NVL,SUBSTR CUT kept 3 CHAR",
+            "s14 CODE SELECT_INTO SUBSTR,SUBSTR CUT kept 4 CHAR",
+            "s15 CODE SELECT_INTO SUBSTR CUT kept 3 CHAR",
+            "codes CODE SELECT_INTO BULK SUBSTR CUT kept 3 CHAR",
             "k1 CODE FETCH SUBSTR SMALLER kept 3 CHAR",
-            "a1 CODE ASSIGNMENT SUBSTR FITS kept 3 CHAR",
-            "f1 CODE RETURNED SUBSTR FITS kept 3 CHAR",                   // return substr(l, 1, 3)
-            "f2 CODE RETURNED SUBSTR FITS kept 4 CHAR",                   // the function's result is the first argument
-            "o1 CODE OUT_ARGUMENT SUBSTR FITS kept 3 CHAR"                // p_out := substr(l, 1, 3)
+            "a1 CODE ASSIGNMENT SUBSTR CUT kept 3 CHAR",
+            "f1 CODE RETURNED SUBSTR CUT kept 3 CHAR",                   // return substr(l, 1, 3)
+            "f2 CODE RETURNED SUBSTR CUT kept 4 CHAR",                   // the function's result is the first argument
+            "o1 CODE OUT_ARGUMENT SUBSTR CUT kept 3 CHAR"                // p_out := substr(l, 1, 3)
         )
         // SUBSTRB keeps bytes: five of them fit five bytes, and five characters.
-        assertThat(places("NOTE")).containsExactly("s7 NOTE SELECT_INTO SUBSTRB FITS kept 5 BYTE", "s8 NOTE SELECT_INTO SUBSTRB FITS kept 5 BYTE")
+        assertThat(places("NOTE")).containsExactly("s7 NOTE SELECT_INTO SUBSTRB CUT kept 5 BYTE", "s8 NOTE SELECT_INTO SUBSTRB CUT kept 5 BYTE")
         // The text of a number: what SUBSTR keeps of it alone compares.
-        assertThat(places("AMOUNT")).containsExactly("n1 AMOUNT SELECT_INTO SUBSTR FITS kept 4 CHAR")
+        assertThat(places("AMOUNT")).containsExactly("n1 AMOUNT SELECT_INTO SUBSTR CUT kept 4 CHAR")
     }
 
     @Test
@@ -194,19 +194,19 @@ class SubstrPlacesTest {
         val at = { size: Int -> places("CODE", size).filter { it.startsWith("s") || it.startsWith("k1") || it.startsWith("l1") }.map { it.substringBefore(" kept") } }
         assertThat(at(50)).containsExactly(
             "l1 CODE IN_ARGUMENT SUBSTR SMALLER",
-            "s1 CODE SELECT_INTO SUBSTR FITS",
+            "s1 CODE SELECT_INTO SUBSTR CUT",
             "s2 CODE SELECT_INTO SUBSTR SMALLER",
-            "s3 CODE SELECT_INTO SUBSTR FITS",
+            "s3 CODE SELECT_INTO SUBSTR CUT",
             "s4 CODE SELECT_INTO SUBSTR SMALLER",                         // at most 35
             "s5 CODE SELECT_INTO SUBSTR SMALLER",
             "s6 CODE SELECT_INTO SUBSTR UNKNOWN UNIT_MISMATCH",
-            "s9 CODE SELECT_INTO UPPER,SUBSTR FITS",
+            "s9 CODE SELECT_INTO UPPER,SUBSTR CUT",
             "s10 CODE SELECT_INTO REPLACE,SUBSTR SMALLER",
-            "s11 CODE SELECT_INTO SUBSTR,REPLACE FITS",
-            "s12 CODE SELECT_INTO SUBSTR concatenated FITS room 2",
-            "s13 CODE SELECT_INTO NVL,SUBSTR FITS",
-            "s14 CODE SELECT_INTO SUBSTR,SUBSTR FITS",
-            "s15 CODE SELECT_INTO SUBSTR FITS",
+            "s11 CODE SELECT_INTO SUBSTR,REPLACE CUT",
+            "s12 CODE SELECT_INTO SUBSTR concatenated CUT room 2",
+            "s13 CODE SELECT_INTO NVL,SUBSTR CUT",
+            "s14 CODE SELECT_INTO SUBSTR,SUBSTR CUT",
+            "s15 CODE SELECT_INTO SUBSTR CUT",
             "k1 CODE FETCH SUBSTR SMALLER"
         )
         assertThat(places("CODE", 50).single { it.startsWith("s4 ") }).endsWith("kept 35 CHAR")
@@ -214,17 +214,17 @@ class SubstrPlacesTest {
             "l1 CODE IN_ARGUMENT SUBSTR SMALLER",
             "s1 CODE SELECT_INTO SUBSTR FITS",
             "s2 CODE SELECT_INTO SUBSTR FITS",
-            "s3 CODE SELECT_INTO SUBSTR FITS",
+            "s3 CODE SELECT_INTO SUBSTR CUT",
             "s4 CODE SELECT_INTO SUBSTR FITS",                            // a start past the size keeps nothing
             "s5 CODE SELECT_INTO SUBSTR FITS",
             "s6 CODE SELECT_INTO SUBSTR UNKNOWN UNIT_MISMATCH",
-            "s9 CODE SELECT_INTO UPPER,SUBSTR FITS",
-            "s10 CODE SELECT_INTO REPLACE,SUBSTR FITS",
+            "s9 CODE SELECT_INTO UPPER,SUBSTR CUT",
+            "s10 CODE SELECT_INTO REPLACE,SUBSTR CUT",
             "s11 CODE SELECT_INTO SUBSTR,REPLACE FITS",
-            "s12 CODE SELECT_INTO SUBSTR concatenated FITS room 2",
-            "s13 CODE SELECT_INTO NVL,SUBSTR FITS",
+            "s12 CODE SELECT_INTO SUBSTR concatenated CUT room 2",
+            "s13 CODE SELECT_INTO NVL,SUBSTR CUT",
             "s14 CODE SELECT_INTO SUBSTR,SUBSTR FITS",
-            "s15 CODE SELECT_INTO SUBSTR FITS",
+            "s15 CODE SELECT_INTO SUBSTR CUT",
             "k1 CODE FETCH SUBSTR SMALLER"
         )
         assertThat(places("CODE", 4).single { it.startsWith("s4 ") }).endsWith("kept 0 CHAR")

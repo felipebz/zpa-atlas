@@ -345,8 +345,8 @@ class ColumnPlacesReturnsTest {
               procedure out_upper(p_in varchar2, p_res out varchar2);
               procedure out_read(p_id number, p_res out varchar2);
               function f_read(p_id number) return varchar2;
-              procedure out_lpad(p_in varchar2, p_res out varchar2);
-              function f_lpad(p varchar2) return varchar2;
+              procedure out_initcap(p_in varchar2, p_res out varchar2);
+              function f_initcap(p varchar2) return varchar2;
               function f_lower(p varchar2) return varchar2;
               function f_rtrim(p varchar2) return varchar2;
             end;
@@ -361,8 +361,8 @@ class ColumnPlacesReturnsTest {
               begin select code into l from orders where order_id = p_id; p_res := l; end;
               function f_read(p_id number) return varchar2 is l varchar2(100);
               begin select code into l from orders where order_id = p_id; return l; end;
-              procedure out_lpad(p_in varchar2, p_res out varchar2) is l varchar2(100); begin l := p_in; p_res := lpad(l, 3); end;
-              function f_lpad(p varchar2) return varchar2 is l varchar2(100); begin l := p; return lpad(l, 3); end;
+              procedure out_initcap(p_in varchar2, p_res out varchar2) is l varchar2(100); begin l := p_in; p_res := initcap(l); end;
+              function f_initcap(p varchar2) return varchar2 is l varchar2(100); begin l := p; return initcap(l); end;
               function f_lower(p varchar2) return varchar2 is l varchar2(100); begin l := p; return lower(l); end;
               function f_rtrim(p varchar2) return varchar2 is l varchar2(100); begin l := p; return rtrim(l); end;
             end;
@@ -380,8 +380,8 @@ class ColumnPlacesReturnsTest {
                 h5 := pk_h.f_upper_p(r.code);
                 pk_h.out_upper(r.code, h6);
                 pk_h.out_upper(r.note, h7);
-                pk_h.out_lpad(r.code, h10);
-                h11 := pk_h.f_lpad(r.code);
+                pk_h.out_initcap(r.code, h10);
+                h11 := pk_h.f_initcap(r.code);
                 h12 := pk_h.f_lower(r.note);
                 h13 := pk_h.f_rtrim(r.code);
               end loop;
@@ -406,9 +406,9 @@ class ColumnPlacesReturnsTest {
             // Inside the routines: what their OUT parameters are given, from a call, or assigned what the routine read itself.
             "p_res CODE IN_ARGUMENT CALLER_DECIDES via UPPER", "p_res CODE ASSIGNMENT CALLER_DECIDES", "p_res NOTE IN_ARGUMENT CALLER_DECIDES via UPPER"
         )
-        // Within lpad, given to an OUT parameter (h10) or returned (h11): not followed, counted where the routine writes it.
+        // Within initcap, given to an OUT parameter (h10) or returned (h11): not followed, counted where the routine writes it.
         assertThat(Fixture.query(db, "SELECT message FROM coverage_note WHERE kind = 'COLUMN_VALUE_NOT_FOLLOWED' ORDER BY message")
-            .map { it.substringBefore(" ", "") + " " + it.substringAfter(": ").substringBefore(" ") }).containsExactly("RETURNED_EXPRESSION_OTHER_LPAD: 2")
+            .map { it.substringBefore(" ", "") + " " + it.substringAfter(": ").substringBefore(" ") }).containsExactly("RETURNED_EXPRESSION_OTHER_INITCAP: 2")
     }
 
     companion object {

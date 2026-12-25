@@ -60,6 +60,8 @@ internal class FileRows(private val writer: RowWriter) {
         private val writtenValueInsert = prepare(
             "INSERT INTO written_value(occurrence_id, row_number, value_kind, value, start_line, start_col, end_line, end_col, entity_id, field, column_id, column_reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
         )
+        private val writtenReadInsert = prepare("""INSERT INTO written_value_read(occurrence_id, row_number, start_line, start_col, end_line, end_col,
+            functions, concatenated, trims, kept_length, kept_unit, skipped, skipped_unit, padded, trimmed_by, cut_chars, cut_bytes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""")
         private val argumentInsert = prepare(
             "INSERT INTO call_argument(occurrence_id, ordinal, label, parameter_entity_id, start_line, start_col, end_line, end_col, value_kind, value, entity_id, field, column_id, column_reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         )
@@ -68,8 +70,8 @@ internal class FileRows(private val writer: RowWriter) {
         private val placeInsert = prepare("""INSERT INTO column_place(id, file_id, unit_id, container_entity_id, statement_id, start_line, start_col, end_line,
             end_col, column_id, source, bulk, target_entity_id, target_written, field, class, declared_type, length, length_unit, type_source_id, reason,
             scale, parameter_mode, functions, argument_parameter_id, argument_routine_id, call_count, call_path, call_line, concatenated,
-            unit_source, unit_compiled_owner, unit_compiled_name, unit_compiled_type, kept_length, kept_unit, skipped, skipped_unit, number_shown, mask_digits)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""")
+            unit_source, unit_compiled_owner, unit_compiled_name, unit_compiled_type, kept_length, kept_unit, skipped, skipped_unit, padded, trimmed_by, cut_chars, cut_bytes,
+            number_shown, mask_digits) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""")
         private val formsInsert = prepare("INSERT INTO forms_object(file_id, position, entity_id, code_first_line, code_last_line, code_kind) VALUES (?,?,?,?,?,?)")
         private val blockInsert = prepare("""INSERT INTO forms_block(entity_id, database, source_type, source_name, source_entity_id, target_type, target_name,
             target_entity_id, query_allowed, insert_allowed, update_allowed, delete_allowed, where_clause, order_by_clause) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""")
@@ -78,7 +80,7 @@ internal class FileRows(private val writer: RowWriter) {
         private val queryBlockInsert = prepare("INSERT INTO query_block(id, statement_id, parent_id, role, rows, start_line, start_col, end_line, end_col, caught_by) VALUES (?,?,?,?,?,?,?,?,?,?)")
         private val predicateInsert = prepare("""INSERT INTO sql_predicate(block_id, clause, column_occurrence_id, source_occurrence_id, operator, negated, compared_with,
             other_entity_id, under_or, column_functions, other_function, optional) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""")
-        private val inserts = listOf(fileInsert, unitInsert, statementInsert, occurrenceInsert, candidateInsert, argumentInsert, writtenValueInsert,
+        private val inserts = listOf(fileInsert, unitInsert, statementInsert, occurrenceInsert, candidateInsert, argumentInsert, writtenValueInsert, writtenReadInsert,
             coverageInsert, docInsert, placeInsert, formsInsert, blockInsert, itemInsert, queryBlockInsert, predicateInsert)
         private var queryBlockId = 0L
         private var placeId = 0L
@@ -270,6 +272,16 @@ internal class FileRows(private val writer: RowWriter) {
             writtenValueInsert.setSpan(5, written.span)
             writeName(writtenValueInsert, 9, written.name, field)
             writtenValueInsert.add()
+            for (read in written.reads) {
+                writtenReadInsert.setLong(1, occurrenceId)
+                writtenReadInsert.setInt(2, written.row)
+                writtenReadInsert.setSpan(3, read.span)
+                writtenReadInsert.setNullableString(7, functionNames(read.functions))
+                writtenReadInsert.setInt(8, if (CONCATENATED in read.functions) 1 else 0)
+                writtenReadInsert.setNullableString(9, ValueLengths.trims(read.functions))
+                writeLengths(writtenReadInsert, 10, read.functions)
+                writtenReadInsert.add()
+            }
         }
 
         /**
@@ -380,7 +392,7 @@ internal class FileRows(private val writer: RowWriter) {
             placeInsert.setNullableString(21, place.reason)
             placeInsert.setNullableLong(22, place.scale?.toLong())
             placeInsert.setNullableString(23, place.parameterMode)
-            placeInsert.setNullableString(24, place.functions.filter { it != CONCATENATED }.takeIf { it.isNotEmpty() }?.joinToString(",") { Substrings.name(it) })
+            placeInsert.setNullableString(24, functionNames(place.functions))
             placeInsert.setNullableLong(25, place.argumentOf?.let { entityIds[it] })
             placeInsert.setNullableLong(26, place.argumentOf?.let { entityIds[it.substringBeforeLast('.')] })
             placeInsert.setNullableLong(27, place.callCount?.toLong())
@@ -391,14 +403,27 @@ internal class FileRows(private val writer: RowWriter) {
             placeInsert.setNullableString(32, place.unitCompiledIn?.owner)
             placeInsert.setNullableString(33, place.unitCompiledIn?.name)
             placeInsert.setNullableString(34, place.unitCompiledIn?.type)
-            val kept = Substrings.kept(place.functions)
-            placeInsert.setNullableLong(35, kept?.length?.toLong())
-            placeInsert.setNullableString(36, kept?.unit)
-            placeInsert.setNullableLong(37, kept?.skipped?.toLong())
-            placeInsert.setNullableString(38, kept?.skippedUnit)
-            placeInsert.setInt(39, if (place.number) 1 else 0)
-            placeInsert.setNullableLong(40, place.maskDigits?.toLong())
+            writeLengths(placeInsert, 35, place.functions)
+            placeInsert.setInt(43, if (place.number) 1 else 0)
+            placeInsert.setNullableLong(44, place.maskDigits?.toLong())
             placeInsert.add()
+        }
+
+        /** The names of [functions], outer first, without their lengths; null when there is none. */
+        private fun functionNames(functions: List<String>): String? =
+            functions.filter { it != CONCATENATED }.takeIf { it.isNotEmpty() }?.joinToString(",") { ValueLengths.name(it) }
+
+        /** Sets, from [first] on, what [functions] make of the value's length. */
+        private fun writeLengths(insert: RowWriter.Insert, first: Int, functions: List<String>) {
+            val lengths = ValueLengths.lengths(functions)
+            insert.setNullableLong(first, lengths?.length?.toLong())
+            insert.setNullableString(first + 1, lengths?.unit)
+            insert.setNullableLong(first + 2, lengths?.skipped?.toLong())
+            insert.setNullableString(first + 3, lengths?.skippedUnit)
+            insert.setNullableString(first + 4, lengths?.padded?.name)
+            insert.setNullableString(first + 5, lengths?.trimmedBy)
+            insert.setNullableLong(first + 6, lengths?.cutChars?.toLong())
+            insert.setNullableLong(first + 7, lengths?.cutBytes?.toLong())
         }
     }
 

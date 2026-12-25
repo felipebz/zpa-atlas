@@ -334,6 +334,26 @@ internal class IntoClauses(
         if (functions != null) fieldReads += FieldRead(field, spanOf(node.children[at]), functions, context, target = node.firstChild)
     }
 
+    /**
+     * Gives each expression written to a column the names whose value it writes (`insert … select rpad(code, 10)`), with
+     * the value functions around each ([ExpressionShapes.valueChain]).
+     */
+    fun writtenReads() {
+        if (state.writtenExpressions.isEmpty()) return
+        val reads = state.writtenExpressions.mapValues { (_, value) ->
+            value.getDescendants(PlSqlGrammar.VARIABLE_NAME, PlSqlGrammar.MEMBER_EXPRESSION)
+                .filter { plsql.isValueName(it) && plsql.nameSegments(it) != null }
+                .mapNotNull { name -> expressions.valueChain(value) { it === name }?.let { WrittenRead(spanOf(name), it) } }
+        }.filterValues { it.isNotEmpty() }
+        if (reads.isEmpty()) return
+        for ((index, occurrence) in state.occurrences.withIndex()) {
+            if (occurrence.writtenValues.none { it.valueKind == ValueKind.EXPRESSION && it.span in reads }) continue
+            state.occurrences[index] = occurrence.copy(writtenValues = occurrence.writtenValues.map {
+                if (it.valueKind == ValueKind.EXPRESSION) it.copy(reads = reads[it.span].orEmpty()) else it
+            })
+        }
+    }
+
     /** The fields of [chains] that are followed, with their chain: once per field, as written, and chain. */
     private fun followed(chains: List<Pair<AstNode, List<String>?>>): List<Pair<AstNode, List<String>>> =
         chains.mapNotNull { (f, chain) -> chain?.let { f to it } }.distinctBy { (f, chain) -> normalizeIdentifier(writtenText(f)) to chain }

@@ -26,8 +26,10 @@ import kotlinx.serialization.Serializable
  * for an `UNKNOWN` one whose declaration is known, the [comparedSize] in [comparedUnit] (the target's own, or the other
  * column's for `ANCHORED_ELSEWHERE`), where a character unit comes from ([unitSource]: `WRITTEN`, `COMPILED` with
  * [unitCompiledIn], `OPTION`), and for a concatenated place that fits, the [room] its size leaves for the other text.
- * Through `SUBSTR` or `SUBSTRB`, the most of the value they keep, [kept] in [keptUnit] (`CHAR`, `BYTE`), which the size
- * is compared with too: it fits when either comparison fits.
+ * Through `SUBSTR` or `SUBSTRB`, or a function that takes a part of what `LPAD` or `RPAD` gives, the most of the value
+ * that lands, [kept] in [keptUnit] (`CHAR`, `BYTE`), which the size is compared with too: it fits when either comparison
+ * fits. Through `LPAD` or `RPAD` with no such function outside, the [exactLength] in characters every value has, which
+ * the size is compared with alone.
  */
 @Serializable
 data class ColumnPlace(
@@ -76,6 +78,7 @@ data class ColumnPlace(
     val room: Int? = null,
     val kept: Int? = null,
     val keptUnit: String? = null,
+    val exactLength: Int? = null,
     /** The line of code the row shows, with the piece it marks ([PlaceLine]). */
     val shown: PlaceLine? = null,
     /** In a Forms module, the code [line] is in and its line there ([CodeAt]); null elsewhere. */
@@ -83,8 +86,8 @@ data class ColumnPlace(
     /** Likewise for [callLine]. */
     val callCode: CodeAt? = null,
     /**
-     * The largest size `S`, in the column's unit, at which the place fits ([PlaceVerdicts.fitsUpTo]): `FITS` up to it,
-     * and above it `SMALLER` or `MASKED` (or `UNKNOWN`, `UNIT_MISMATCH`, for a target counting bytes against a column
+     * The largest size `S`, in the column's unit, at which the place takes the whole value ([PlaceVerdicts.fitsUpTo]):
+     * `FITS` up to it (or `FOLLOWS`), and above it `SMALLER`, `CUT` or `MASKED` (or `UNKNOWN`, `UNIT_MISMATCH`, for a target counting bytes against a column
      * counting characters, below its own length). Null when the verdict does not depend on `S`.
      */
     val fitsUpTo: Int? = null,

@@ -28,10 +28,11 @@ internal class ExpressionShapes(
      * when it is anything else. A value function gives back one of its arguments, or that argument trimmed or in
      * another case: `NVL(a, b)` and `COALESCE(a, b, …)` (any argument), `NVL2(e1, e2, e3)` (`e2` or `e3`), `MAX(x)` and
      * `MIN(x)` (with `DISTINCT`, `ALL`, `KEEP (…)`, `OVER (…)`), `TRIM`, `LTRIM`, `RTRIM`, `UPPER`, `LOWER` (`x`). `SUBSTR`
-     * and `SUBSTRB` give back a part of their first argument, with their start and length when literal ([Substrings]).
+     * and `SUBSTRB` give back a part of their first argument, `LPAD` and `RPAD` that argument padded or cut to a length,
+     * each with its lengths when literal, a pad and a trim with whether they are of blanks ([ValueLengths]).
      * `REPLACE` and `REGEXP_REPLACE` give back their first argument with text taken out or put in, and put their
      * replacement text (the third) into other text, as a concatenation does. The search text or pattern, the position,
-     * occurrence and match arguments of `REGEXP_REPLACE`, and the start and length of `SUBSTR`, never land in the value
+     * occurrence and match arguments of `REGEXP_REPLACE`, the start and length of `SUBSTR`, and the length and pad of `LPAD` and `RPAD`, never land in it
      * ([inDroppedArgument]). `DECODE` gives back one of its results or its default ([decodeResults]), `CASE` one of its
      * `THEN` or its `ELSE`; what they compare never lands in the value ([inTestedArgument]). Exactly one of the
      * arguments that may be the value must lead to the node.
@@ -42,8 +43,8 @@ internal class ExpressionShapes(
         return when (node.type) {
             PlSqlGrammar.POSTFIX_EXPRESSION -> aggregateCall(node)?.let { valueChain(it, isValue) }
             SingleRowSqlFunctionsGrammar.SINGLE_ROW_SQL_FUNCTION ->
-                node.firstChild.takeIf { it.type == SingleRowSqlFunctionsGrammar.TRIM_EXPRESSION }?.let(::trimmed)
-                    ?.let { chainThrough("TRIM", listOf(it), isValue) }
+                node.firstChild.takeIf { it.type == SingleRowSqlFunctionsGrammar.TRIM_EXPRESSION }
+                    ?.let { trim -> trimmed(trim)?.let { chainThrough(trimEntry(trim), listOf(it), isValue) } }
             // A concatenation: the value is one of the operands of its last run of `||`, with other text around it. One
             // whose last run adds or subtracts is a number.
             PlSqlGrammar.CONCATENATION_EXPRESSION -> if (isArithmeticConcatenation(node)) null else
@@ -97,16 +98,37 @@ internal class ExpressionShapes(
             postfix.children.drop(1).all { it.type == DmlGrammar.KEEP_CLAUSE || it.type == DmlGrammar.ANALYTIC_CLAUSE }
     }
 
+    /** What is inside the parentheses of the `TRIM` expression [trim]. */
+    private fun trimParts(trim: AstNode): List<AstNode> =
+        trim.children.filter { it.type != PlSqlPunctuator.LPARENTHESIS && it.type != PlSqlPunctuator.RPARENTHESIS }.drop(1)
+
+    /** The entry of the `TRIM` expression [trim]: the end it trims when only one, `?` when not of blanks. */
+    private fun trimEntry(trim: AstNode): String {
+        val options = trimParts(trim).takeWhile { it.type != PlSqlKeyword.FROM }.takeIf { it.size < trimParts(trim).size }.orEmpty()
+        val end = options.firstOrNull()?.type
+        val character = options.lastOrNull()?.takeIf { it.type !in TRIM_ENDS }
+        return when {
+            character != null && !hasBlank(character) -> "TRIM(?)"
+            end == PlSqlKeyword.LEADING -> "TRIM(LEADING)"
+            end == PlSqlKeyword.TRAILING -> "TRIM(TRAILING)"
+            else -> "TRIM"
+        }
+    }
+
+    /** Whether [characters], what a trim takes off, is a literal with a blank in it. */
+    private fun hasBlank(characters: AstNode): Boolean = ExpressionValues.of(characters).let { it.kind == ValueKind.STRING && ' ' in it.value!! }
+
+    /** Whether [text], what a pad pads with, is a literal of blanks. */
+    private fun isBlank(text: AstNode): Boolean = ExpressionValues.of(text).let { value -> value.kind == ValueKind.STRING && value.value!!.all { it == ' ' } }
+
     /** The value the `TRIM` expression [trim] trims (`TRIM(x)`, `TRIM(… FROM x)`); null for anything else. */
     private fun trimmed(trim: AstNode): AstNode? {
-        val parts =
-            trim.children.filter { it.type != PlSqlPunctuator.LPARENTHESIS && it.type != PlSqlPunctuator.RPARENTHESIS }
-                .drop(1)
+        val parts = trimParts(trim)
         val from = parts.indexOfFirst { it.type == PlSqlKeyword.FROM }
         return if (from >= 0) parts.getOrNull(from + 1) else parts.singleOrNull()
     }
 
-    /** [valueChain] of the call [call]: `CONCAT`, `REPLACE`, `REGEXP_REPLACE`, `SUBSTR` and `SUBSTRB`, or a value function of one of its arguments. */
+    /** [valueChain] of the call [call]: `CONCAT`, `REPLACE`, `REGEXP_REPLACE`, `SUBSTR`, `SUBSTRB`, `LPAD` and `RPAD`, or a value function of one of its arguments. */
     private fun callChain(call: AstNode, isValue: (AstNode) -> Boolean): List<String>? {
         val function = calledName(call) ?: return null
         val arguments = argumentValues(call) ?: return null
@@ -115,19 +137,16 @@ internal class ExpressionShapes(
                 ?.let { listOf(CONCATENATED) + it }
         }
         if (function in REPLACES) return replaceChain(function, arguments, isValue)
-        if (function in Substrings.NAMES) {
+        if (function in ValueLengths.SUBSTRINGS || function in ValueLengths.PADS) {
             if (arguments.size !in 2..3) return null
-            return valueChain(arguments[0], isValue)?.let {
-                listOf(
-                    Substrings.entry(
-                        function,
-                        arguments.drop(1).map(::wholeNumber)
-                    )
-                ) + it
-            }
+            // What a pad pads with is no length: told as one not known, unless it is blanks.
+            val others = if (function in ValueLengths.PADS && arguments.getOrNull(2)?.let(::isBlank) == true) arguments.subList(1, 2) else arguments.drop(1)
+            val lengths = others.mapIndexed { i, argument -> if (i == 1 && function in ValueLengths.PADS) null else wholeNumber(argument) }
+            return valueChain(arguments[0], isValue)?.let { listOf(ValueLengths.entry(function, lengths)) + it }
         }
         val candidates = givenBack(function, arguments) ?: return null
-        return chainThrough(function, candidates, isValue)
+        val other = function in ValueLengths.TRIMS && arguments.getOrNull(1)?.let(::hasBlank) == false
+        return chainThrough(if (other) "$function(?)" else function, candidates, isValue)
     }
 
     /**
@@ -165,6 +184,8 @@ internal class ExpressionShapes(
                 1 -> leading.single()
                 0 -> return when (function) {
                     "NVL2" -> "CONDITION"
+                    // Only in the pad argument, whose text is no part of what the pad keeps of the value.
+                    in ValueLengths.PADS -> stopShape(node)
                     "DECODE", "CASE" -> if (node === top) "CONDITION" else "${function}_CONDITION"
                     else -> "OTHER_ARGUMENT"
                 }
@@ -212,7 +233,7 @@ internal class ExpressionShapes(
             function in REPLACES -> arguments.takeIf { it.size in REPLACES.getValue(function) }
                 ?.let { listOfNotNull(it[0], it.getOrNull(2)) }
 
-            function in Substrings.NAMES -> arguments.takeIf { it.size in 2..3 }?.take(1)
+            function in ValueLengths.SUBSTRINGS || function in ValueLengths.PADS -> arguments.takeIf { it.size in 2..3 }?.take(1)
             else -> givenBack(function, arguments)
         } ?: return null
         return function to candidates
@@ -257,17 +278,22 @@ internal class ExpressionShapes(
 
     /**
      * Whether [node], inside [expression], is in an argument whose value never lands in the result: the search text or
-     * pattern of `REPLACE` or `REGEXP_REPLACE`, the position, occurrence and match arguments of `REGEXP_REPLACE`, or the
-     * start and length of `SUBSTR` and `SUBSTRB`.
+     * pattern of `REPLACE` or `REGEXP_REPLACE`, the position, occurrence and match arguments of `REGEXP_REPLACE`, the
+     * start and length of `SUBSTR` and `SUBSTRB`, or the length of `LPAD` and `RPAD` (what they pad with does land).
      */
     fun inDroppedArgument(expression: AstNode, node: AstNode): Boolean {
         for (argument in generateSequence(node) { it.parentOrNull }.takeWhile { it !== expression }) {
             if (argument.type != PlSqlGrammar.ARGUMENT) continue
             val call = argument.parentOrNull?.parentOrNull?.takeIf { it.type == PlSqlGrammar.METHOD_CALL } ?: continue
             val function = calledName(call)
-            if (function !in REPLACES && function !in Substrings.NAMES) continue
             val index = argument.parent.getChildren(PlSqlGrammar.ARGUMENT).indexOfFirst { it === argument }
-            if ((function in Substrings.NAMES && index >= 1) || (function in REPLACES && (index == 1 || index > 2))) return true
+            val dropped = when (function) {
+                in ValueLengths.SUBSTRINGS -> index >= 1
+                in ValueLengths.PADS -> index == 1
+                in REPLACES -> index == 1 || index > 2
+                else -> false
+            }
+            if (dropped) return true
         }
         return false
     }
@@ -409,6 +435,9 @@ internal class ExpressionShapes(
 
         /** The aggregates a value function may be: `MAX` and `MIN` give back one of the values they are given. */
         private val MAX_MIN = setOf("MAX", "MIN")
+
+        /** What a `TRIM` may name the ends it trims by. */
+        private val TRIM_ENDS = setOf(PlSqlKeyword.LEADING, PlSqlKeyword.TRAILING, PlSqlKeyword.BOTH)
 
         /** The functions that give back their first argument with text taken out or put in, by the number of arguments they take. */
         private val REPLACES = mapOf("REPLACE" to 2..3, "REGEXP_REPLACE" to 2..6)

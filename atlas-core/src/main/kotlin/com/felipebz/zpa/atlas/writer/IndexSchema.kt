@@ -48,6 +48,25 @@ private const val VALUE_NAME_COLUMNS = """entity_id INTEGER NULL REFERENCES enti
         column_id INTEGER NULL REFERENCES entity(id),
         column_reason TEXT NULL"""
 
+/**
+ * What the functions a value is read through make of its length: `SUBSTR` and `SUBSTRB`, `LPAD` and `RPAD`
+ * ([com.felipebz.zpa.atlas.model.LengthLimits]).
+ */
+private val LENGTH_COLUMNS = """-- What lands: at most kept_length, in kept_unit (a literal length, or a start of SUBSTR counted from the end), and
+        -- skipped, in skipped_unit, taken off its front by a literal start past the first, which leaves at most the size
+        -- compared less skipped. CHAR for SUBSTR, LPAD and RPAD, BYTE for SUBSTRB.
+        kept_length INTEGER NULL,
+        kept_unit TEXT NULL CHECK (kept_unit IN ('CHAR', 'BYTE')),
+        skipped INTEGER NULL,
+        skipped_unit TEXT NULL CHECK (skipped_unit IN ('CHAR', 'BYTE')),
+        -- Through LPAD or RPAD: kept_length alone is what lands, whatever the column's size (null when not a literal).
+        padded TEXT NULL ${check<Padded>("padded")},
+        -- The trim of blanks that, outside, takes the padding off: kept_length and the column's size then both limit the value.
+        trimmed_by TEXT NULL CHECK (trimmed_by IN ('LTRIM', 'RTRIM', 'TRIM')),
+        -- A value longer than this is cut on the way, without an error.
+        cut_chars INTEGER NULL,
+        cut_bytes INTEGER NULL"""
+
 /** The tables, with their inline constraints (`PRIMARY KEY`, `UNIQUE`), in creation order. */
 internal fun tableDdl(): List<String> = listOf(
     """
@@ -198,6 +217,24 @@ internal fun tableDdl(): List<String> = listOf(
         end_col INTEGER NOT NULL,
         $VALUE_NAME_COLUMNS,
         PRIMARY KEY (occurrence_id, row_number)
+    )
+    """,
+    // A name whose value an EXPRESSION of written_value writes, through value functions or joined to other text.
+    """
+    CREATE TABLE written_value_read (
+        occurrence_id INTEGER NOT NULL,
+        row_number INTEGER NOT NULL,
+        start_line INTEGER NOT NULL,
+        start_col INTEGER NOT NULL,
+        end_line INTEGER NOT NULL,
+        end_col INTEGER NOT NULL,
+        -- As functions and concatenated of column_place.
+        functions TEXT NULL,
+        concatenated INTEGER NOT NULL CHECK (concatenated IN (0, 1)),
+        -- The blanks the functions take off a value padded before.
+        trims TEXT NULL CHECK (trims IN ('LTRIM', 'RTRIM', 'TRIM')),
+        $LENGTH_COLUMNS,
+        FOREIGN KEY (occurrence_id, row_number) REFERENCES written_value(occurrence_id, row_number)
     )
     """,
     // A column write whose statement gives no value, and why.
@@ -392,13 +429,7 @@ internal fun tableDdl(): List<String> = listOf(
         call_line INTEGER NULL,
         -- 1 when the column's value is a part of a concatenation written into the target (`'C:' || code`), other text around it.
         concatenated INTEGER NOT NULL DEFAULT 0 CHECK (concatenated IN (0, 1)),
-        -- Through SUBSTR or SUBSTRB: at most kept_length of the value, in kept_unit (a literal length, or a start counted
-        -- from the end), and skipped, in skipped_unit, taken off its front by a literal start past the first, which leaves
-        -- at most the size compared less skipped. CHAR for SUBSTR, BYTE for SUBSTRB.
-        kept_length INTEGER NULL,
-        kept_unit TEXT NULL CHECK (kept_unit IN ('CHAR', 'BYTE')),
-        skipped INTEGER NULL,
-        skipped_unit TEXT NULL CHECK (skipped_unit IN ('CHAR', 'BYTE')),
+        $LENGTH_COLUMNS,
         -- 1 for a number target whose length counts the characters it shows (a Forms numeric item: length_unit CHAR),
         -- and the digits its format mask shows before the decimal separator (null without one the index reads).
         number_shown INTEGER NOT NULL DEFAULT 0 CHECK (number_shown IN (0, 1)),
@@ -509,6 +540,7 @@ internal fun indexDdl(): List<String> = listOf(
     "CREATE INDEX sql_predicate_source ON sql_predicate(source_occurrence_id) WHERE source_occurrence_id IS NOT NULL",
     "CREATE INDEX column_place_target ON column_place(target_entity_id)",
     // What a written or passed value names: the columns written from a column's value follow them.
+    "CREATE INDEX written_value_read_value ON written_value_read(occurrence_id, row_number)",
     "CREATE INDEX written_value_entity ON written_value(entity_id) WHERE entity_id IS NOT NULL",
     "CREATE INDEX written_value_column ON written_value(column_id) WHERE column_id IS NOT NULL",
     "CREATE INDEX call_argument_entity ON call_argument(entity_id) WHERE entity_id IS NOT NULL",

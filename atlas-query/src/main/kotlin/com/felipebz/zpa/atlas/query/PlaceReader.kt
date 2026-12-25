@@ -220,10 +220,10 @@ internal class PlaceReader(private val connection: Connection) {
                       a.key, a.kind, a.display, a.external, a.name, g.key, g.kind, g.display, g.external, g.name,
                       p.call_count, p.call_path, p.call_line, p.concatenated,
                       p.unit_source, p.unit_compiled_owner, p.unit_compiled_name, p.unit_compiled_type, sd.datatype, cp.name, p.id,
-                      p.kept_length, p.kept_unit, p.skipped, p.skipped_unit, p.type_source_id, p.number_shown, p.mask_digits,
+                      p.type_source_id, p.number_shown, p.mask_digits,
                       p.file_id || '|' || coalesce('s' || p.statement_id, 'a' || p.start_line || ':' || p.start_col, 'p' || p.id) || '|' ||
                       coalesce(p.target_entity_id, p.target_written) || '|' || coalesce(p.field, '') || '|' || p.source,
-                      (SELECT min(v.asked) FROM viewed v WHERE v.id = p.column_id)
+                      (SELECT min(v.asked) FROM viewed v WHERE v.id = p.column_id), ${Kept.columns("p")}
                FROM column_place p JOIN entity r ON r.id = p.column_id JOIN source_file f ON f.id = p.file_id
                LEFT JOIN entity c ON c.id = p.container_entity_id LEFT JOIN entity cp ON cp.id = c.parent_id
                LEFT JOIN entity t ON t.id = p.target_entity_id
@@ -237,8 +237,8 @@ internal class PlaceReader(private val connection: Connection) {
         val matching = rows.filter { (files == null || it.place.path in files) && matches(it, filter, words) }
         val filtered = if (filter.concatenated) matching else matching.filter { !it.place.concatenated }
         val byVerdict = filtered.groupingBy { it.place.verdict }.eachCount()
-        // OWN_SIZE only without a size to compare with; MASKED, of Forms numeric items with a mask, only when a place has it.
-        val named = Verdict.entries.filter { (it != Verdict.OWN_SIZE || size == null) && (it != Verdict.MASKED || byVerdict.containsKey(it.name)) }
+        // OWN_SIZE only without a size to compare with; CUT and MASKED, of few places, only when a place has it.
+        val named = Verdict.entries.filter { (it != Verdict.OWN_SIZE || size == null) && ((it != Verdict.CUT && it != Verdict.MASKED) || byVerdict.containsKey(it.name)) }
         val listed = filter.listed
         return Read(
             column, size, named.map { VerdictCount(it.name, byVerdict[it.name] ?: 0) }, Verdict.entries.filter { it in listed }.map { it.name },
@@ -258,21 +258,19 @@ internal class PlaceReader(private val connection: Connection) {
         fun summary(first: Int) = rs.getString(first)?.let { EntitySummary(it, rs.getString(first + 1), rs.getString(first + 2), rs.getInt(first + 3) == 1, rs.getString(first + 4)) }
         fun int(index: Int) = (rs.getObject(index) as Number?)?.toInt()
         val placeClass = rs.getString(24)
-        val decidedClass = if (placeClass == "ANCHORED_ELSEWHERE" && (rs.getObject(62) as Number?)?.toLong() in growing) "ANCHORED_TO_COLUMN" else placeClass
+        val decidedClass = if (placeClass == "ANCHORED_ELSEWHERE" && (rs.getObject(58) as Number?)?.toLong() in growing) "ANCHORED_TO_COLUMN" else placeClass
         val length = int(26)
         val unit = rs.getString(27)
         val concatenated = rs.getInt(50) == 1
         val other = if (placeClass == "ANCHORED_ELSEWHERE") PlaceVerdicts.size(rs.getString(55), optionUnit) else null
-        // What SUBSTR keeps is compared where a size is.
-        val kept = Kept(int(58), rs.getString(59), int(60), rs.getString(61)).takeIf { it.length != null || it.skipped != null }
-        val limit = PlaceVerdicts.limit(kept, size, column.unit).takeIf { placeClass == "FIXED_SIZE" || placeClass == "ANCHORED_ELSEWHERE" }
-        val maskDigits = int(64)
-        val own = OwnSize(length, unit, rs.getInt(63) == 1, maskDigits)
-        val decided = PlaceVerdicts.decide(decidedClass, own, other, Against(size, column.unit, limit, column.scale), concatenated)
-        val fitsUpTo = PlaceVerdicts.fitsUpTo { s ->
-            val keptAt = PlaceVerdicts.limit(kept, s, column.unit).takeIf { placeClass == "FIXED_SIZE" || placeClass == "ANCHORED_ELSEWHERE" }
-            PlaceVerdicts.decide(decidedClass, own, other, Against(s, column.unit, keptAt, column.scale), concatenated).verdict
-        }
+        val kept = Kept.read(rs, 63)
+        // The most that lands is told where a size is compared with it; an exact length for any target.
+        val limit = PlaceVerdicts.limit(kept, size, column.unit).takeIf { kept?.exact == null && (placeClass == "FIXED_SIZE" || placeClass == "ANCHORED_ELSEWHERE") }
+        val maskDigits = int(60)
+        val own = OwnSize(length, unit, rs.getInt(59) == 1, maskDigits)
+        val against = Against(size, column.unit, kept, column.scale)
+        val decided = PlaceVerdicts.decide(decidedClass, own, other, against, concatenated)
+        val fitsUpTo = PlaceVerdicts.fitsUpTo(decidedClass, own, other, against, concatenated)
         val (shown, shownUnit, unitSource) = when {
             placeClass == "FIXED_SIZE" -> Triple(length, unit, rs.getString(51))
             other?.length != null -> Triple(other.length, other.unit,
@@ -286,11 +284,12 @@ internal class PlaceReader(private val connection: Connection) {
             rs.getString(33), int(34), rs.getString(35), rs.getString(36)?.split(',').orEmpty(), summary(37), summary(42),
             int(47), rs.getString(48), int(49), concatenated,
             decided.verdict.name, decided.reason?.name, shown, shownUnit, unitSource, compiledIn, decided.room, kept = limit?.length, keptUnit = limit?.unit,
+            exactLength = kept?.exact,
             fitsUpTo = fitsUpTo,
             maskDigits = maskDigits,
             callersNotFollowed = FORMS_CODE.takeIf { rs.getString(35) != null && rs.getString(18)?.let { it.startsWith("forms:") && formsCallers.notFollowed(it) } == true }
         )
-        return Row(rs.getLong(57), place, rs.getString(56), rs.getString(65), rs.getLong(66)).also { placeIds[place] = it.id }
+        return Row(rs.getLong(57), place, rs.getString(56), rs.getString(61), rs.getLong(62)).also { placeIds[place] = it.id }
     }
 
     /**

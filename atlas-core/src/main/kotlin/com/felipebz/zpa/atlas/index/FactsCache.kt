@@ -95,8 +95,8 @@ internal class DamagedCacheException(message: String, cause: Throwable? = null) 
  */
 internal object FactsCache {
     private const val MAGIC = "zpa-atlas facts cache"
-    internal const val FORMAT = 59
-    internal const val FORMAT_DIGEST = "3eb481b6d941afe5272d9ef863f7a2695f32b05a01da0ab67d08dd251e8ff815"
+    internal const val FORMAT = 60
+    internal const val FORMAT_DIGEST = "9fc81da36b5eed5090001735a78e8297fe422aa97a0a74b7211d53d49671ddbc"
     private const val END = "end of the facts cache"
     private const val MAX_STRING_BYTES = 1 shl 26
     private const val BUFFER_BYTES = 1 shl 16
@@ -512,7 +512,9 @@ internal object FactsCache {
             }
             boolean(it.nameSpan != null)
             it.nameSpan?.let { span(it) }
-            list(it.writtenValues) { value -> int(value.row); string(value.valueKind.name); nullable(value.value); span(value.span); valueName(value.name) }
+            list(it.writtenValues) { value -> int(value.row); string(value.valueKind.name); nullable(value.value); span(value.span); valueName(value.name)
+                list(value.reads) { read -> span(read.span); strings(read.functions) }
+            }
             nullable(it.unvaluedReason)
         }
 
@@ -856,7 +858,7 @@ internal object FactsCache {
             candidateKeys = strings(),
             arguments = list { CallArgumentFact(int(), nullable(), nullable(), span(), enumValueOf(string()), nullable(), valueName()) },
             nameSpan = if (boolean()) span() else null,
-            writtenValues = list { WrittenValueFact(int(), enumValueOf(string()), nullable(), span(), valueName()) },
+            writtenValues = list { WrittenValueFact(int(), enumValueOf(string()), nullable(), span(), valueName(), list { WrittenRead(span(), strings()) }) },
             unvaluedReason = nullable()
         )
 
