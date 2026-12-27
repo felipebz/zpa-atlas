@@ -13,27 +13,27 @@ import com.felipebz.zpa.atlas.query.AtlasIndex
  */
 internal object McpToolTexts {
     const val INSTRUCTIONS =
-        "zpa-atlas indexes Oracle PL/SQL (packages, routines, tables, columns): who calls, reads, writes " +
-            "what, with what values.\n" +
+        "zpa-atlas indexes Oracle PL/SQL and tables: who calls, reads, writes what, with what values.\n" +
             "- search_entities: key from name (pack.proc, tab.col).\n" +
-            "- get_entity: kind, definitions (routine spec, bodies), members, columns, declaration, docs, views; " +
+            "- get_entity: kind, definitions (spec, bodies), members, columns, declaration, docs, views; " +
             "a column's datatype, NOT NULL, keys. find_referencing_keys: foreign keys to them.\n" +
             "- find_column_places: where a column's value lands, if it holds or cuts a size (size, else today's); " +
             "find_written_columns: columns written with it (grow too); together: all growing with it (keys, " +
             "writes, rounds), their places: find_column_places together.\n" +
+            "- find_source_columns: where a column's or variable's value comes from.\n" +
             "- find_usages: who uses an entity (spec, body, members, views); group_usages: counts by routine, " +
             "file, view; find_dependencies: what it uses. find_impact: callers' callers to entry points.\n" +
             "- find_key_lookups: each lookup by a table's key, a duplicate's effect.\n" +
             "- find_occurrences, group_occurrences: across code (a package's writes, calls by name pattern, CRUD " +
             "matrix).\n" +
-            "- get_values: values a parameter or column gets; find_value_sites: where one comes from. A column's " +
-            "computation: its writes (group_usages, find_usages with write roles), not get_values.\n" +
+            "- get_values: what a parameter or column gets; find_value_sites: its lines. A column's " +
+            "computation: its writes (group_usages, find_usages, write roles), not get_values.\n" +
             "- get_source: lines of a file, entity (key) or routine (name), only on the server, not on the local " +
             "disk.\n" +
-            "- search_text: other text (XML tags, messages, comments, SQL strings), scoped by container_name " +
+            "- search_text: other text (XML tags, messages, comments, SQL strings) in container_name " +
             "(package, routine), path.\n" +
             "- paths keeps, exclude_paths drops files (tests) in code lists; uncounted.\n" +
-            "Order: group_ tool, find_ tool, get_source.\n" +
+            "Order: group_, find_, get_source.\n" +
             "Row file: path, line: span.startLine (none: Forms use, no code). Left out: nulls; false, [] in list " +
             "items; an entity's display if key minus db:/forms:, name if key ends so, external false. Keyless " +
             "entity: in the row's container (else routine), key = that key.name; keyless code: in that unit. A " +
@@ -114,26 +114,48 @@ internal object McpToolTexts {
         "it, writes, reads. $PATHS $KEYS"
 
     const val WRITTEN =
-        "The columns written with a column's value, which must grow when it grows: needs a COLUMN key. Row: column, " +
+        "The columns written with a column's value, which must grow with it: needs a COLUMN key. Row: column, " +
             "type (datatype, length, unit, scale as in find_column_places), via: SAME_STATEMENT " +
             "(insert-select, update set b = a, merge), TRIGGER_ROW (:new.a), TARGET (read into variable, field, Forms " +
             "item, global: through; block DML: no line), PARAMETER (target passed; parameter written; passedThrough: " +
-            "earlier ones, in order), RECORD (record written whole: field at the column's position); written (as " +
+            "earlier, in order), RECORD (written whole: field at the column's position); written (as " +
             "written); path, line: first write's value. sure (a write surely carries it) or doubts: " +
             "TARGET_WRITTEN_ELSEWHERE, TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED (functions, outer first, " +
             "or ||), EXPRESSION, TYPE_ONLY (a field by type alone, none read into it). verdict of size S (size, else the " +
             "column's), as find_column_places (number to text: chars S needs): SMALLER, CUT, FITS, UNKNOWN (verdictReason), " +
-            "FOLLOWS (growing); room (concatenated). viaView: via view. parents: columns its foreign keys reference, type " +
-            "(grow too). The column itself is left out. notFollowed: all rows' writes not followed: TARGET_NOT_KNOWN, " +
+            "FOLLOWS (growing); room (concatenated). viaView. parents: columns its foreign keys reference, type " +
+            "(grow too). The column itself is left out. notFollowed (all rows): TARGET_NOT_KNOWN, " +
             "ARGUMENT_NOT_BOUND (overload undecided, arguments untaken), CALL_NOT_RESOLVED (no routine), " +
             "CALLERS_NOT_FOLLOWED (OUT parameter an unbound Forms call reaches), ROUTINE_NOT_INDEXED (no body), " +
-            "FIELD_NOT_KNOWN (element field in expression), READ_IN_EXPRESSION (argument reading it in one); Oracle's " +
-            "calls not counted. A short list is not all. hops 2, 3 follow on (from, hop); again (true only): reached " +
+            "FIELD_NOT_KNOWN (element field in expression), READ_IN_EXPRESSION (argument reading it, or " +
+            "parameter written, in one), COLUMN_ARGUMENT (itself passed: SQL, :new.a); Oracle's calls not counted. A short list is " +
+            "not all. hops 2, 3 follow on (from, hop); again (true only): reached " +
             "earlier, not followed on. Rows by hop, column followed, sure first, paged (nextOffset), total: all rows. " +
-            "group_by COLUMN, FILE counts instead: count, writes, sure (as a row), verdict (worst), totalGroups. " +
-            "together: the set to grow with it to S: members (column, type: none if not known, round, reason " +
+            "group_by COLUMN, FILE instead: count, writes, sure (as a row), verdict (worst), totalGroups. " +
+            "together: the set to grow with it to S: members (column, type if known, round, reason " +
             "PARENT|CHILD|WRITTEN, from, foreignKey, path, line), paged, total, rounds, byReason; leftOut (why FITS, " +
             "CUT, DOUBTS, UNKNOWN; verdict, doubts), byWhy; notFollowed; stopped. find_column_places together: it as growing."
+
+    const val SOURCES =
+        "Where a value comes from: the columns whose value is written to a column or lands in a PL/SQL target. It needs " +
+            "the key of a COLUMN, variable, parameter, record field, Forms item or global. Row: column (the source), its " +
+            "type, to (what it is written to), via, through, parameter, functions, concatenated, sure or doubts, path, " +
+            "line: find_written_columns' link, read backward. Besides columns: otherValues counts what else is written " +
+            "or passed there, by get_values' valueKind (STRING, NUMBER, NULL, BOOLEAN, BIND, DEFAULT, FIELD, EXPRESSION " +
+            "reading no column, NAME: constant, SYSDATE, sequence, parameter without calls), FORMS_ITEM (item no " +
+            "column is read into, nor code sets), SELF (its own value back: no row); notFollowed what may hide a column. A short list is not all. via: SAME_STATEMENT, " +
+            "TRIGGER_ROW (:new.a), TARGET (read into through; none: into the target asked, its field), PARAMETER " +
+            "(through passed; none: the column itself; passedThrough: earlier parameters, in order), RECORD (written whole). " +
+            "written: as written; writes: how many, path, line the first's (none: Forms block DML). sure: a write surely " +
+            "carries it; doubts: TARGET_WRITTEN_ELSEWHERE, TARGET_HOLDS_OTHER_COLUMNS, FORMS_GLOBAL, VALUE_CHANGED " +
+            "(functions, outer first, or ||), EXPRESSION (one part), TYPE_ONLY (a field by type alone). viaView: by a view's column. " +
+            "notFollowed: READ_IN_EXPRESSION (passed, or a parameter written, inside one), COLUMN_ARGUMENT (a column " +
+            "itself passed on the way: SQL, :new.a), ASSIGNED (it, or a name written or passed, even in an expression, set in code: find_usages, " +
+            "role WRITE), NO_VALUE (value not read), THROUGH_VIEW (view's column written: ask it), TARGET_NOT_KNOWN (declaration without key), " +
+            "FIELD_NOT_KNOWN (element field in expression), ARGUMENT_NOT_BOUND, CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED " +
+            "(calls binding none). hops 2, 3 go on from each column (hop, to; counts too); " +
+            "again: reached earlier, not followed on. Rows by hop, to, sure first, paged (nextOffset), total. group_by " +
+            "COLUMN, FILE instead: count, writes, sure, totalGroups."
 
     const val PLACES =
         "Where a column's value lands in PL/SQL: needs a COLUMN key. Row: variable, parameter, field, Forms item, global " +

@@ -15,7 +15,7 @@ import {setupUseRows} from "../uses/uses";
 import type {UrlChange} from "../shared/url-state";
 import {onUrlChange, withParams, writeUrl} from "../shared/url-state";
 import type {EntityView} from "./entity-views";
-import {chosenView, firstView, LOOKED_UP_KINDS, READ_WRITTEN_KINDS, VIEWS, viewSearch} from "./entity-views";
+import {chosenView, firstView, LOOKED_UP_KINDS, READ_WRITTEN_KINDS, SOURCE_KINDS, VIEWS, viewSearch} from "./entity-views";
 import {selectTab, setupTabs} from "../shared/tabs";
 import {openImpact} from "../impact/impact";
 import {codeHalves} from "./code-view";
@@ -36,7 +36,7 @@ import {
 import {followUrlFilters, setupUsages, showUsages, usesScopes} from "./entity-usages";
 import {showReadsWrites} from "./entity-reads";
 import {loadValues} from "./entity-values";
-import {loadWritten} from "./entity-written";
+import {loadSources, loadWritten} from "./entity-written";
 import {setupPlaces} from "./entity-places";
 import {openLookups, setupLookups} from "./entity-lookups";
 import {setupDependencies} from "./entity-dependencies";
@@ -88,8 +88,9 @@ function renderEntity(entity: EntityDetail) {
   // A view column's sources, and the view columns computed from a column: one hop of the stored lineage.
   set("baseColumns", linkList(t("entity.baseColumns"), t("entity.baseColumns.line"), entity.baseColumns.map(e => entityLink(e))));
   set("viewColumns", linkList(t("entity.viewColumns"), t("entity.viewColumns.line"), entity.viewColumns.map(e => entityLink(e))));
-  // A PL/SQL target: the columns whose value is read into it.
-  set("receives", linkList(t("receives.title"), t("receives.line"), entity.receives.map(e => entityLink(e))));
+  // A function: the columns whose value it returns. What a value is written to lists its source columns on a view of its own.
+  const written = SOURCE_KINDS.has(entity.kind);
+  if (!written) set("receives", linkList(t("receives.title"), t("receives.line"), entity.receives.map(e => entityLink(e))));
   // The dictionary's keys: a relation's own and those referencing it; a column's, those it is in and those referencing it.
   const column = entity.kind === "COLUMN" ? entity.key : null;
   set("keys", keysHtml(entity, column));
@@ -129,6 +130,7 @@ function renderEntity(entity: EntityDetail) {
       if (currentView === "flow" && location.hash === "#places") showView("size", "replace");
     });
   }
+  if (written) loadSources();
   if (entity.kind === "COLUMN") loadWritten();
 
   // A column's places sit with where its value goes until their first page says the column has a size to compare.
@@ -140,7 +142,7 @@ function renderEntity(entity: EntityDetail) {
     ...(depends ? ["depends" as const] : []),
     ...(codeHalves(entity).length > 0 ? ["code" as const] : []),
     ...(READ_WRITTEN_KINDS.has(entity.kind) || valuesTitle ? ["reads" as const] : []),
-    ...(entity.kind === "COLUMN" ? ["flow" as const] : []),
+    ...(written ? ["flow" as const] : []),
     ...(lookedUp ? ["lookups" as const] : []),
     "impact"
   ];

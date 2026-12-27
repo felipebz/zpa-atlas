@@ -215,6 +215,14 @@ internal class UsageReader(private val connection: Connection) {
             parameterDefault.takeIf { it })
     }
 
+    /** How many writes of view columns reach the column [id] through its views ([COLUMN_REACHED]). */
+    fun writesThroughViews(id: Long): Long = connection.query(
+        """$COLUMN_REACH
+           SELECT count(*) FROM occurrence o
+           WHERE o.entity_id IN (SELECT id FROM reach_insert UNION SELECT id FROM reach_update UNION SELECT id FROM reach_merge UNION SELECT id FROM reach_other)
+             AND o.entity_id <> ?1 AND instr(',' || o.roles || ',', ',WRITE,') > 0 AND $COLUMN_REACHED""", listOf(id)
+    ) { it.getLong(1) }.single()
+
     companion object {
         /**
          * The kinds of write that go through views differently, by the INSTEAD OF triggers that stop them:

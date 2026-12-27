@@ -403,14 +403,20 @@ const val FORMS_CODE = "FORMS_CODE"
 internal class FormsCallers(private val connection: Connection) {
     private val known = HashMap<String, Boolean>()
 
+    /** For each routine, the names its calls that leave an argument unbound write. */
+    private val unbound = HashMap<Long, List<String>>()
+
     fun notFollowed(parameterKey: String): Boolean = known.getOrPut(parameterKey) {
-        val calls = connection.query(
-            """SELECT r.key, o.written FROM entity p JOIN entity r ON r.id = p.parent_id
-               JOIN occurrence o ON o.entity_id = r.id AND instr(',' || o.roles || ',', ',CALL,') > 0
-               WHERE p.key = ? AND EXISTS (SELECT 1 FROM call_argument a WHERE a.occurrence_id = o.id AND a.parameter_entity_id IS NULL)""",
-            listOf(parameterKey)
-        ) { it.getString(1) to it.getString(2) }
-        calls.any { (routine, written) ->
+        val (id, routine) = connection.query("SELECT r.id, r.key FROM entity p JOIN entity r ON r.id = p.parent_id WHERE p.key = ?", listOf(parameterKey)) {
+            it.getLong(1) to it.getString(2)
+        }.singleOrNull() ?: return@getOrPut false
+        val calls = unbound.getOrPut(id) {
+            connection.query(
+                """SELECT DISTINCT o.written FROM occurrence o WHERE o.entity_id = ? AND instr(',' || o.roles || ',', ',CALL,') > 0
+                   AND EXISTS (SELECT 1 FROM call_argument a WHERE a.occurrence_id = o.id AND a.parameter_entity_id IS NULL)""", listOf(id)
+            ) { it.getString(1) }
+        }
+        calls.any { written ->
             val member = parameterKey.removePrefix("$routine.").substringBefore('(', "").ifEmpty { null } ?: return@any true
             written.substringAfterLast('.').trim().uppercase(Locale.ROOT) == member
         }

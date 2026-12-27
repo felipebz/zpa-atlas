@@ -10,8 +10,11 @@ import com.felipebz.zpa.atlas.model.Origin
 import com.felipebz.zpa.atlas.model.PlaceClass
 import com.felipebz.zpa.atlas.model.UnitKind
 import com.felipebz.zpa.atlas.query.AtlasIndex
+import com.felipebz.zpa.atlas.query.LinkDoubt
+import com.felipebz.zpa.atlas.query.SourceNotFollowed
 import com.felipebz.zpa.atlas.query.Verdict
 import com.felipebz.zpa.atlas.query.VerdictReason
+import com.felipebz.zpa.atlas.query.WrittenVia
 import kotlinx.serialization.json.*
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -30,10 +33,11 @@ class McpToolsTest {
         assertThat(client.serverVersion!!.name).isEqualTo("zpa-atlas")
         assertThat(client.serverVersion!!.version).matches("\\d+\\.\\d+\\.\\d+.*")
         val tools = client.listTools().tools.associateBy { it.name }
-        assertThat(tools.keys).containsExactlyInAnyOrder("search_entities", "get_entity", "find_referencing_keys", "find_column_places", "find_written_columns", "find_key_lookups", "find_occurrences",
+        assertThat(tools.keys).containsExactlyInAnyOrder("search_entities", "get_entity", "find_referencing_keys", "find_column_places", "find_written_columns", "find_source_columns", "find_key_lookups", "find_occurrences",
             "find_usages", "find_dependencies", "group_occurrences", "group_usages", "get_source", "get_values", "find_value_sites", "find_impact", "search_text")
         assertThat(tools.mapValues { it.value.inputSchema.required.orEmpty() }).isEqualTo(mapOf(
             "search_entities" to listOf("name"), "get_entity" to listOf("key"), "find_referencing_keys" to listOf("key"), "find_column_places" to listOf("key"), "find_written_columns" to listOf("key"),
+            "find_source_columns" to listOf("key"),
             "find_key_lookups" to listOf("key"), "find_occurrences" to emptyList(),
             "find_usages" to listOf("key"), "find_dependencies" to listOf("key"), "group_occurrences" to listOf("group_by"), "group_usages" to listOf("key", "group_by"), "get_source" to emptyList(),
             "get_values" to listOf("key"), "find_value_sites" to listOf("key", "value_kind"), "find_impact" to listOf("key"), "search_text" to listOf("text")
@@ -78,6 +82,14 @@ class McpToolsTest {
     fun `find_column_places describes every place class, verdict and reason`() = mcp { client ->
         val description = client.listTools().tools.single { it.name == "find_column_places" }.description!!
         assertThat(description).contains(PlaceClass.entries.map { it.name } + Verdict.entries.map { it.name } + VerdictReason.entries.map { it.name })
+    }
+
+    @Test
+    fun `find_source_columns says what a row is and what is counted first, and describes every reason`() = mcp { client ->
+        val description = client.listTools().tools.single { it.name == "find_source_columns" }.description!!
+        assertThat(String(description.toByteArray().copyOf(768))).contains("Row: column (the source)", "otherValues counts", "notFollowed")
+        assertThat(description).contains(SourceNotFollowed.entries.map { it.name } + WrittenVia.entries.map { it.name } + LinkDoubt.entries.map { it.name })
+        assertThat(client.serverInstructions!!).contains("find_source_columns: where a column's or variable's value comes from")
     }
 
     @Test

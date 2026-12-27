@@ -61,5 +61,8 @@ class ViewWriteChainTest {
         assertThat(index.values("db:V.A").result!!.map { it.value }).containsExactlyInAnyOrder("db:V.A", "db:V2.A")
         assertThat(index.values("db:T.B").result).isEmpty()
         assertThat(index.valueSites("db:T.A", "STRING", "db:V2.A").result!!.rows.single().entity!!.key).isEqualTo("db:V2.A")
+        // Its source columns are those written to the column itself: the writes of its views are counted.
+        val sources = index.sourceColumns("db:T.A").result!!
+        assertThat(sources.otherValues to sources.notFollowed).isEqualTo(listOf(Count("STRING", 1)) to listOf(Count("THROUGH_VIEW", 2)))
     }
 }

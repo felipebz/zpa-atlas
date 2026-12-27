@@ -509,11 +509,10 @@ export interface ColumnSize {
   scale: number | null;
 }
 
-/** A column written with the value of [from] ([WrittenColumnsPage]): how the value gets there, how sure the index is, and whether `S` fits. */
-export interface WrittenColumn {
+/** A link between two columns, by the [column] at its other end: how the value gets there, and how sure the index is. */
+export interface ColumnLink {
   column: EntitySummary;
   type: ColumnSize;
-  from: EntitySummary;
   hop: number;
   via: string;
   through: EntitySummary | null;
@@ -527,12 +526,17 @@ export interface WrittenColumn {
   doubts: string[];
   functions: string[];
   concatenated: boolean;
-  verdict: string | null;
-  verdictReason: string | null;
-  room: number | null;
   again: boolean;
   /** For PARAMETER: the parameters the value is passed through before [parameter], in order; absent when passed to it directly. */
   passedThrough?: EntitySummary[] | null;
+}
+
+/** A column written with the value of [from] ([WrittenColumnsPage]), and whether `S` fits. */
+export interface WrittenColumn extends ColumnLink {
+  from: EntitySummary;
+  verdict: string | null;
+  verdictReason: string | null;
+  room: number | null;
 }
 
 /** The columns written with a column's value, the sure ones first, and what could not be followed. */
@@ -548,6 +552,26 @@ export interface WrittenColumnsPage {
   notFollowed: { value: string; count: number }[];
   /** The columns the column's foreign keys reference; null when it is in none. */
   parents: ParentColumn[] | null;
+}
+
+/** A column whose value is written to [to] ([SourceColumnsPage]). */
+export interface SourceColumn extends ColumnLink {
+  to: EntitySummary;
+  /** For a record, the field the column is read into. */
+  field: string | null;
+}
+
+/** The columns whose value lands in a column or a PL/SQL target, the sure ones first, and what else lands there, counted. */
+export interface SourceColumnsPage {
+  hops: number;
+  rows: SourceColumn[];
+  total: number;
+  offset: number;
+  nextOffset: number | null;
+  /** The values that are no column's, by value kind. */
+  otherValues: { value: string; count: number }[];
+  /** What a column's value may be behind, by reason. */
+  notFollowed: { value: string; count: number }[];
 }
 
 /** A column a foreign key of the page's column references: by [foreignKey], the column it [references], and its type. */

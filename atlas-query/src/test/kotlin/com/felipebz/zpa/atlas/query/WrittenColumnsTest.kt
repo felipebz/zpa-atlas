@@ -337,4 +337,7 @@ class WrittenColumnsTest {
         assertThatThrownBy { index.writtenColumns("db:SHOP.CRATE.CODE", hops = 4) }.isInstanceOf(InvalidQueryException::class.java)
         assertThat(index.writtenColumns("db:NO.SUCH").result).isNull()
     }
+
+    @Test
+    fun `every link is the same read from the column written`() = LinksBothWays.assertSame(index, index.database)
 }

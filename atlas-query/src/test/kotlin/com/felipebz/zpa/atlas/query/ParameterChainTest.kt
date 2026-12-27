@@ -264,4 +264,7 @@ class ParameterChainTest {
     fun `a chain that writes the column asked about leaves it out`() {
         assertThat(rows("db:SHOP.CRATE.BACK")).isEmpty()
     }
+
+    @Test
+    fun `every link is the same read from the column written`() = LinksBothWays.assertSame(index, index.database)
 }

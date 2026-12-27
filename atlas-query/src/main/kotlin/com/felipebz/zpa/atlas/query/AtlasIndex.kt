@@ -161,8 +161,7 @@ class AtlasIndex(
         checkOffset(offset)
         if (limit !in 1..1000) throw InvalidQueryException("limit must be between 1 and 1000")
         return read { connection, stamp ->
-            val reach = { argumentReach?.takeIf { it.run == stamp }?.result ?: WrittenColumnsReader.argumentReach(connection).also { argumentReach = Answer(stamp, it) } }
-            WrittenColumnsReader(connection, reach).read(key, size, hops, offset, limit, growing, countAll)
+            writtenColumnsReader(connection, stamp).read(key, size, hops, offset, limit, growing, countAll)
         }
     }
 
@@ -178,8 +177,7 @@ class AtlasIndex(
         checkOffset(offset)
         checkGroups(dimensions, limit)
         return read { connection, stamp ->
-            val reach = { argumentReach?.takeIf { it.run == stamp }?.result ?: WrittenColumnsReader.argumentReach(connection).also { argumentReach = Answer(stamp, it) } }
-            WrittenColumnsReader(connection, reach).groups(key, size, hops, growing, dimensions, offset, limit)
+            writtenColumnsReader(connection, stamp).groups(key, size, hops, growing, dimensions, offset, limit)
         }
     }
 
@@ -190,9 +188,38 @@ class AtlasIndex(
     fun growSet(key: String, size: Int? = null): Answer<GrowSet?> {
         if (size != null && size < 1) throw InvalidQueryException("size must be at least 1")
         return read(timed = true) { connection, stamp ->
-            val reach = { argumentReach?.takeIf { it.run == stamp }?.result ?: WrittenColumnsReader.argumentReach(connection).also { argumentReach = Answer(stamp, it) } }
-            GrowSetReader(connection, WrittenColumnsReader(connection, reach)).read(key, size)
+            GrowSetReader(connection, writtenColumnsReader(connection, stamp)).read(key, size)
         }
+    }
+
+    /**
+     * The columns whose value lands in the column or PL/SQL target [key] ([SourceColumnsReader]), in its [field] alone for
+     * a record: the links of [writtenColumns] read backward, [hops] away at most (1 to 3), [limit] rows (1 to 1000) from
+     * [offset], and what else lands there, counted. Null when there is no such entity; an entity of a kind no value is
+     * written to is refused.
+     */
+    fun sourceColumns(key: String, field: String? = null, hops: Int = 1, offset: Int = 0, limit: Int = 100): Answer<SourceColumnsPage?> {
+        if (hops !in 1..3) throw InvalidQueryException("hops must be between 1 and 3")
+        checkOffset(offset)
+        if (limit !in 1..1000) throw InvalidQueryException("limit must be between 1 and 1000")
+        return read(timed = true) { connection, stamp -> SourceColumnsReader(connection, writtenColumnsReader(connection, stamp)).read(key, field, hops, offset, limit) }
+    }
+
+    /**
+     * The columns [sourceColumns] lists for the same arguments, every one of them, counted by [dimensions]
+     * ([WrittenDimension], one or two); [limit] groups from [offset]. Null when there is no such entity.
+     */
+    fun sourceColumnGroups(
+        key: String, field: String? = null, hops: Int = 1, dimensions: List<WrittenDimension>, offset: Int = 0, limit: Int = 100
+    ): Answer<SourceColumnGroupsPage?> {
+        if (hops !in 1..3) throw InvalidQueryException("hops must be between 1 and 3")
+        checkOffset(offset)
+        checkGroups(dimensions, limit)
+        return read(timed = true) { connection, stamp -> SourceColumnsReader(connection, writtenColumnsReader(connection, stamp)).groups(key, field, hops, dimensions, offset, limit) }
+    }
+
+    private fun writtenColumnsReader(connection: Connection, stamp: RunStamp) = WrittenColumnsReader(connection) {
+        argumentReach?.takeIf { it.run == stamp }?.result ?: WrittenColumnsReader.argumentReach(connection).also { argumentReach = Answer(stamp, it) }
     }
 
     /** [WrittenColumnsReader.argumentReach] last read, with the run it was read from: it scans every argument of the index. */

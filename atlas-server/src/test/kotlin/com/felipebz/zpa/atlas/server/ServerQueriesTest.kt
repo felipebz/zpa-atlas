@@ -34,6 +34,7 @@ class ServerQueriesTest {
             "/api/values" to mapOf("key" to "db:HR.PACK_ARGS.P(P_CODE IN NUMBER,P_NAME IN VARCHAR2,P_FLAG IN BOOLEAN).P_CODE"),
             "/api/value-sites" to mapOf("key" to "db:HR.PACK_ARGS.P(P_CODE IN NUMBER,P_NAME IN VARCHAR2,P_FLAG IN BOOLEAN).P_CODE", "kind" to "NUMBER", "value" to "1.5"),
             "/api/written-columns" to mapOf("key" to "db:HR.COMPANY.COMPANY_NAME", "hops" to "2"),
+            "/api/source-columns" to mapOf("key" to "db:HR.COMPANY.COMPANY_NAME", "hops" to "2"),
             "/api/coverage" to emptyMap(),
             "/api/entity-coverage" to mapOf("key" to runJob5)
         )) {

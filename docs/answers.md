@@ -75,8 +75,7 @@ size), one whose *caller decides*, one *not known*, one that *fits*, one that *f
 size to compare with, such as a `DATE`, lists its places without that comparison.
 
 Places where the value is only part of a longer text (`'Order ' || code`) are left out until you ask for them: the
-target there holds more than the column, and the row says how much room is left. The other way round, a variable's
-page lists the columns whose value it receives.
+target there holds more than the column, and the row says how much room is left.
 
 Other columns may be written with the value too, and they must grow with it: the column's **Columns written from its
 value** lists them, each with its type, how the value gets there and whether Atlas is sure of it. Open a column to see
@@ -84,6 +83,18 @@ the columns written from it in turn.
 
 The list is as complete as Atlas can make it, not a proof: what Atlas could not follow is recorded as
 [coverage notes](concepts.md#coverage-notes).
+
+## Where a value comes from
+
+The same links read backward answer "what fills this column?", or this variable, parameter or Forms item: its page
+lists the **Columns its value comes from**, and opening one goes a step further back. This is how to find what an XML
+element or a message really shows: start at the variable it is written from. AI agents ask it through MCP, up to
+three steps at once.
+
+Not every value comes from a column. Under the list, the page counts what else is put there, such as constants, literals
+and `SYSDATE`, and what Atlas could not follow, such as a value built inside an expression before it is passed on, or
+one the code assigns to a variable. An empty list with nothing counted means that Atlas knows of nothing written there;
+one with counts means that the answer goes on in the code.
 
 ## What a duplicate key breaks
 

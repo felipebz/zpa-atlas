@@ -19,6 +19,11 @@ export const READ_WRITTEN_KINDS = new Set([
   "RECORD_FIELD", "FORMS_ITEM", "FORMS_GLOBAL", "FORMS_PARAMETER"
 ]);
 
+/** The kinds a column's value is written to: their page lists the columns it comes from. */
+export const SOURCE_KINDS = new Set([
+  "COLUMN", "LOCAL_VARIABLE", "PACKAGE_VARIABLE", "PARAMETER", "RECORD_FIELD", "ATTRIBUTE", "FORMS_ITEM", "FORMS_PARAMETER", "FORMS_GLOBAL"
+]);
+
 /** The view an entity of [kind] with [uses] uses opens on, among those it has ([offered]): its code when nothing uses it. */
 export function firstView(kind: string, offered: EntityView[], uses: number): EntityView {
   if (CONTAINER_KINDS.has(kind) && offered.includes("overview")) return "overview";

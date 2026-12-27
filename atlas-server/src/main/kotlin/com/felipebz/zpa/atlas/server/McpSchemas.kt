@@ -206,6 +206,23 @@ internal class McpSchemas(private val codes: Codes) {
         )
     }
 
+    fun findSourceColumns() = schema(listOf("key")) {
+        string("key", "The key of a COLUMN, or of a target: a variable, parameter, record field, Forms item, parameter or global.")
+        string("field", "For a record or collection variable, the field to list alone, as the rows' field gives it (CODE); every field without it.")
+        integer("hops", 1..McpLimits.WRITTEN_HOPS_MAX, 1, "How many links to follow: 1, the columns written to it; 2 and 3 go on from each of them. " +
+            "For a much written column 3 may pass the time limit: ask with fewer, then go on from a row's column.")
+        enumArray(
+            "group_by",
+            WrittenDimension.entries.map { it.name },
+            "One or two dimensions: counts of every row instead of rows, by COLUMN (the source column) or FILE " +
+                "(a write's file; a row with writes in several files counts in each).",
+            minItems = 1,
+            maxItems = 2
+        )
+        integer("offset", 0..Int.MAX_VALUE, 0, OFFSET_DESCRIPTION)
+        size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT, "Rows a page; with group_by, groups a page (at most ${McpLimits.GROUP_MAX}).")
+    }
+
     fun getValues() = schema(listOf("key")) {
         string("key", "A PARAMETER or COLUMN key, as search_entities or another answer gives it.")
         size("limit", 1..McpLimits.VALUES_MAX, McpLimits.VALUES_DEFAULT, GROUP_LIMIT_DESCRIPTION)

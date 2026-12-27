@@ -38,6 +38,7 @@ internal class AtlasMcpTools(
         tool("find_referencing_keys", McpToolTexts.REFERENCING, schemas.findReferencingKeys(), ::findReferencingKeys),
         tool("find_column_places", McpToolTexts.PLACES, schemas.findColumnPlaces(), ::findColumnPlaces),
         tool("find_written_columns", McpToolTexts.WRITTEN, schemas.findWrittenColumns(), ::findWrittenColumns),
+        tool("find_source_columns", McpToolTexts.SOURCES, schemas.findSourceColumns(), ::findSourceColumns),
         tool("find_key_lookups", McpToolTexts.KEY_LOOKUPS, schemas.findKeyLookups(), ::findKeyLookups),
         tool("find_occurrences", McpToolTexts.FIND, schemas.findOccurrences(), ::findOccurrences),
         tool("find_usages", McpToolTexts.USAGES, schemas.findUsages(), ::findUsages),
@@ -287,14 +288,31 @@ internal class AtlasMcpTools(
         }
         val answer = index.writtenColumns(key, size, hops, offset, args.size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT), growing, countAll = true)
         val page = answer.result ?: throw unknownEntity(key)
-        // again is false on almost every row: left out then, as a null field is.
-        val rows = toolAnswer(answer).let { a ->
-            a.withResult(ROWS, JsonArray(a.result().getValue(ROWS).jsonArray.map { row ->
-                row.jsonObject.let { if (it["again"] == JsonPrimitive(false)) JsonObject(it - "again") else it }
-            })).withResult("total", JsonPrimitive(page.total))
-        }
         // The offset counts rows in a fixed order, so a cut page goes on right after its last row kept.
-        return fitResultList(args, rows, ROWS, nextOffset(offset))
+        return fitResultList(args, withoutFalseAgain(toolAnswer(answer)).withResult("total", JsonPrimitive(page.total)), ROWS, nextOffset(offset))
+    }
+
+    /** [answer] without the `again` of each row where it is false, as on almost every row: left out, as a null field is. */
+    private fun withoutFalseAgain(answer: JsonObject) = answer.withResult(ROWS, JsonArray(answer.result().getValue(ROWS).jsonArray.map { row ->
+        row.jsonObject.let { if (it["again"] == JsonPrimitive(false)) JsonObject(it - "again") else it }
+    }))
+
+    private fun findSourceColumns(args: Arguments): JsonElement {
+        val key = args.requiredString("key")
+        val field = args.string("field")
+        val offset = args.int("offset", 0..Int.MAX_VALUE) ?: 0
+        val hops = args.int("hops", 1..McpLimits.WRITTEN_HOPS_MAX) ?: 1
+        if (args.has("group_by")) {
+            val dimensions = args.requiredList("group_by").map { value -> enumValue<WrittenDimension>(value, "group_by") }
+            val counted = index.sourceColumnGroups(key, field, hops, dimensions, offset, args.size("limit", 1..McpLimits.GROUP_MAX, McpLimits.GROUP_DEFAULT))
+            if (counted.result == null) throw unknownEntity(key)
+            // The groups are in a fixed order, so a cut page goes on at the offset after its last group kept.
+            return fitResultList(args, toolAnswer(counted), GROUPS, nextOffset(offset))
+        }
+        val answer = index.sourceColumns(key, field, hops, offset, args.size("limit", 1..McpLimits.WRITTEN_MAX, McpLimits.WRITTEN_DEFAULT))
+        if (answer.result == null) throw unknownEntity(key)
+        // The offset counts rows in a fixed order, so a cut page goes on right after its last row kept.
+        return fitResultList(args, withoutFalseAgain(toolAnswer(answer)), ROWS, nextOffset(offset))
     }
 
     /** The set that grows with the column [key] to [size], its members [offset] on, a page at a time. */

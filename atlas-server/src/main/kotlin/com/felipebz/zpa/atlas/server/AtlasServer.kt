@@ -289,6 +289,9 @@ internal fun Route.indexApi(index: AtlasIndex, tabWidth: Int) {
             call.list("growing")?.toSet().orEmpty())
         call.respondEntityAnswer(answer)
     }
+    get("/source-columns") {
+        call.respondEntityAnswer(index.sourceColumns(call.required("key"), call.optional("field"), call.int("hops") ?: 1, call.int("offset") ?: 0, call.int("limit") ?: 100))
+    }
     get("/source") {
         val answer = index.source(call.required("path"), call.int("line") ?: throw InvalidQueryException("Missing parameter: line"),
             call.int("context") ?: 3, colors = call.optional("colors")?.toBooleanStrictOrNull() ?: false, endLine = call.int("endLine"))

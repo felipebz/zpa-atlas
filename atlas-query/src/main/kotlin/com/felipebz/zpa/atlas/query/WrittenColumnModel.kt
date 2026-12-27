@@ -38,11 +38,14 @@ enum class LinkDoubt { TARGET_WRITTEN_ELSEWHERE, TARGET_HOLDS_OTHER_COLUMNS, FOR
  * sources, or a specification without its body); [FIELD_NOT_KNOWN] an element's field read inside an expression
  * (`nvl(l(i).f, 0)`) of a collection the column is read into field by field, whose field the index cannot tell;
  * [READ_IN_EXPRESSION] an argument that reads a target the column is read into, or a parameter reached, inside an
- * expression or a function (`keep(upper(w))`, `keep(n + 1)`), not passed as is: not followed. Each
- * argument counts once; a call of Oracle's own (a built-in function, a routine of `STANDARD`, `DBMS_STANDARD` or
+ * expression or a function (`keep(upper(w))`, `keep(n + 1)`), not passed as is, or an expression written to a column that
+ * reads a parameter reached (`values (upper(p))`), or an argument that reads the column itself inside an expression
+ * (`select fmt(upper(a)) into v`), under the condition of [COLUMN_ARGUMENT]: not followed; [COLUMN_ARGUMENT] the column itself passed to a
+ * parameter whose value is written to a column, by a call in SQL (`select fmt(a) into v`) or as a row trigger's `:new.a`:
+ * not followed. Each argument, and each expression written, counts once; a call of Oracle's own (a built-in function, a routine of `STANDARD`, `DBMS_STANDARD` or
  * another Oracle-supplied package, a supplied type's constructor) is not counted.
  */
-enum class NotFollowed { TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND, CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED, ROUTINE_NOT_INDEXED, FIELD_NOT_KNOWN, READ_IN_EXPRESSION }
+enum class NotFollowed { TARGET_NOT_KNOWN, ARGUMENT_NOT_BOUND, CALL_NOT_RESOLVED, CALLERS_NOT_FOLLOWED, ROUTINE_NOT_INDEXED, FIELD_NOT_KNOWN, READ_IN_EXPRESSION, COLUMN_ARGUMENT }
 
 /**
  * A column [column] written with the value of [from] (the column asked about at [hop] 1, a column written from it at
