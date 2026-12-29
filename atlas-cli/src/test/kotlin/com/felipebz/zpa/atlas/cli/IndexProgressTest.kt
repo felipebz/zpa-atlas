@@ -57,6 +57,8 @@ class IndexProgressTest {
     @Test
     fun `an incremental run says how many files it walks and how many it takes from the facts cache`() {
         assertThat(index("--incremental").first).isZero()
+        // Without the index, the run has it to write, from the facts of the cache.
+        Files.delete(out)
         val (code, lines) = index("--incremental")
         assertThat(code).isZero()
         assertThat(lines).contains("[walks] walking 0 of 2 files on 1 threads; 2 from the facts cache")

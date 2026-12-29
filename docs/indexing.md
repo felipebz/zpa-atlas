@@ -92,6 +92,14 @@ keeps the text index of the sources (`<index file>.text`, with its `.text.manife
 while every file's text is the same. The index it writes is the same as a full run's. A run that reads no file again,
 with no file added or removed, leaves the cache as it was: its line ends with `the facts cache is kept as it was`.
 
+When nothing changed at all, the run ends before it reads the sources and leaves every file as it was: its line starts
+with `Incremental run: the index is kept as it was`. The run that wrote the index recorded beside it
+(`<index file>.kept`) what it was written from: the options, the builds of Atlas, ZPA and the readers, and every source
+with its checksum. The next run compares itself with that record. With the Oracle options, the check of the database
+described below must also find nothing changed; with `--oracle-offline`, the kept dictionary must be the same. If the
+index or a file kept with it was replaced, changed or deleted, or something cannot be compared, the run goes on as usual
+and its `[unchanged]` line says why.
+
 A run reads everything again when the options, the dictionary or the build of ZPA changed, or when what the cache keeps
 is written differently by this version of Atlas. A new build of Atlas that reads the sources the same way reuses the
 cache. A Forms module is read again when the JAR of its [reader](forms.md#serving) changed, even if its file did not.

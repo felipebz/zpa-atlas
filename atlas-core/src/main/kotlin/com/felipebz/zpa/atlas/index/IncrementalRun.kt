@@ -250,7 +250,17 @@ internal class IncrementalRun private constructor(
         }
 
         /** What the facts depend on besides the sources, by the name a full run's reason gives it. */
-        private fun inputsOf(options: IndexOptions): Map<String, String> = linkedMapOf(
+        private fun inputsOf(options: IndexOptions): Map<String, String> = optionInputs(options) + (
+            "dictionary (the Oracle options or what they read)" to try {
+                fingerprint(options.dictionary)
+            } catch (_: Exception) {
+                // The metadata's fields could not be read: the whole dictionary, rendered, is slower but complete.
+                sha256(Rendering().render(options.dictionary).replace(ACQUIRED_AT, ""))
+            }
+        )
+
+        /** The [inputsOf] a run knows before its dictionary is loaded: the versions and the options. */
+        internal fun optionInputs(options: IndexOptions): Map<String, String> = linkedMapOf(
             "atlas version" to Indexer.version("atlas"),
             "ZPA version" to Indexer.version("zpa"),
             "ZPA build" to ZPA_BUILD,
@@ -258,13 +268,7 @@ internal class IncrementalRun private constructor(
             "--schema-paths" to options.fileSchemas.paths.orEmpty(),
             "--encoding" to options.encoding,
             "--extensions" to options.extensions.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.sorted().joinToString(","),
-            "conditional compilation (--database-version, --ccflags)" to Rendering().render(options.conditionalCompilation),
-            "dictionary (the Oracle options or what they read)" to try {
-                fingerprint(options.dictionary)
-            } catch (_: Exception) {
-                // The metadata's fields could not be read: the whole dictionary, rendered, is slower but complete.
-                sha256(Rendering().render(options.dictionary).replace(ACQUIRED_AT, ""))
-            }
+            "conditional compilation (--database-version, --ccflags)" to Rendering().render(options.conditionalCompilation)
         )
 
         /**

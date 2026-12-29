@@ -54,6 +54,8 @@ class Indexer internal constructor(
         internal val outsideRoot: List<String>,
         /** What the reading left out: files of a module format that are not indexed, files that held no module, duplicated module names. */
         internal val notes: List<CoverageFact>,
+        /** Every file the reading found, with what it read of it. */
+        internal val files: List<SourceFile>,
         internal val textIndex: SourceTextIndex,
         /** The texts read, kept beside the index: a phase reads one file's text at a time. */
         internal val texts: SourceTextStore,
@@ -84,8 +86,8 @@ class Indexer internal constructor(
         val discovered = SourceDiscovery.discover(root, extensions, encoding, readers, threads, texts, progress)
         val textIndex = SourceTextIndex.start(output, discovered.sources.map { it.relativePath }, texts::get, keepText, progress)
         return ReadSources(
-            root, extensions, encoding, output.toAbsolutePath().normalize(), readers, discovered.sources, discovered.outsideRoot, discovered.notes, textIndex, texts,
-            startedAt, started
+            root, extensions, encoding, output.toAbsolutePath().normalize(), readers, discovered.sources, discovered.outsideRoot, discovered.notes, discovered.files,
+            textIndex, texts, startedAt, started
         )
     }
 
@@ -144,10 +146,11 @@ class Indexer internal constructor(
             val step = progress?.beside("facts cache", "writing the facts of ${facts.size} files for the next run, beside the index")
             save.whenComplete { _, failure -> step?.end(if (failure == null) "written" else "not written") }
         }
+        var finishedAt = ""
         try {
             AtlasWriter.writeAtomically(options.output, textIndex, phase, progress) { writer ->
                 writer.write(
-                    runInfo(options, read),
+                    runInfo(options, read).also { finishedAt = it.finishedAt },
                     // The cache keeps the calls of modules as the walks wrote them: which modules the run has is checked on every run.
                     facts, globalEntities, globalRelations, globalCoverage, texts::get,
                     { file -> FormsReferences.resolveModules(file, modules) }, phase,
@@ -180,7 +183,10 @@ class Indexer internal constructor(
         }
         phases?.stop()
         val finished = System.nanoTime()
-        return IndexSummary(sources.size, failedFiles, (parsed - started) / 1_000_000, (finished - parsed) / 1_000_000, (finished - started) / 1_000_000, run?.report, read.outsideRoot)
+        return IndexSummary(
+            sources.size, failedFiles, (parsed - started) / 1_000_000, (finished - parsed) / 1_000_000, (finished - started) / 1_000_000, run?.report, read.outsideRoot,
+            read.startedAt.toString(), finishedAt
+        )
         } finally {
             facts.close()
         }

@@ -92,11 +92,35 @@ internal object KeptDictionary {
         val keptOn = java.time.LocalDateTime.ofInstant(Files.getLastModifiedTime(path).toInstant(), java.time.ZoneId.systemDefault())
             .truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toString().replace('T', ' ')
         return Outcome(loaded, "Oracle dictionary: the one kept on $keptOn, ${kept.callCount} calls replayed in $replayed ms, without the database " +
-            "(what changed in it since is not seen)")
+            "(what changed in it since is not seen)", kept.identity)
     }
 
-    /** The dictionary loaded, and how: what the phase notes say. */
-    class Outcome(val loaded: LoadedMetadata, val note: String)
+    /** The dictionary loaded, how (what the phase notes say), and the [identity][Kept.identity] of the kept file that holds it: null when none does. */
+    class Outcome(val loaded: LoadedMetadata, val note: String, val identity: String?)
+
+    /**
+     * Why the dictionary kept beside [index] is not the one of [identity], or could not be used by [load] with the same
+     * sources: another input, or a database that changed. Null when a run would load that very dictionary again.
+     * [checked] is told how long the check of the database took, in ms.
+     *
+     * @throws CliExecutionException when the database cannot be checked
+     */
+    fun difference(
+        identity: String, settings: OracleSettings, compilationSchema: String?, database: OracleMetadataLoader.ConnectedDatabase, index: Path, checked: (Long) -> Unit
+    ): String? {
+        val kept = read(pathFor(index))
+        if (kept?.identity != identity) return ANOTHER
+        differingInput(kept, inputs(settings, compilationSchema, database.driver))?.let { return "the kept dictionary was loaded with another $it" }
+        val started = System.nanoTime()
+        val state = check(settings) { DatabaseCheck.state(database.dataSource, kept.owners) }
+        checked((System.nanoTime() - started) / 1_000_000)
+        return if (state.fingerprint == kept.fingerprint) null else "the database changed"
+    }
+
+    /** [difference] for a run without the database, which uses [offline] whatever changed in it. */
+    fun difference(identity: String, offline: Offline): String? = if (offline.kept.identity == identity) null else ANOTHER
+
+    private const val ANOTHER = "the kept dictionary is not the one the index was written with"
 
     /** The dictionary of [settings], replayed from the file kept beside [index] when it may, else loaded and kept. */
     fun load(settings: OracleSettings, compilationSchema: String?, database: OracleMetadataLoader.ConnectedDatabase, writtenNames: Set<String>, index: Path): Outcome {
@@ -115,12 +139,13 @@ internal object KeptDictionary {
                 if (state.fingerprint != kept.fingerprint) "the database changed (checked in $checked ms)"
                 else replay(settings, compilationSchema, writtenNames, kept)?.let { (loaded, replayed) ->
                     return Outcome(loaded, "Oracle dictionary: the kept one, ${kept.callCount} calls replayed in $replayed ms after the database check in $checked ms " +
-                        "(${kept.owners.size} schemas, ${Files.size(path) / 1024} KB kept)")
+                        "(${kept.owners.size} schemas, ${Files.size(path) / 1024} KB kept)", kept.identity)
                 } ?: "the sources ask the dictionary for something else"
             }
         }
         LOG.info("Loading the Oracle dictionary: $reason")
-        return Outcome(loadAndKeep(settings, compilationSchema, writtenNames, live, path, inputs, kept?.owners.orEmpty()), "Oracle dictionary: loaded, as $reason")
+        val (loaded, identity) = loadAndKeep(settings, compilationSchema, writtenNames, live, path, inputs, kept?.owners.orEmpty())
+        return Outcome(loaded, "Oracle dictionary: loaded, as $reason", identity)
     }
 
     /** The dictionary replayed from [kept], and how long it took; null when the load asked for anything else, which [missed] is told. */
@@ -148,12 +173,12 @@ internal object KeptDictionary {
      * Loads the dictionary from the database, recording the calls, and keeps it when nothing it read changed while it
      * was read: the [provisional] schemas (those known before: the requested ones, `PUBLIC`, those of the previous
      * file) are checked before and after the load, and no object or key of any schema it read changed after the load
-     * started.
+     * started. Gives the identity of the file kept too, or null when it is not kept.
      */
     private fun loadAndKeep(
         settings: OracleSettings, compilationSchema: String?, writtenNames: Set<String>, live: DataSource, path: Path, inputs: Map<String, String>,
         previous: Set<String>
-    ): LoadedMetadata {
+    ): Pair<LoadedMetadata, String?> {
         val provisional = (settings.schemas + settings.relations.map { it.first } + listOfNotNull(compilationSchema, AtlasDictionary.PUBLIC) + previous).toSortedSet()
         val before = check(settings) { DatabaseCheck.state(live, provisional) }
         val recorder = JdbcRecorder()
@@ -161,7 +186,7 @@ internal object KeptDictionary {
         val calls = recorder.finish()
         recorder.unusable?.let {
             LOG.info("The Oracle dictionary is not kept: $it")
-            return loaded
+            return loaded to null
         }
         val owners = check(settings) { DatabaseCheck.owners(live, recorder.strings) } + provisional
         val again = check(settings) { DatabaseCheck.state(live, provisional) }
@@ -169,9 +194,13 @@ internal object KeptDictionary {
         when {
             again.fingerprint != before.fingerprint -> LOG.info("The Oracle dictionary is not kept: the database changed while it was read")
             after.latest >= before.now -> LOG.info("The Oracle dictionary is not kept: an object it read changed at ${after.latest}, while it was read")
-            else -> write(path, Kept(inputs, after.fingerprint, owners.toSortedSet(), recorder.calls, calls))
+            else -> {
+                val kept = Kept(inputs, after.fingerprint, owners.toSortedSet(), recorder.calls, calls)
+                write(path, kept)
+                return loaded to kept.identity
+            }
         }
-        return loaded
+        return loaded to null
     }
 
     private fun <T> check(settings: OracleSettings, read: () -> T): T = try {
@@ -211,7 +240,15 @@ internal object KeptDictionary {
     }
 
     /** A kept dictionary: its inputs, the database check it gave, the schemas the load read, and the calls, compressed. */
-    internal class Kept(val inputs: Map<String, String>, val fingerprint: String, val owners: Set<String>, val callCount: Long, val bytes: ByteArray)
+    internal class Kept(val inputs: Map<String, String>, val fingerprint: String, val owners: Set<String>, val callCount: Long, val bytes: ByteArray) {
+        /** A checksum of all it holds. */
+        val identity: String by lazy {
+            val digest = MessageDigest.getInstance("SHA-256")
+            digest.update("$inputs\n$fingerprint\n$owners\n$callCount\n".toByteArray(Charsets.UTF_8))
+            digest.update(bytes)
+            HexFormat.of().formatHex(digest.digest())
+        }
+    }
 
     internal fun write(target: Path, kept: Kept) {
         val temporary = Files.createTempFile(target.parent, target.fileName.toString(), ".tmp")

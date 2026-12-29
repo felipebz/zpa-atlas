@@ -11,7 +11,6 @@ import com.beust.jcommander.ParameterException
 import com.felipebz.zpa.api.project.ProjectSchemaPaths
 import com.felipebz.zpa.atlas.cli.oracle.*
 import com.felipebz.zpa.atlas.dictionary.AtlasDictionary
-import com.felipebz.zpa.atlas.forms.FormsModuleReaders
 import com.felipebz.zpa.atlas.index.*
 import com.felipebz.zpa.atlas.query.AtlasIndex
 import com.felipebz.zpa.atlas.query.ModuleTexts
@@ -73,26 +72,79 @@ private fun index(args: IndexArguments, environment: (String) -> String?, given:
                 val step = progress.start("dictionary", "checking the kept dictionary")
                 KeptDictionary.offline(settings, checked.compilationSchema, Path.of(args.out)).also { step.end("kept with these options") }
             }
+            val options = IndexOptions(
+                sources = sources,
+                output = Path.of(args.out),
+                extensions = args.extensions.split(',').map { it.trim() },
+                compilationSchema = checked.compilationSchema,
+                schemaPaths = checked.schemaPaths,
+                threads = args.threads,
+                encoding = encoding,
+                conditionalCompilation = ConditionalCompilationSettings(checked.flags, checked.explicitVersion),
+                nlsLengthSemantics = checked.lengthSemantics,
+                readers = readers
+            )
+            val kept = KeptIndex(options).takeIf { args.incremental }
+            if (endsUnchanged(kept, args, phases, progress, checked, database, offline)) return 0
             val indexer = Indexer(progress = progress)
-            val extensions = args.extensions.split(',').map { it.trim() }
             // The sources first, so that the build of their text index overlaps the dictionary load too.
             phases?.start(PhaseTimes.READING)
-            indexer.readSources(sources, extensions, encoding, Path.of(args.out), readers, keepText = args.incremental, threads = args.threads).use { read ->
-                return index(Run(args, project, phases, progress, indexer, read, extensions, readers), checked, database, offline)
+            indexer.readSources(sources, options.extensions, encoding, options.output, readers, keepText = args.incremental, threads = args.threads).use { read ->
+                return index(Run(args, project, phases, progress, indexer, read, options, kept), checked, database, offline)
             }
         }
     }
 }
 
+/**
+ * Whether the run can end before it reads the sources, as it would write the index that is already there ([KeptIndex]):
+ * then it says so. When it cannot, its progress line says why. Without [kept], the run is not incremental.
+ */
+private fun endsUnchanged(
+    kept: KeptIndex?, args: IndexArguments, phases: PhaseTimes?, progress: RunProgress, checked: CheckedIndex, database: OracleMetadataLoader.ConnectedDatabase?,
+    offline: KeptDictionary.Offline?
+): Boolean {
+    if (kept == null) return false
+    phases?.start(PhaseTimes.UNCHANGED)
+    val step = progress.start("unchanged", "checking whether anything changed since the run that wrote ${args.out}")
+    val dictionary: ((String) -> String?)? = when {
+        offline != null -> { identity -> KeptDictionary.difference(identity, offline) }
+        database != null -> { identity ->
+            KeptDictionary.difference(identity, checked.settings!!, checked.compilationSchema, database, Path.of(args.out)) {
+                phases?.notes?.add("Oracle dictionary: the database checked in $it ms")
+            }
+        }
+        else -> null
+    }
+    val difference = kept.difference(dictionary)
+    phases?.stop()
+    if (difference != null) {
+        step.end("the index is written again: $difference; checked")
+        return false
+    }
+    step.end("nothing changed; checked")
+    val same = when {
+        offline != null -> ", the options and the kept dictionary are"
+        database != null -> ", the options and the database are"
+        else -> " and the options are"
+    }
+    System.err.println("Incremental run: the index is kept as it was: the ${kept.files} files$same the same as in the run that wrote it")
+    phases?.let { System.err.print(it.report()) }
+    return true
+}
+
 /** What [index] runs with, once the sources are read. */
 private data class Run(
     val args: IndexArguments, val project: ProjectFile?, val phases: PhaseTimes?, val progress: RunProgress, val indexer: Indexer,
-    val read: Indexer.ReadSources, val extensions: List<String>, val readers: FormsModuleReaders
+    val read: Indexer.ReadSources,
+    /** The options as given, without what the dictionary brings. */
+    val options: IndexOptions, val kept: KeptIndex?
 )
 
 private fun index(run: Run, checked: CheckedIndex, database: OracleMetadataLoader.ConnectedDatabase?, offline: KeptDictionary.Offline?): Int {
-    val (args, project, phases, progress, indexer, read, extensions, readers) = run
-    val (sources, encoding, explicitVersion, flags, settings, compilationSchema, schemaPaths, lengthSemantics) = checked
+    val (args, project, phases, progress, indexer, read, options, kept) = run
+    val (_, _, explicitVersion, flags, settings, compilationSchema) = checked
+    var dictionaryIdentity: String? = if (settings == null) KeptIndex.NO_DICTIONARY else null
     val oracle = settings?.let {
         phases?.start(PhaseTimes.DICTIONARY_NAMES)
         val names = progress.start("dictionary", "finding the names the sources write")
@@ -111,9 +163,13 @@ private fun index(run: Run, checked: CheckedIndex, database: OracleMetadataLoade
                 KeptDictionary.loadOffline(offline!!, writtenNames).also { outcome ->
                     phases?.notes?.add(outcome.note)
                     loadedNote = outcome.note
+                    dictionaryIdentity = outcome.identity
                 }.loaded
             } else if (args.incremental) {
-                KeptDictionary.load(it, compilationSchema, database!!, writtenNames, Path.of(args.out)).also { outcome -> phases?.notes?.add(outcome.note) }.loaded
+                KeptDictionary.load(it, compilationSchema, database!!, writtenNames, Path.of(args.out)).also { outcome ->
+                    phases?.notes?.add(outcome.note)
+                    dictionaryIdentity = outcome.identity
+                }.loaded
             } else {
                 OracleMetadataLoader.load(it, compilationSchema, database!!, writtenNames)
             }
@@ -132,24 +188,16 @@ private fun index(run: Run, checked: CheckedIndex, database: OracleMetadataLoade
     val (conditionalCompilation, databaseVersionOrigin) = conditionalCompilation(explicitVersion, flags, oracle)
     if (conditionalCompilation.isActive) System.err.println(ConditionalCompilationText.describe(conditionalCompilation, databaseVersionOrigin))
     val summary = indexer.index(
-        IndexOptions(
-            sources = sources,
-            output = Path.of(args.out),
-            extensions = extensions,
-            compilationSchema = compilationSchema,
-            schemaPaths = schemaPaths,
-            dictionary = dictionary,
-            threads = args.threads,
-            encoding = encoding,
-            conditionalCompilation = conditionalCompilation,
-            databaseVersionOrigin = databaseVersionOrigin,
-            nlsLengthSemantics = lengthSemantics,
-            readers = readers
-        ),
+        options.copy(dictionary = dictionary, conditionalCompilation = conditionalCompilation, databaseVersionOrigin = databaseVersionOrigin),
         phases,
         args.incremental,
         read
     )
+    kept?.let {
+        phases?.start(PhaseTimes.RECORDING)
+        it.record(read, summary, dictionaryIdentity)
+        phases?.stop()
+    }
     val indexed = if (project == null) "Indexed" else "Indexed project ${project.name}:"
     System.err.println("$indexed ${summary.files} files into ${args.out}: scan ${summary.parseMillis} ms, write ${summary.writeMillis} ms, total ${summary.totalMillis} ms")
     if (summary.failedFiles > 0) System.err.println("${summary.failedFiles} file(s) failed extraction and were indexed as FAILED (see stats)")

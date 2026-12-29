@@ -61,5 +61,8 @@ data class IndexSummary(
     /** What `--incremental` did; null without it. */
     val incremental: IncrementalReport? = null,
     /** The files left out because a symbolic link leads them outside the sources folder, by relative path. */
-    val outsideRoot: List<String> = emptyList()
+    val outsideRoot: List<String> = emptyList(),
+    /** When the run started and finished, as its index says. */
+    val startedAt: String = "",
+    val finishedAt: String = ""
 )

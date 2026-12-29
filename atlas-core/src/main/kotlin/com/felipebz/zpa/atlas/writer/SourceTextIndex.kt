@@ -108,7 +108,7 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
         /** The kept text index of the index file [index]. */
         fun keptFor(index: Path): Path = index.resolveSibling(index.fileName.toString() + ".text")
 
-        private fun manifestFor(kept: Path): Path = kept.resolveSibling(kept.fileName.toString() + ".manifest")
+        internal fun manifestFor(kept: Path): Path = kept.resolveSibling(kept.fileName.toString() + ".manifest")
 
         /**
          * Starts building the text index of [texts] (path and decoded text, any order) in a temporary file beside

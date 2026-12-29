@@ -64,12 +64,18 @@ class FormsModuleReaders private constructor(
      */
     fun fingerprint(fileName: String): String? = readerOf(fileName)?.let { fingerprints[it] ?: "${it.name}=${it.javaClass.name}" }
 
+    /** The [fingerprint] of every reader; null when the JAR of one could not be read, so that another build of it would not be told apart. */
+    internal val fingerprint: String?
+        get() = readers.map { fingerprints[it] ?: "${it.name}=${it.javaClass.name}" }.takeIf { all -> all.none { it.endsWith("@$UNKNOWN_JAR") } }?.joinToString(",")
+
     /** Closes the JARs the readers were loaded from: no reader of the set may be used after. Without such JARs, nothing. */
     override fun close() {
         loader?.close()
     }
 
     companion object {
+        private const val UNKNOWN_JAR = "?"
+
         /** The built-in reader only. */
         val BUILT_IN = of(listOf(Frmf2xmlReader))
 
@@ -126,7 +132,7 @@ class FormsModuleReaders private constructor(
                 }
                 val jarOf = registeringJars(jars)
                 val fingerprints = IdentityHashMap<FormsModuleReader, String>()
-                for (reader in found) fingerprints[reader] = "${reader.name}=${reader.javaClass.name}@" + (jarOf[reader.javaClass.name] ?: "?")
+                for (reader in found) fingerprints[reader] = "${reader.name}=${reader.javaClass.name}@" + (jarOf[reader.javaClass.name] ?: UNKNOWN_JAR)
                 return of(listOf(Frmf2xmlReader) + found, unloadable, loader, fingerprints)
             } catch (e: Throwable) {
                 loader.close()

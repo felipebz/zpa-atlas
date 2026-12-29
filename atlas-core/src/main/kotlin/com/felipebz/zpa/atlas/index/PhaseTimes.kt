@@ -97,6 +97,8 @@ class PhaseTimes(private val started: Long = System.nanoTime()) {
     }
 
     companion object {
+        const val UNCHANGED = "checking whether anything changed"
+        const val RECORDING = "recording what the index was written from"
         const val DICTIONARY_NAMES = "oracle dictionary: written names"
         const val DICTIONARY_METADATA = "oracle dictionary: metadata load"
         const val READING = "reading the sources"

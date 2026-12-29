@@ -66,6 +66,8 @@ class IncrementalIndexTest {
 
     private val walked = Regex("""Incremental run: walked (\d+) of \d+ files""")
 
+    private val kept = "Incremental run: the index is kept as it was"
+
     private fun walkedIn(line: String): Int = walked.find(line)?.groupValues?.get(1)?.toInt() ?: error("Not an incremental run: $line")
 
     private fun edit(path: String, from: String, to: String) {
@@ -78,7 +80,7 @@ class IncrementalIndexTest {
     @Test
     fun `after each edit an incremental run writes the index a full run writes, and a body-only change walks one file`() {
         assertThat(bothRuns("first run")).startsWith("Full run: no facts cache yet")
-        assertThat(walkedIn(bothRuns("no change"))).isEqualTo(0)
+        assertThat(bothRuns("no change")).startsWith(kept)
 
         // A statement added inside a subprogram of a package body, which also moves the lines after it.
         edit("hr/pack_process.pkb", "  procedure write_log(p_msg varchar2) is\n  begin\n", "  procedure write_log(p_msg varchar2) is\n  begin\n    null;\n\n")
@@ -114,7 +116,7 @@ class IncrementalIndexTest {
         assertThat(line).isEqualTo(
             "Full run: the facts cache was written with another conditional compilation (--database-version, --ccflags); the facts cache is written for the next run"
         )
-        assertThat(index(incremental, "--incremental", "--ccflags", "debug:TRUE")).anyMatch { it.startsWith("Incremental run: walked 0 of") }
+        assertThat(index(incremental, "--incremental", "--ccflags", "debug:TRUE")).anyMatch { it.startsWith(kept) }
     }
 
     @Test
@@ -129,7 +131,7 @@ class IncrementalIndexTest {
         whole[whole.size - 8] = (whole[whole.size - 8] + 1).toByte()
         Files.write(cache, whole)
         assertThat(bothRuns("damaged cache")).startsWith("Full run: the facts cache cannot be used:")
-        assertThat(walkedIn(bothRuns("whole cache again"))).isEqualTo(0)
+        assertThat(bothRuns("whole cache again")).startsWith(kept)
     }
 
     @Test
@@ -142,7 +144,7 @@ class IncrementalIndexTest {
             repeat(64) { _ -> it.writeInt(-1) }
         }
         assertThat(bothRuns("earlier format")).startsWith("Full run: the facts cache cannot be used: its format is 34, not ")
-        assertThat(walkedIn(bothRuns("its own format"))).isEqualTo(0)
+        assertThat(bothRuns("its own format")).startsWith(kept)
     }
 
     @Test
@@ -218,6 +220,6 @@ class IncrementalIndexTest {
         Files.delete(sources.resolve("b.prc"))
         assertThat(bothRuns("file removed")).startsWith("Incremental run: walked 0 of 1 files (0 changed, 0 new, 0 affected), 1 removed").doesNotContain("kept")
         assertThat(Files.getLastModifiedTime(cache)).isNotEqualTo(old)
-        assertThat(bothRuns("no change again")).endsWith("the facts cache is kept as it was")
+        assertThat(bothRuns("no change again")).startsWith(kept)
     }
 }

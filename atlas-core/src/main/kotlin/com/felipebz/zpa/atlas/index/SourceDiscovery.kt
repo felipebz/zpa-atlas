@@ -21,6 +21,7 @@ import java.util.*
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.io.path.extension
 import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.isRegularFile
@@ -55,6 +56,16 @@ internal class Source(
     }
 }
 
+/** A file a run found under its sources folder, and what it read of it. */
+internal class SourceFile(
+    val path: String,
+    /** Whether it is a link that leads outside the sources folder: left out, its content never read. */
+    val outside: Boolean = false,
+    val size: Long = 0,
+    /** The checksum of the bytes the run read; null for a file it left out without reading it. */
+    val sha256: String? = null
+)
+
 private fun lineCount(text: String): Int {
     var count = 1
     var i = 0
@@ -76,8 +87,8 @@ private fun lineCount(text: String): Int {
  * modules by their readers, and the notes of the files it leaves out.
  */
 internal object SourceDiscovery {
-    /** What [discover] found: the sources, the files left out as links outside the folder, and the notes of what else it left out. */
-    class Discovered(val sources: List<Source>, val outsideRoot: List<String>, val notes: List<CoverageFact>)
+    /** What [discover] found: the sources, the files left out as links outside the folder, the notes of what else it left out, and every file, in path order. */
+    class Discovered(val sources: List<Source>, val outsideRoot: List<String>, val notes: List<CoverageFact>, val files: List<SourceFile>)
 
     /**
      * The sources under [root], read on [threads] threads, in path order: the files one of [readers] reads, whatever
@@ -104,10 +115,12 @@ internal object SourceDiscovery {
         val toRead = ArrayList<ToRead>()
         val noName = ArrayList<Outcome>()
         val identities = HashMap<String, ModuleFiles>()
+        val files = ArrayList<SourceFile>()
         for ((position, path) in candidates(root, extensions, readers).withIndex()) {
             val relative = root.relativize(path).invariantSeparatorsPathString
             val real = path.toRealPath()
-            if (!real.startsWith(realRoot)) {
+            files += SourceFile(relative, outside = !real.startsWith(realRoot))
+            if (files.last().outside) {
                 outside += relative
                 continue
             }
@@ -134,14 +147,46 @@ internal object SourceDiscovery {
         val notModules = outcomes.mapNotNull { it.notRead }
         val duplicates = outcomes.mapNotNull { it.duplicate }
         val notes = ArrayList<CoverageFact>()
-        for ((what, files) in skipped) notes += CoverageFact("FORMS_FILE_SKIPPED", "${files.size} $what file(s) not indexed: ${shown(files)}")
+        for ((what, left) in skipped) notes += CoverageFact("FORMS_FILE_SKIPPED", "${left.size} $what file(s) not indexed: ${shown(left)}")
         if (notModules.isNotEmpty()) notes += CoverageFact("FORMS_FILE_NOT_READ", "${notModules.size} file(s) held no module their reader could read: ${shown(notModules)}")
         if (duplicates.isNotEmpty()) {
             notes += CoverageFact("FORMS_MODULE_DUPLICATED", "${duplicates.size} module file(s) not indexed: a file of the same module, first by path, is: ${shown(duplicates)}")
         }
         val sources = outcomes.mapNotNull { it.source }
         step?.end("${sources.size} sources read")
-        return Discovered(sources, outside.sorted(), notes)
+        for (outcome in outcomes) outcome.sha256?.let { files[outcome.position] = SourceFile(files[outcome.position].path, size = outcome.size, sha256 = it) }
+        return Discovered(sources, outside.sorted(), notes, files)
+    }
+
+    /**
+     * What makes [discover], with the same [extensions] and [readers], find something else than the run that found
+     * [files]; null when nothing does. The bytes of the files that run read are compared by their checksum, on
+     * [threads] threads, up to the first that differs; no module is read. A file that run left out without reading it
+     * counts by its name only: what it is follows from the names and from the files before it.
+     */
+    fun difference(root: Path, extensions: List<String>, readers: FormsModuleReaders, threads: Int, files: List<SourceFile>): String? {
+        val realRoot = root.toRealPath()
+        val now = candidates(root, extensions, readers)
+        val paths = now.map { root.relativize(it).invariantSeparatorsPathString }
+        if (paths != files.map { it.path }) return "files were added or removed"
+        val read = ArrayList<Pair<Path, SourceFile>>()
+        for ((path, before) in now.zip(files)) {
+            val real = path.toRealPath()
+            val sameSize = before.sha256 == null || Files.size(real) == before.size
+            if (real.startsWith(realRoot) == before.outside || !sameSize) return "${before.path} changed"
+            if (before.sha256 != null) read += real to before
+        }
+        val changed = AtomicReference<String>()
+        val executor = Executors.newFixedThreadPool(threads.coerceIn(1, maxOf(read.size, 1)))
+        try {
+            val pending = read.map { (real, before) ->
+                executor.submit { if (changed.get() == null && sha256(Files.readAllBytes(real)) != before.sha256) changed.set(before.path) }
+            }
+            pending.forEach { it.get() }
+        } finally {
+            executor.shutdownNow()
+        }
+        return changed.get()?.let { "$it changed" }
     }
 
     /**
@@ -180,7 +225,11 @@ internal object SourceDiscovery {
     }
 
     /** What became of the file at [position] in path order: its [source], or why it is left out. */
-    private class Outcome(val position: Int, val source: Source? = null, val notRead: String? = null, val duplicate: String? = null)
+    private class Outcome(
+        val position: Int, val source: Source? = null, val notRead: String? = null, val duplicate: String? = null,
+        /** The checksum and the size of the bytes read; null when the file was not read. */
+        val sha256: String? = source?.sha256, val size: Long = source?.size ?: 0
+    )
 
     /** What one thread reads at once: a database source, or the files of one module identity. */
     private sealed interface ToRead {
@@ -222,13 +271,16 @@ internal object SourceDiscovery {
                         "rebuild it against this Atlas, or remove its JAR from the readers folder", e
                 )
             } catch (e: Exception) {
-                return Outcome(file.position, notRead = "${file.relative} (${file.reader.name}: ${e.javaClass.simpleName}: ${e.message?.lineSequence()?.firstOrNull().orEmpty()})")
-            } ?: return Outcome(file.position, notRead = "${file.relative} (${file.reader.name})")
+                return notRead(file, bytes, ": ${e.javaClass.simpleName}: ${e.message?.lineSequence()?.firstOrNull().orEmpty()}")
+            } ?: return notRead(file, bytes)
             val text = FormsModuleText.of(module, moduleName)
             texts.put(file.relative, text.text)
             val source = Source(file.relative, file.path, texts, StandardCharsets.UTF_8, sha256(bytes), bytes.size.toLong(), lineCount(text.text), FormsLayout.of(module, moduleName, text))
             return Outcome(file.position, source)
         }
+
+        private fun notRead(file: ModuleFile, bytes: ByteArray, why: String = "") =
+            Outcome(file.position, notRead = "${file.relative} (${file.reader.name}$why)", sha256 = sha256(bytes), size = bytes.size.toLong())
     }
 
     /** The first items of [items], for a note. */

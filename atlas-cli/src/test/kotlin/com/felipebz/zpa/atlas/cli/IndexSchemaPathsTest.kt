@@ -219,7 +219,7 @@ class IndexSchemaPathsTest {
     @Test
     fun `changing the mapping makes the next incremental run a full one that names the option`() {
         assertThat(index("--incremental", "--schema-paths", mapping).first).isEqualTo(0)
-        assertThat(index("--incremental", "--schema-paths", mapping).second).contains("Incremental run: walked 0 of 2 files")
+        assertThat(index("--incremental", "--schema-paths", mapping).second).contains("Incremental run: the index is kept as it was: the 2 files")
 
         val (code, stderr) = index("--incremental", "--schema-paths", "billing/**=BILLING_OWNER")
         assertThat(code).isEqualTo(0)
