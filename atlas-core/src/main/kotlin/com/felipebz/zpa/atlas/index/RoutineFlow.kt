@@ -12,8 +12,8 @@ import java.util.IdentityHashMap
 import kotlin.collections.ArrayDeque
 
 /**
- * One following over [facts] of the places a column's value reaches through routines ([result]), from the places in
- * [found] (by file path) and the columns calls pass to `IN` parameters. Each place is built by [direct], each type
+ * One following of the places a column's value reaches through routines ([result]), from the places found directly
+ * in every file and the columns calls pass to `IN` parameters. Each place is built by [direct], each type
  * followed by [types].
  *
  * Into a routine: each target a routine writes its `IN` parameter's value into (as is or through value functions)
@@ -50,8 +50,7 @@ import kotlin.collections.ArrayDeque
 internal class RoutineFlow(
     private val types: PlaceTypes,
     private val direct: DirectPlaces,
-    private val facts: FactsSource,
-    private val found: Map<String, List<ColumnPlaceFact>>
+    private val routines: Routines
 ) {
     /**
      * Where the values of a routine came in: through its parameter [parameter] (its key), carrying [column] read
@@ -123,20 +122,38 @@ internal class RoutineFlow(
     /** A call ([call] of the file [path], from a caller come in at [callerEntry]) bringing [entry] in: taken once. */
     private data class Call(val entry: Entry, val path: String, val call: SourceSpan?, val callerEntry: Entry?)
 
-    // What the facts tell: the routines, where their parameters' values go, the arguments of their OUT parameters, and
-    // the columns calls pass.
+    /** What every file says of the routines, gathered file by file ([add]) before the calls are taken ([addCalls]). */
+    class Routines {
+        /** The routines whose body the sources have, as calls name them. */
+        val defined = HashSet<String>()
 
-    /** The routines whose body the sources have, as calls name them. */
-    private val defined = definedRoutines()
+        /** The parameters of routines whose body is not PL/SQL: what calls give them is counted at each call. */
+        val outside = HashSet<String>()
 
-    /** The parameters of routines whose body is not PL/SQL: what calls give them is counted at each call. */
-    private val outside = notPlsqlParameters()
+        /** The arguments callers pass for each OUT or IN OUT parameter. */
+        val outArguments = HashMap<String, MutableList<Pair<String, IntoFact>>>()
+
+        /** The candidates of each call the index could not decide, with the path of its file. */
+        val undecidedCalls = ArrayList<Pair<String, List<String>>>()
+
+        fun add(file: FileFacts) {
+            for (occurrence in file.occurrences) {
+                val key = occurrence.entityKey
+                if (key != null) {
+                    if (Role.DEFINITION in occurrence.roles) defined += key.removeSuffix("@BODY")
+                } else if (occurrence.candidateKeys.isNotEmpty() && Role.CALL in occurrence.roles) undecidedCalls += file.path to occurrence.candidateKeys
+            }
+            for (into in file.intos) {
+                if (into.fromParameter != null && into.expression == PlaceShapes.BODY_NOT_PLSQL) outside += parameterKey(file.path, into.fromParameter)
+                if (into.source == PlaceSource.OUT_ARGUMENT && into.parameterKey != null) {
+                    outArguments.getOrPut(parameterKey(file.path, into.parameterKey)) { ArrayList() } += file.path to into
+                }
+            }
+        }
+    }
 
     /** Where the value of each routine's parameter goes: the statements of the routine that write it or pass it on. */
     private val flows = HashMap<String, MutableList<Pair<String, IntoFact>>>()
-
-    /** The arguments callers pass for each OUT or IN OUT parameter. */
-    private val byParameter = outArguments()
 
     /** The calls that pass each column, through its functions, to a parameter. */
     private val seeds = LinkedHashMap<Triple<String, String, List<String>>, MutableList<Pair<String, IntoFact>>>()
@@ -161,7 +178,7 @@ internal class RoutineFlow(
     private val leftOut = HashMap<String, MutableMap<String, Int>>()
 
     /** The places found directly (a row record's field assigned to the target): not made again through a variable. */
-    private val directKeys = found.flatMapTo(HashSet()) { (path, list) -> list.map { placeKey(path, it) } }
+    private val directKeys = HashSet<PlaceKey>()
 
     /** Each place made through a variable, by its file and position in the file's [places]. */
     private val placed = HashMap<PlaceKey, Pair<String, Int>>()
@@ -175,11 +192,14 @@ internal class RoutineFlow(
     private val notFollowed = HashSet<PlaceKey>()
     private val undecided = HashSet<Pair<String, SourceSpan>>()
 
-    /** The places followed, by file path, and what is not followed, counted by shape in each file. */
-    fun result(): Pair<Map<String, List<ColumnPlaceFact>>, Map<String, Map<String, Int>>> {
-        collectArguments()
+    /**
+     * The places followed from those [found] directly in every file, by file path, and what is not followed, counted by
+     * shape in each file: once the calls of every file are taken ([addCalls]).
+     */
+    fun result(found: Map<String, List<ColumnPlaceFact>>): Pair<Map<String, List<ColumnPlaceFact>>, Map<String, Map<String, Int>>> {
+        for ((path, list) in found) list.mapTo(directKeys) { placeKey(path, it) }
         enterSeeds()
-        enterFound()
+        enterFound(found)
         drain()
         countUndecidedCalls()
         return places to leftOut
@@ -204,48 +224,13 @@ internal class RoutineFlow(
     private fun isCall(incoming: Incoming, path: String, call: SourceSpan?) =
         incoming.path == path && (call == null || incoming.call == null || incoming.call == call)
 
-    /** The routines of [facts] whose body the sources have, as calls name them. */
-    private fun definedRoutines(): Set<String> {
-        val defined = HashSet<String>()
-        facts.forEach { file ->
-            for (occurrence in file.occurrences) {
-                if (Role.DEFINITION in occurrence.roles && occurrence.entityKey != null) defined += occurrence.entityKey.removeSuffix("@BODY")
-            }
-        }
-        return defined
-    }
-
-    /** The parameters of the routines of [facts] whose body is not PL/SQL. */
-    private fun notPlsqlParameters(): Set<String> {
-        val outside = HashSet<String>()
-        facts.forEach { file ->
-            for (into in file.intos) {
-                if (into.fromParameter != null && into.expression == PlaceShapes.BODY_NOT_PLSQL) outside += parameterKey(file.path, into.fromParameter)
-            }
-        }
-        return outside
-    }
-
-    /** The arguments the calls of [facts] pass for each OUT or IN OUT parameter. */
-    private fun outArguments(): Map<String, List<Pair<String, IntoFact>>> {
-        val byParameter = HashMap<String, MutableList<Pair<String, IntoFact>>>()
-        facts.forEach { file ->
-            for (into in file.intos) if (into.source == PlaceSource.OUT_ARGUMENT && into.parameterKey != null) {
-                byParameter.getOrPut(parameterKey(file.path, into.parameterKey)) { ArrayList() } += file.path to into
-            }
-        }
-        return byParameter
-    }
-
     /** Whether the body of [parameter]'s routine is in the sources: a nested subprogram's parameter (its file's) has it where declared. */
     private fun isDefined(parameter: String) =
-        parameter !in outside && ('|' in parameter || parameter.substringBeforeLast('.') in defined)
+        parameter !in routines.outside && ('|' in parameter || parameter.substringBeforeLast('.') in routines.defined)
 
-    /** The `IN` arguments of [facts]: into [flows], those within a routine, and into [seeds], the columns calls pass. */
-    private fun collectArguments() {
-        facts.forEach { file ->
-            for (into in file.intos) if (into.source == PlaceSource.IN_ARGUMENT) inArgument(file.path, into)
-        }
+    /** Takes the `IN` arguments of [file]: into [flows], those within a routine, and into [seeds], the columns calls pass. */
+    fun addCalls(file: FileFacts) {
+        for (into in file.intos) if (into.source == PlaceSource.IN_ARGUMENT) inArgument(file.path, into)
     }
 
     /** The `IN` argument [into] of the file [path]: a flow of its routine's parameter, or a column a call passes. */
@@ -394,7 +379,7 @@ internal class RoutineFlow(
     }
 
     /** The places in [found]: what holds their values goes on, and an OUT parameter's value goes back to its callers. */
-    private fun enterFound() {
+    private fun enterFound(found: Map<String, List<ColumnPlaceFact>>) {
         for ((path, list) in found) for (place in list) {
             held(path, null, place, null, null, emptyList())
             if (place.parameterMode != null) follow(path, place, listOf(null))
@@ -597,7 +582,7 @@ internal class RoutineFlow(
      * its caller with the caller's entry and value at the call.
      */
     private fun outBack(value: OutValue, to: Incoming?) {
-        for ((path, into) in byParameter[value.parameter].orEmpty()) outArgument(value, to, path, into)
+        for ((path, into) in routines.outArguments[value.parameter].orEmpty()) outArgument(value, to, path, into)
     }
 
     /** The argument [into] of the file [path] for the OUT parameter of [value], as [outBack] takes it. */
@@ -670,28 +655,22 @@ internal class RoutineFlow(
 
     /** Counts each call the index could not decide among routines, one of which leaves a column's size to its callers. */
     private fun countUndecidedCalls() {
-        val routines =
+        val parametersOf =
             outSeen.filter { !it.parameter.contains('|') }.mapTo(HashSet()) { it.parameter.substringBeforeLast('.') }
-        facts.forEach { file ->
-            for (occurrence in file.occurrences) {
-                if (Role.CALL in occurrence.roles && occurrence.entityKey == null && occurrence.candidateKeys.any { it in routines }) {
-                    count(file.path, PlaceShapes.OUT_CALL_NOT_DECIDED)
-                }
-            }
-        }
+        for ((path, candidates) in routines.undecidedCalls) if (candidates.any { it in parametersOf }) count(path, PlaceShapes.OUT_CALL_NOT_DECIDED)
     }
-
-    /**
-     * A parameter as a call binds it: a place's target in a package body is the body's parameter (`…)@BODY.P`), a
-     * call's argument the spec's (`…).P`); a routine only the body declares is the same key on both sides.
-     */
-    private fun specKey(parameter: String) = parameter.replace(")@BODY.", ").")
-
-    /** The key a parameter is followed by: a nested subprogram's is only known in its own file ([path]). */
-    private fun parameterKey(path: String, parameter: String) =
-        if (parameter.startsWith(PlaceShapes.LOCAL_PREFIX)) "$path|$parameter" else specKey(parameter)
 
     private companion object {
         const val RETURN = PlaceShapes.RETURN_SUFFIX
+
+        /**
+         * A parameter as a call binds it: a place's target in a package body is the body's parameter (`…)@BODY.P`), a
+         * call's argument the spec's (`…).P`); a routine only the body declares is the same key on both sides.
+         */
+        fun specKey(parameter: String) = parameter.replace(")@BODY.", ").")
+
+        /** The key a parameter is followed by: a nested subprogram's is only known in its own file ([path]). */
+        fun parameterKey(path: String, parameter: String) =
+            if (parameter.startsWith(PlaceShapes.LOCAL_PREFIX)) "$path|$parameter" else specKey(parameter)
     }
 }

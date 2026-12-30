@@ -138,8 +138,6 @@ class Indexer internal constructor(
         val placesResult = ColumnPlaces.of(facts, globalEntities, dictionaryFacts.resolved, options.dictionary, options.nlsLengthSemantics)
 
         val texts = read.texts
-        val modules = HashSet<String>()
-        facts.forEach { modules += FormsReferences.moduleKeys(it) }
         val phase: (String) -> Unit = { phases?.start(it) }
         // The cache is written while the index is: neither reads what the other writes.
         val saving = run?.save(facts)?.let { save ->
@@ -153,7 +151,7 @@ class Indexer internal constructor(
                     runInfo(options, read).also { finishedAt = it.finishedAt },
                     // The cache keeps the calls of modules as the walks wrote them: which modules the run has is checked on every run.
                     facts, globalEntities, globalRelations, globalCoverage, texts::get,
-                    { file -> FormsReferences.resolveModules(file, modules) }, phase,
+                    { file -> FormsReferences.resolveModules(file, placesResult.modules) }, phase,
                     dictionaryDeclaredTexts = dictionaryFacts.declaredTexts, keys = dictionaryFacts.keys, places = placesResult,
                     note = { phases?.notes?.add(it) },
                     progress = progress

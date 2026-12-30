@@ -16,7 +16,7 @@ import com.felipebz.zpa.atlas.model.*
  * place is. Without it, in [defaultSemantics].
  */
 internal class PlaceLengths(
-    facts: FactsSource,
+    declaring: Declaring,
     types: PlaceTypes,
     /** The `NLS_LENGTH_SEMANTICS` each PL/SQL unit was compiled with (`ALL_PLSQL_OBJECT_SETTINGS`). */
     private val compiledSemantics: Map<CompiledUnit, String>,
@@ -24,20 +24,23 @@ internal class PlaceLengths(
     private val defaultSemantics: String
 ) {
     /** The units of each file, by path. */
-    private val units = HashMap<String, List<UnitFact>>()
+    private val units: Map<String, List<UnitFact>> = declaring.units
 
     /** The unit that declares each entity with a type, whose compilation decides a length written there without a unit. */
-    private val declaredIn = HashMap<String, UnitFact>()
+    private val declaredIn: Map<String, UnitFact> =
+        declaring.declaredIn.apply { keys.removeIf { types.shapeOf(it) == null && types.kinds[it] != EntityKind.RECORD_FIELD } }
 
-    init {
-        facts.forEach { file ->
+    /** The units of every file and the one that declares each entity, gathered file by file ([add]). */
+    class Declaring {
+        val units = HashMap<String, List<UnitFact>>()
+        val declaredIn = HashMap<String, UnitFact>()
+
+        fun add(file: FileFacts) {
             units[file.path] = file.units
             for (occurrence in file.occurrences) {
                 val key = occurrence.entityKey ?: continue
                 if (Role.DEFINITION !in occurrence.roles && Role.DECLARATION !in occurrence.roles) continue
-                if (types.shapeOf(key) != null || types.kinds[key] == EntityKind.RECORD_FIELD) {
-                    file.units.getOrNull(occurrence.unitIndex)?.let { declaredIn.putIfAbsent(key, it) }
-                }
+                file.units.getOrNull(occurrence.unitIndex)?.let { declaredIn.putIfAbsent(key, it) }
             }
         }
     }

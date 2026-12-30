@@ -17,7 +17,7 @@ import com.felipebz.zpa.atlas.model.*
  * ([com.felipebz.zpa.atlas.extract.FormsEntities.shapes]); a global holds text of no declared length.
  */
 internal class PlaceTypes(
-    facts: FactsSource,
+    declarations: Declarations,
     /** The kind of each entity, by key. */
     val kinds: Map<String, EntityKind>,
     /** The columns of each dictionary relation, in their position order. */
@@ -25,23 +25,24 @@ internal class PlaceTypes(
     /** The datatype text of each dictionary column, by column key: what an anchor ending at a column the sources do not declare keeps. */
     private val dictionaryTexts: Map<String, String>
 ) {
-    private val shapes = HashMap<String, TypeShape>()
-    private val texts = HashMap<String, String>()
+    private val shapes: Map<String, TypeShape> = declarations.shapes
 
-    init {
-        facts.forEach { file ->
+    // A Forms item's or parameter's text is what its page shows (`CHAR 5`): its place takes the type from its shape.
+    private val texts: Map<String, String> =
+        declarations.texts.apply { keys.removeIf { kinds[it] == EntityKind.FORMS_ITEM || kinds[it] == EntityKind.FORMS_PARAMETER } }
+
+    /** What the declarations of every file say of the types, by entity key, gathered file by file ([add]). */
+    class Declarations {
+        val shapes = HashMap<String, TypeShape>()
+        val texts = HashMap<String, String>()
+
+        fun add(file: FileFacts) {
             // A package cursor declared in the spec and defined in the body: the body's query is its row.
             for (fact in file.declaredShapes) {
                 val known = shapes[fact.entityKey]
-                if (known == null || known !is TypeShape.CursorRow && fact.shape is TypeShape.CursorRow) shapes[fact.entityKey] =
-                    fact.shape
+                if (known == null || known !is TypeShape.CursorRow && fact.shape is TypeShape.CursorRow) shapes[fact.entityKey] = fact.shape
             }
-            // A Forms item's or parameter's text is what its page shows (`CHAR 5`): its place takes the type from its shape.
-            for (text in file.declaredTexts) {
-                if (text.datatype != null && kinds[text.entityKey] != EntityKind.FORMS_ITEM && kinds[text.entityKey] != EntityKind.FORMS_PARAMETER) {
-                    texts.putIfAbsent(text.entityKey, text.datatype)
-                }
-            }
+            for (text in file.declaredTexts) if (text.datatype != null) texts.putIfAbsent(text.entityKey, text.datatype)
         }
     }
 

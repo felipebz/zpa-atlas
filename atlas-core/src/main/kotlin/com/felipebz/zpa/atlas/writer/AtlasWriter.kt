@@ -41,7 +41,7 @@ class AtlasWriter private constructor(private val connection: Connection, privat
         phase: (String) -> Unit = {},
         dictionaryDeclaredTexts: List<DeclaredTextFact> = emptyList(),
         keys: List<KeyFact> = emptyList(),
-        places: com.felipebz.zpa.atlas.index.ColumnPlaces.Result = com.felipebz.zpa.atlas.index.ColumnPlaces.Result(emptyMap(), emptyMap(), emptyMap()),
+        places: com.felipebz.zpa.atlas.index.ColumnPlaces.Result = com.felipebz.zpa.atlas.index.ColumnPlaces.Result(emptyMap(), emptyMap(), emptyMap(), emptySet()),
         note: (String) -> Unit = {},
         progress: RunProgress? = null
     ) {
