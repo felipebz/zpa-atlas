@@ -71,7 +71,7 @@ class Indexer internal constructor(
     /**
      * Reads the sources [index] will index with the same folder, extensions, encoding and readers, on [threads] threads,
      * and starts their text index for [output]: with [keepText] (an incremental run), from the text index kept beside it
-     * when that was built from the same texts, and kept there for the next run.
+     * updated with the texts that changed, and kept there for the next run.
      */
     fun readSources(
         sources: Path, extensions: List<String>, encoding: String, output: Path, readers: FormsModuleReaders = FormsModuleReaders.BUILT_IN,
@@ -94,7 +94,7 @@ class Indexer internal constructor(
     /**
      * Indexes [options]; with [phases], it records where the time goes, and the index is the same. With [incremental],
      * it walks only the files a change can affect (see [IncrementalRule]), takes the other files' facts from the facts
-     * cache beside the index, and writes that cache; the index is the one a full run writes. [read] gives the sources
+     * cache beside the index, and writes that cache; the index is the one a full run writes, but for the rowids of `source_line`. [read] gives the sources
      * when the caller read them first ([readSources], the caller closes it); else they are read here.
      */
     fun index(
@@ -166,10 +166,7 @@ class Indexer internal constructor(
             progress?.start("keep", "keeping the text index for the next run")
             textIndex.keep()
         }
-        phases?.notes?.add(
-            if (textIndex.reused == true) "Text index: the kept one, checked on its own thread in ${textIndex.buildMillis} ms; the writer waited ${textIndex.waitedMillis} ms for it"
-            else "Text index: built on its own thread in ${textIndex.buildMillis} ms, from the end of the reading; the writer waited ${textIndex.waitedMillis} ms for it"
-        )
+        phases?.notes?.add(textIndex.timing())
         progress?.finish()
         if (saving != null) {
             phases?.start(PhaseTimes.WRITING_CACHE)

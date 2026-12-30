@@ -105,9 +105,10 @@ internal class SourceReader(
     }
 
     /**
-     * The indexed text of [lines] of the file [fileId], from `source_line`: its rowids count every line of every file
-     * in file order (a line shorter than three characters has no row), so a line's rowid is the file's first rowid plus
-     * the line less one. The file's first rowid is found by a binary search on rowids, each step one rowid lookup.
+     * The indexed text of [lines] of the file [fileId], from `source_line`: its rowids rise with the
+     * file ids, with gaps between the files, and each line of a file has the rowid after the previous line's (a line
+     * shorter than three characters has no row, its rowid unused). The file's first row is found by a binary search on
+     * rowids, each step one rowid lookup, and gives the rowid of every other line.
      */
     private fun indexedLines(fileId: Long, lines: Set<Int>): Map<Int, String> {
         fun firstFrom(rowid: Long) = connection.query(

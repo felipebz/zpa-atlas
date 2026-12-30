@@ -27,14 +27,16 @@ class TempFilesTest {
     fun `the old temporary files of this index go, the others stay`() {
         val oldFacts = file("shop.db123.facts.tmp", old)
         val oldTexts = file("shop.db456.texts.tmp", old)
+        val oldTextIndex = file("shop.db789.text.tmp", old)
         val freshFacts = file("shop.db789.facts.tmp", FileTime.from(now))
         val otherIndex = file("other.db123.facts.tmp", old)
         val kept = file("shop.db", old)
 
-        assertThat(TempFiles.removeStale(temp.resolve("shop.db"), now)).isEqualTo(2)
+        assertThat(TempFiles.removeStale(temp.resolve("shop.db"), now)).isEqualTo(3)
 
         assertThat(oldFacts).doesNotExist()
         assertThat(oldTexts).doesNotExist()
+        assertThat(oldTextIndex).doesNotExist()
         assertThat(freshFacts).exists()
         assertThat(otherIndex).exists()
         assertThat(kept).exists()

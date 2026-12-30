@@ -52,7 +52,7 @@ class TextIndexFormatTest {
         val indexer = Indexer()
         indexer.readSources(sources, IndexOptions.DEFAULT_EXTENSIONS, SourceDecoding.AUTO, output).use { read ->
             read.textIndex.await()
-            return sha256(Fixture.query(read.textIndex.file, "SELECT rowid, text, file_id, line FROM source_line ORDER BY rowid").joinToString("\n"))
+            return sha256(Fixture.query(read.textIndex.file, "SELECT rowid, text FROM source_line ORDER BY rowid").joinToString("\n"))
         }
     }
 

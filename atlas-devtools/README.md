@@ -144,6 +144,9 @@ The file view reads the sources from `--sources`, or by default from the folder 
 `same-rows` compares two indexes table by table and prints one line per table. It exits with 3 when anything differs. `--except` leaves tables out, listed as `left out`: after a change of the FTS5 settings, for instance, `source_line_data,source_line_idx,source_line_config`.
 Timestamps are ignored, so the same corpus indexed twice compares equal.
 
+The ids of the text lines depend on the runs before an incremental one: to compare its index with a full run's, pass
+`--except source_line_content,source_line_data,source_line_idx`. The lines themselves are still compared, as `source_line`.
+
 Use it to show that a change to the indexer leaves its output unchanged: index the same corpus with the old and the
 new version, then compare the two files.
 

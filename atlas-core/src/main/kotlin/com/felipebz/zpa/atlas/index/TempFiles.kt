@@ -18,8 +18,8 @@ internal object TempFiles {
     private val STALE = Duration.ofHours(1)
 
     /**
-     * Removes the files beside [beside] that a run of it left behind ([beside]'s name, then any part, `.facts.tmp` or
-     * `.texts.tmp`), last modified before [now] minus [STALE]. Gives how many it removed.
+     * Removes the files beside [beside] that a run of it left behind ([beside]'s name, then any part, `.facts.tmp`,
+     * `.text.tmp` or `.texts.tmp`), last modified before [now] minus [STALE]. Gives how many it removed.
      */
     fun removeStale(beside: Path, now: Instant = Instant.now()): Int {
         val absolute = beside.toAbsolutePath()
@@ -36,7 +36,7 @@ internal object TempFiles {
     private fun stale(prefix: String, cutoff: FileTime): (Path) -> Boolean = { file ->
         val name = file.fileName.toString()
         name.startsWith(prefix) &&
-            (name.endsWith(".facts.tmp") || name.endsWith(".texts.tmp")) &&
+            (name.endsWith(".facts.tmp") || name.endsWith(".text.tmp") || name.endsWith(".texts.tmp")) &&
             Files.getLastModifiedTime(file) < cutoff
     }
 }

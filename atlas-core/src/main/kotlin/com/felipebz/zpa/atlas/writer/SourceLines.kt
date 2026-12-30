@@ -32,7 +32,7 @@ internal class SourceLines(private val writer: RowWriter) {
      * and only the content rows, with their containers, are written here.
      */
     private var insert: RowWriter.Insert? = null
-    private var rowid = 0L
+    private lateinit var textIndex: SourceTextIndex
     private lateinit var sortedPaths: List<String>
     private lateinit var entityIds: Map<String, Long>
     private lateinit var containerKeys: Set<String>
@@ -53,6 +53,7 @@ internal class SourceLines(private val writer: RowWriter) {
         this.containerKeys = containerKeys
         this.subprogramKeys = subprogramKeys
         this.texts = texts
+        this.textIndex = textIndex
         // ATTACH cannot be in a transaction, nor read a file another connection is still writing: the rows so far
         // are committed, the build waited for, and the rest goes in a new transaction (the file is moved only at the end).
         // The content rows are built while the index is copied.
@@ -79,11 +80,10 @@ internal class SourceLines(private val writer: RowWriter) {
         val content = insert ?: return
         val lines = texts(sortedPaths[index])?.lines() ?: return
         val keys = containers(file, containerKeys, subprogramKeys, lines.size)
+        val first = textIndex.firstRow(index)
         for ((i, line) in lines.withIndex()) {
-            rowid++
-            // A search needs three characters: a shorter line can never match.
-            if (line.codePointCount(0, line.length) < 3) continue
-            content.setLong(1, rowid)
+            if (!hasRow(line)) continue
+            content.setLong(1, first + i)
             content.setString(2, line)
             content.setLong(3, index + 1L)
             content.setInt(4, i + 1)
@@ -131,10 +131,10 @@ internal class SourceLines(private val writer: RowWriter) {
     }
 
     companion object {
-        /** Every column of a line, through the FTS5 table, which indexes the text. */
-        private const val INSERT = "INSERT INTO source_line(rowid, text, file_id, line, entity_id) VALUES (?,?,?,?,?)"
+        /** A line through the FTS5 table, which indexes its text. */
+        private const val INSERT = "INSERT INTO source_line(rowid, text) VALUES (?,?)"
 
-        /** The same values into the table FTS5 keeps them in, for a text index built apart ([SourceTextIndex]). */
+        /** Every column of a line, into the table FTS5 keeps them in, for a text index built apart ([SourceTextIndex]). */
         private const val INSERT_CONTENT = "INSERT INTO source_line_content(id, c0, c1, c2, c3) VALUES (?,?,?,?,?)"
 
         /** The shadow tables of `source_line` that hold its index and its settings: all but the content. */
@@ -145,39 +145,27 @@ internal class SourceLines(private val writer: RowWriter) {
             EntityKind.MATERIALIZED_VIEW, EntityKind.TYPE, EntityKind.CURSOR
         )
 
-        /**
-         * The lines of [fileCount] files through `source_line`, without their containers: what [SourceTextIndex]
-         * builds. These were the rows of `source_line` before it was built apart, and the shadow tables stay theirs.
-         */
-        fun insertLines(writer: RowWriter, fileCount: Int, fileDone: () -> Unit = {}, text: (Int) -> String?) =
-            insertLines(writer, fileCount, text, INSERT, fileDone) { _, _ -> { null } }
+        /** A search needs three characters: a shorter line can never match, and has no row. */
+        private fun hasRow(line: String) = line.codePointCount(0, line.length) >= 3
 
         /**
-         * Inserts with [sql] one row per line of each file of [text] (by file index, the file id less one): rowids
-         * count every line of the files in order, but a line shorter than three characters has no row. [entities]
-         * gives a file's container of each line; [fileDone] is told when a file's lines are given.
+         * Inserts the lines of the files at [indexes] through `source_line`: what [SourceTextIndex] indexes. The rowid
+         * of a file's first line is [firstRow]'s, and the others follow it, a line without a row counted. [text] gives
+         * a file's text; [fileDone] is told each file, with how many lines it has, once they are given.
          */
-        private fun insertLines(
-            writer: RowWriter, fileCount: Int, text: (Int) -> String?, sql: String, fileDone: () -> Unit, entities: (Int, Int) -> (Int) -> Long?
-        ) {
-            writer.insert(sql).use { insert ->
-                var rowid = 0L
-                for (index in 0 until fileCount) {
-                    fileDone()
-                    val lines = (text(index) ?: continue).lines()
-                    val entity = entities(index, lines.size)
+        fun insertLines(writer: RowWriter, indexes: Iterable<Int>, firstRow: (Int) -> Long, text: (Int) -> String, fileDone: (Int, Int) -> Unit) {
+            writer.insert(INSERT).use { insert ->
+                for (index in indexes) {
+                    val lines = text(index).lines()
+                    val first = firstRow(index)
                     for ((i, line) in lines.withIndex()) {
-                        rowid++
-                        // A search needs three characters: a shorter line can never match.
-                        if (line.codePointCount(0, line.length) < 3) continue
-                        insert.setLong(1, rowid)
+                        if (!hasRow(line)) continue
+                        insert.setLong(1, first + i)
                         insert.setString(2, line)
-                        insert.setLong(3, index + 1L)
-                        insert.setInt(4, i + 1)
-                        insert.setNullableLong(5, entity(i))
                         insert.add()
                         writer.flushIfFull()
                     }
+                    fileDone(index, lines.size)
                 }
             }
         }
