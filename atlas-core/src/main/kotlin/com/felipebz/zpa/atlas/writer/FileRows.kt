@@ -8,49 +8,32 @@ package com.felipebz.zpa.atlas.writer
 import com.felipebz.zpa.atlas.extract.OracleBuiltins
 import com.felipebz.zpa.atlas.model.*
 
-/** The rows of the files, in path order, then the coverage notes; the ids count across files. */
-internal class FileRows(private val writer: RowWriter) {
-    /**
-     * Writes [sortedFiles] (sorted by path) with the ids of [entityIds], then the run's and the files' coverage notes,
-     * then the counts of [placesLeftOut] as notes after them all (so that the other notes keep their ids). [places] are
-     * the places column values are read into, by file path, and [valueFields] the record fields values name, with the
-     * columns of row records' fields, by file path and value ([ValueAt]). [fileDone] is told when a file's rows are given.
-     */
+/** The rows of the files, in path order, each file's with the ids of its slot ([FileSlots]), and the coverage notes. */
+internal class FileRows(private val writer: RowWriter, private val slots: FileSlots) {
     private var rows: Rows? = null
-    private val fileNotes = ArrayList<Pair<String?, CoverageFact>>()
 
-    /** Starts the inserts of a run whose entities have the ids [entityIds]. */
-    fun start(entityIds: Map<String, Long>) {
-        rows = Rows(entityIds)
+    /** Starts the inserts of a run whose entities have the ids [entityIds], with the notes of the whole run. */
+    fun start(entityIds: EntityIds, globalCoverage: List<CoverageFact>) {
+        rows = Rows(entityIds).apply { writeNotes(null, notes(globalCoverage)) }
     }
 
-    /** Writes the rows of the file at [index] (its id is the index plus one), remembering its coverage notes. */
-    fun writeFile(index: Int, file: FileFacts, places: com.felipebz.zpa.atlas.index.ColumnPlaces.Result) {
-        rows!!.writeFile(index + 1L, file, places.places[file.path].orEmpty(), places.valueFields[file.path].orEmpty())
-        file.coverage.distinct().sortedWith(compareBy({ it.kind }, { it.message })).mapTo(fileNotes) { file.path to it }
+    /**
+     * Writes the rows of the file [file] at [slot]: [places] are the places column values are read into and what is
+     * counted instead, by file path, and the record fields values name, with the columns of row records' fields, by file
+     * path and value ([ValueAt]).
+     */
+    fun writeFile(slot: Long, file: FileFacts, places: com.felipebz.zpa.atlas.index.ColumnPlaces.Result) {
+        val leftOut = places.placesLeftOut[file.path].orEmpty().map { (shape, count) -> leftOutNote(shape, count) }
+        rows!!.writeFile(slot, file, places.places[file.path].orEmpty(), places.valueFields[file.path].orEmpty(), notes(file.coverage) + leftOut)
     }
 
-    /** Writes the coverage notes, then hands over what was written. */
-    fun finish(sortedPaths: List<String>, globalCoverage: List<CoverageFact>, placesLeftOut: Map<String, Map<String, Int>>) {
-        rows!!.writeNotes(notesOf(sortedPaths, fileNotes, globalCoverage, placesLeftOut))
-        rows!!.finish()
-    }
+    /** Hands over what was written. */
+    fun finish() = rows!!.finish()
 
-    /** The coverage notes with the path of their file, in id order: the run's, the files', then the counts of [placesLeftOut]. */
-    private fun notesOf(
-        sortedPaths: List<String>, fileNotes: List<Pair<String?, CoverageFact>>, globalCoverage: List<CoverageFact>,
-        placesLeftOut: Map<String, Map<String, Int>>
-    ): List<Pair<String?, CoverageFact>> {
-        val notes = ArrayList<Pair<String?, CoverageFact>>(globalCoverage.size + fileNotes.size)
-        globalCoverage.distinct().sortedWith(compareBy({ it.kind }, { it.message })).mapTo(notes) { null to it }
-        notes += fileNotes
-        for (path in sortedPaths) placesLeftOut[path].orEmpty().mapTo(notes) { (shape, count) -> path to leftOutNote(shape, count) }
-        return notes
-    }
+    private fun notes(coverage: List<CoverageFact>) = coverage.distinct().sortedWith(compareBy({ it.kind }, { it.message }))
 
-    /** The inserts of one [write] and the ids handed out so far; [entityIds] are the ids of the entities by key. */
-    private inner class Rows(private val entityIds: Map<String, Long>) {
-        private val fileIds = HashMap<String, Long>()
+    /** The inserts of a run and the ids handed out so far in the file being written; [entityIds] are the ids of the entities by key. */
+    private inner class Rows(private val entityIds: EntityIds) {
         private val fileInsert = prepare("INSERT INTO source_file(id, path, kind, sha256, size_bytes, compilation_schema, parse_status, recovered_regions, encoding) VALUES (?,?,?,?,?,?,?,?,?)")
         private val unitInsert = prepare("INSERT INTO unit(id, file_id, entity_id, kind, name, start_line, start_col, end_line, end_col, origin_path, origin_line_offset) VALUES (?,?,?,?,?,?,?,?,?,NULL,NULL)")
         private val statementInsert = prepare("INSERT INTO sql_statement(id, file_id, unit_id, container_entity_id, kind, start_line, start_col, end_line, end_col, normalized_hash) VALUES (?,?,?,?,?,?,?,?,?,?)")
@@ -91,10 +74,16 @@ internal class FileRows(private val writer: RowWriter) {
 
         /**
          * Writes [file] as [fileId], then its units, statements, occurrences (the record fields their values name as
-         * [valueFields] decides them), Forms rows, doc comments and [places].
+         * [valueFields] decides them), Forms rows, doc comments, [places] and [notes].
          */
-        fun writeFile(fileId: Long, file: FileFacts, places: List<ColumnPlaceFact>, valueFields: Map<ValueAt, ValueField>) {
-            fileIds[file.path] = fileId
+        fun writeFile(fileId: Long, file: FileFacts, places: List<ColumnPlaceFact>, valueFields: Map<ValueAt, ValueField>, notes: List<CoverageFact>) {
+            val before = slots.firstRow(fileId) - 1
+            queryBlockId = before
+            placeId = before
+            unitId = before
+            statementId = before
+            occurrenceId = before
+            coverageId = before
             fileInsert.setLong(1, fileId)
             fileInsert.setString(2, file.path)
             fileInsert.setString(3, file.kind.name)
@@ -113,6 +102,7 @@ internal class FileRows(private val writer: RowWriter) {
             for (index in order) {
                 writeOccurrence(fileId, file.occurrences[index], unitIds, statementIds, valueFields)
                 occurrenceIds[index] = occurrenceId
+                writer.flushIfFull()
             }
             writeQueryBlocks(file, statementIds, occurrenceIds)
             for (use in file.formsUses) writeFormsUse(fileId, use)
@@ -123,15 +113,15 @@ internal class FileRows(private val writer: RowWriter) {
                 val column = entityIds[place.columnKey] ?: continue
                 writePlace(fileId, place, column, unitIds, statementIds)
             }
-            // At a file boundary, so that the rows of one file go out together.
+            writeNotes(fileId, notes)
             writer.flushIfFull()
         }
 
-        /** Writes the coverage [notes], each with the id of its file when it has a path. */
-        fun writeNotes(notes: List<Pair<String?, CoverageFact>>) {
-            for ((path, note) in notes) {
+        /** Writes the coverage [notes] of the file [fileId], or of the whole run without one. */
+        fun writeNotes(fileId: Long?, notes: List<CoverageFact>) {
+            for (note in notes) {
                 coverageInsert.setLong(1, ++coverageId)
-                coverageInsert.setNullableLong(2, path?.let { fileIds.getValue(it) })
+                coverageInsert.setNullableLong(2, fileId)
                 coverageInsert.setString(3, note.kind)
                 coverageInsert.setString(4, note.message)
                 coverageInsert.add()
@@ -457,6 +447,12 @@ internal class FileRows(private val writer: RowWriter) {
         if (reason.startsWith("EXPRESSION_")) NOT_KNOWN.getValue("EXPRESSION") else NOT_KNOWN[reason] ?: NOT_KNOWN.getValue("OTHER")
 
     companion object {
+        /** The most rows [file] has in one table that numbers them, with its [places] and what is counted instead of others. */
+        fun most(file: FileFacts, places: com.felipebz.zpa.atlas.index.ColumnPlaces.Result): Int = maxOf(
+            maxOf(file.units.size, file.statements.size, file.occurrences.size + file.formsUses.size),
+            maxOf(file.queryBlocks.size, places.places[file.path].orEmpty().size, file.coverage.size + places.placesLeftOut[file.path].orEmpty().size)
+        )
+
         const val COLUMN_VALUE_NOT_FOLLOWED = "COLUMN_VALUE_NOT_FOLLOWED"
 
         private const val COLUMN_NOT_INDEXED = "COLUMN_NOT_INDEXED"

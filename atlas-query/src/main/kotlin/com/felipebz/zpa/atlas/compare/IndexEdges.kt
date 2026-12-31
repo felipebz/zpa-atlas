@@ -243,7 +243,7 @@ private class Projection(private val entities: Map<Long, EntityRow>) {
 
 // ---- synonyms of the index: (owner, name) -> the projection of the final target of its SYNONYM_FOR chain
 private fun synonymTargets(connection: Connection, entities: Map<Long, EntityRow>, projection: Projection): HashMap<Pair<String, String>, Target> {
-    val synonymFor = connection.query("SELECT from_id, to_id FROM relation WHERE kind = 'SYNONYM_FOR'") { it.getLong(1) to it.getLong(2) }.toMap()
+    val synonymFor = connection.query("SELECT r.from_id, r.to_id FROM relation r JOIN entity t ON t.id = r.to_id WHERE r.kind = 'SYNONYM_FOR' ORDER BY t.key") { it.getLong(1) to it.getLong(2) }.toMap()
     val synonymTargets = HashMap<Pair<String, String>, Target>()
     for ((id, row) in entities) {
         if (row.kind != "SYNONYM" || row.schema == null) continue

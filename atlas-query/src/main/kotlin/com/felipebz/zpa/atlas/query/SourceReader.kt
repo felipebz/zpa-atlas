@@ -225,8 +225,8 @@ internal class SourceReader(
         val entityIndexes = LinkedHashMap<Long, Int>()
         fun indexOf(id: Long) = entityIndexes.getOrPut(id) { entityIndexes.size }
         val candidates = connection.query(
-            """SELECT c.occurrence_id, c.entity_id FROM occurrence o JOIN occurrence_candidate c ON c.occurrence_id = o.id
-               WHERE o.file_id = ? AND o.start_line IS NOT NULL ORDER BY c.occurrence_id, c.entity_id""",
+            """SELECT c.occurrence_id, c.entity_id FROM occurrence o JOIN occurrence_candidate c ON c.occurrence_id = o.id JOIN entity e ON e.id = c.entity_id
+               WHERE o.file_id = ? AND o.start_line IS NOT NULL ORDER BY c.occurrence_id, e.key""",
             listOf(file.id)
         ) { it.getLong(1) to it.getLong(2) }.groupBy({ it.first }, { it.second })
         // The name span when it was recorded apart, else the span; read through occurrence_file_line. A use without a
@@ -274,7 +274,7 @@ internal class SourceReader(
             """SELECT o.unit_id, min(o.start_line), m.key, m.kind, m.display, m.external, m.name
                FROM occurrence o JOIN unit u ON u.id = o.unit_id JOIN entity m ON m.id = o.entity_id
                WHERE o.file_id = ? AND o.roles IN ('DEFINITION', 'DECLARATION') AND m.parent_id = u.entity_id AND m.kind IN ($MEMBER_KINDS_SQL)
-               GROUP BY o.unit_id, m.id ORDER BY 2, m.id""",
+               GROUP BY o.unit_id, m.id ORDER BY 2, m.key""",
             listOf(file.id)
         ) { it.getLong(1) to FileMember(EntitySummary(it.getString(3), it.getString(4), it.getString(5), it.getInt(6) == 1, it.getString(7)), it.getInt(2)) }
             .groupBy({ it.first }, { it.second })

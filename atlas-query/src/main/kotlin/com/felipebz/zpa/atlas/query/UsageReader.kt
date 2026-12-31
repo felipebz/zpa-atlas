@@ -115,7 +115,7 @@ internal class UsageReader(private val connection: Connection) {
             listOf(key, Scope.IMPLEMENTATIONS in scope, Scope.IMPLEMENTATIONS in scope, Scope.IMPLEMENTATIONS in scope, Scope.CHILDREN in scope,
                 Scope.VIEWS in scope, Scope.VIEWS in scope, includeCandidates) + files?.second.orEmpty()
         ) { Hit(it.getLong(1), it.getLong(2), it.getInt(3) == 1, it.getInt(4) == 1, roles(it.getString(5)), it.getString(6), it.getInt(7) == 1, longOrNull(it, 8)) }
-            .groupBy { it.id }.values.map { it.minWith(hitPreference) }
+            .let { oneEach(connection, it) }
             .filter { via == null || it.viaView == (via == UsagePath.THROUGH_VIEWS) }
         val filtered = hits.filter { hit -> hit.roles.any { it in roleFilter } && (statuses.isNullOrEmpty() || hit.status in statuses) }
         return hits to filtered
@@ -134,7 +134,8 @@ internal class UsageReader(private val connection: Connection) {
             """SELECT value_kind, CASE WHEN value_kind IN ('BIND', 'EXPRESSION') THEN NULL ELSE value END AS shown, count(*) AS n,
                       entity_id, field, column_id, column_reason
                FROM (${source.sql}) GROUP BY value_kind, shown, entity_id, field, column_id, column_reason
-               ORDER BY n DESC, value_kind, shown, entity_id, field, column_id, column_reason""", source.parameters
+               ORDER BY n DESC, value_kind, shown, (SELECT key FROM entity WHERE id = entity_id), field, (SELECT key FROM entity WHERE id = column_id),
+                        column_reason""", source.parameters
         )
     }
 

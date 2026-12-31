@@ -275,7 +275,10 @@ internal class ImpactReader(private val connection: Connection) {
         val twins = connection.query(
             "SELECT r.to_id, r.from_id FROM relation r WHERE r.kind = 'IMPLEMENTS' AND r.to_id IN (SELECT value FROM json_each(?))",
             listOf(ids(frontier.map { it.id!! }))
-        ) { it.getLong(2) to it.getLong(1) }
+        ) { it.getLong(2) to it.getLong(1) }.let { found ->
+            val keys = frontier.associate { it.id!! to it.entity!!.key }
+            found.sortedBy { (_, node) -> keys[node] }
+        }
         // Pairs of an entity id and the node it belongs to: each node's own id, then its bodies.
         val pairs = frontier.map { it.id!! to it.id } + twins
         val roles = frontier.associate { it.id!! to followedRoles(it.kind) }
@@ -304,7 +307,7 @@ internal class ImpactReader(private val connection: Connection) {
         if (containers.isEmpty()) return emptyMap()
         return connection.query(
             """WITH c(id, node) AS (
-                 SELECT j.value, coalesce((SELECT r.to_id FROM relation r WHERE r.from_id = j.value AND r.kind = 'IMPLEMENTS' ORDER BY r.to_id LIMIT 1), j.value)
+                 SELECT j.value, coalesce((SELECT r.to_id FROM relation r JOIN entity t ON t.id = r.to_id WHERE r.from_id = j.value AND r.kind = 'IMPLEMENTS' ORDER BY t.key LIMIT 1), j.value)
                  FROM json_each(?) j)
                SELECT c.id, e.id, e.key, e.kind, e.display, e.external, e.name FROM c JOIN entity e ON e.id = c.node""",
             listOf(ids(containers))
@@ -333,7 +336,7 @@ internal class ImpactReader(private val connection: Connection) {
         val list = ids(triggerIds)
         val tables = connection.query(
             """SELECT r.from_id, t.key, t.kind, t.display, t.external, t.name FROM relation r JOIN entity t ON t.id = r.to_id
-               WHERE r.kind = 'TRIGGER_ON' AND r.from_id IN (SELECT value FROM json_each(?))""",
+               WHERE r.kind = 'TRIGGER_ON' AND r.from_id IN (SELECT value FROM json_each(?)) ORDER BY t.key""",
             listOf(list)
         ) { it.getLong(1) to EntitySummary(it.getString(2), it.getString(3), it.getString(4), it.getInt(5) == 1, it.getString(6)) }.toMap()
         val events = connection.query(

@@ -50,7 +50,7 @@ class ProjectSameRowsTest {
 
         assertThat(listOf(byOptions, byProject)).containsExactly(0, 0)
         val result = SameRows.compare(fromOptions, temp.resolve("out/project.db"))
-        assertThat(result.lines).allMatch { it.contains(": same (") }
+        assertThat(result.lines).allMatch { it.contains(": same (") || it.contains(": compared as ") }
         assertThat(result.identical).isTrue()
         assertThat(result.lines).anyMatch { it.startsWith("occurrence: same (") && !it.startsWith("occurrence: same (0 rows)") }
     }

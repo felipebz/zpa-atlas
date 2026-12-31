@@ -6873,12 +6873,18 @@ hr/collection_writes.sql	CALL_NOT_A_NAME	Call at line 23 has a callee that is no
 hr/collection_writes.sql	CALL_NOT_A_NAME	Call at line 26 has a callee that is not a plain name
 hr/collection_writes.sql	CALL_NOT_A_NAME	Call at line 33 has a callee that is not a plain name
 hr/pack_dynamic.pkb	DYNAMIC_NAME_UNDECIDED	5 name(s) in dynamic SQL text may be changed by a concatenated value that is not known: not indexed
+hr/pack_dynamic.pkb	COLUMN_VALUE_NOT_FOLLOWED	DYNAMIC_INTO: 4 target(s) of a dynamic INTO: not followed
+hr/pack_methods.pkb	COLUMN_VALUE_NOT_FOLLOWED	EXPRESSION_OTHER_OTHER: 2 select item(s) that are an expression of one column, read into a PL/SQL target: not followed
 hr/pack_types.pkb	LOCAL_ANCHOR	2 datatype name(s) refer to local declarations (variables, parameters, cursors, types): not indexed
+hr/param_fixes.sql	COLUMN_VALUE_NOT_FOLLOWED	FETCH_CURSOR_NOT_KNOWN_PARAMETER: 1 target(s) of a FETCH from a cursor variable that comes in as a parameter, whose query is not known: not followed
 hr/pk_f.sql	CALL_NOT_A_NAME	Call at line 19 has a callee that is not a plain name
 hr/proc_column_reads.prc	SQL_NAME_UNDECIDED	1 name(s) in SQL of the code or of its dynamic texts may be a column whose source is not known or a name a declaration may take: not indexed
 hr/proc_columns.prc	SQL_NAME_UNDECIDED	1 name(s) in SQL of the code or of its dynamic texts may be a column whose source is not known or a name a declaration may take: not indexed
+hr/proc_columns.prc	COLUMN_VALUE_NOT_FOLLOWED	EXPRESSION_SEVERAL_COLUMNS_OTHER_COUNT: 1 select item(s) that are an expression of several columns giving no place, read into a PL/SQL target: not followed
 hr/proc_objects.prc	WRITE_VALUE_UNKNOWN	1 column write(s) without a value: SET VALUE
+hr/proc_objects.prc	COLUMN_VALUE_NOT_FOLLOWED	EXPRESSION_OTHER_DEREF: 1 select item(s) that are an expression of one column, read into a PL/SQL target: not followed
 hr/proc_synonyms.prc	SQL_NAME_UNDECIDED	1 name(s) in SQL of the code or of its dynamic texts may be a column whose source is not known or a name a declaration may take: not indexed
+hr/proc_synonyms.prc	COLUMN_VALUE_NOT_FOLLOWED	EXPRESSION_OTHER_COUNT: 1 select item(s) that are an expression of one column, read into a PL/SQL target: not followed
 hr/proc_writes.prc	WRITE_VALUE_UNKNOWN	2 column write(s) without a value: set operator or *
 hr/trg_company_values.trg	WRITE_VALUE_UNKNOWN	1 column write(s) without a value: OUT argument
 hr/trg_forms.trg	TRIGGER_COLUMN_UNRESOLVED	db:HR.TRG_COMPANY_FORMS: UPDATE OF column NO_SUCH_COL is not a column of the trigger's relation
@@ -6894,12 +6900,6 @@ hr/views_star.sql	VIEW_LINEAGE_UNKNOWN	db:HR.V_PARTIAL: column ID comes from a s
 hr/views_star.sql	VIEW_LINEAGE_UNKNOWN	db:HR.V_TABLE_FN: column COL_A comes from a source whose columns cannot be followed
 hr/views_star.sql	VIEW_LINEAGE_UNKNOWN	db:HR.V_TABLE_FN: column COL_B comes from a source whose columns cannot be followed
 scripts/load.sql	WRITE_VALUE_UNKNOWN	1 column write(s) without a value: columns not complete
-hr/pack_dynamic.pkb	COLUMN_VALUE_NOT_FOLLOWED	DYNAMIC_INTO: 4 target(s) of a dynamic INTO: not followed
-hr/pack_methods.pkb	COLUMN_VALUE_NOT_FOLLOWED	EXPRESSION_OTHER_OTHER: 2 select item(s) that are an expression of one column, read into a PL/SQL target: not followed
-hr/param_fixes.sql	COLUMN_VALUE_NOT_FOLLOWED	FETCH_CURSOR_NOT_KNOWN_PARAMETER: 1 target(s) of a FETCH from a cursor variable that comes in as a parameter, whose query is not known: not followed
-hr/proc_columns.prc	COLUMN_VALUE_NOT_FOLLOWED	EXPRESSION_SEVERAL_COLUMNS_OTHER_COUNT: 1 select item(s) that are an expression of several columns giving no place, read into a PL/SQL target: not followed
-hr/proc_objects.prc	COLUMN_VALUE_NOT_FOLLOWED	EXPRESSION_OTHER_DEREF: 1 select item(s) that are an expression of one column, read into a PL/SQL target: not followed
-hr/proc_synonyms.prc	COLUMN_VALUE_NOT_FOLLOWED	EXPRESSION_OTHER_COUNT: 1 select item(s) that are an expression of one column, read into a PL/SQL target: not followed
 ## trigger_event
 db:HR.TRG_AREA_CHECK	BEFORE	ROW	INSERT	-
 db:HR.TRG_COMPANY_BU	BEFORE	ROW	UPDATE	-

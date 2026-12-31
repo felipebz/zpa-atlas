@@ -59,13 +59,10 @@ class IncrementalIndexTest {
     private fun bothRuns(step: String, vararg options: String): String {
         val line = index(incremental, "--incremental", *options).single { it.startsWith("Incremental run") || it.startsWith("Full run") }
         index(full, *options)
-        val result = SameRows.compare(incremental, full, lineTables)
-        assertThat(result.identical).describedAs("$step: $line\n" + result.lines.filterNot { it.contains(": same (") || it.endsWith(": left out") }.joinToString("\n")).isTrue()
+        val result = SameRows.compare(incremental, full)
+        assertThat(result.identical).describedAs("$step: $line\n" + result.lines.filterNot { it.contains(": same (") || it.contains(": compared as ") }.joinToString("\n")).isTrue()
         return line
     }
-
-    /** What of the text index depends on the runs before: the ids of its lines. The lines are compared, in order, as `source_line`. */
-    private val lineTables = setOf("source_line_content", "source_line_data", "source_line_idx")
 
     private val walked = Regex("""Incremental run: walked (\d+) of \d+ files""")
 
@@ -167,8 +164,8 @@ class IncrementalIndexTest {
         assertThat(report.fullReason).isNull()
         assertThat(report.walked).isEqualTo(1)
         run(full, false)
-        val result = SameRows.compare(incremental, full, lineTables)
-        assertThat(result.identical).describedAs(result.lines.filterNot { it.contains(": same (") || it.endsWith(": left out") }.joinToString("\n")).isTrue()
+        val result = SameRows.compare(incremental, full)
+        assertThat(result.identical).describedAs(result.lines.filterNot { it.contains(": same (") || it.contains(": compared as ") }.joinToString("\n")).isTrue()
         assertThat(Fixture.query(full, "SELECT count(*) FROM relation WHERE kind = 'SYNONYM_FOR'").single().toInt()).isGreaterThan(0)
     }
 

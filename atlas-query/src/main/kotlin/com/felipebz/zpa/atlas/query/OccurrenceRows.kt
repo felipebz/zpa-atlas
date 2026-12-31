@@ -15,7 +15,19 @@ internal class Hit(
 )
 
 /** The hit an occurrence hit several ways reports: not added by [Scope.VIEWS] first, then direct before candidate. */
-internal val hitPreference = compareBy<Hit>({ it.viaView }, { it.viaCandidate }, { it.matched })
+private val hitPreference = compareBy<Hit>({ it.viaView }, { it.viaCandidate })
+
+/** One hit per occurrence of [hits], in their order: the one [hitPreference] puts first, then the one of the entity first by key. */
+internal fun oneEach(connection: Connection, hits: List<Hit>): List<Hit> {
+    val order = KeyOrder(connection)
+    return hits.groupBy { it.id }.values.map { same ->
+        if (same.size == 1) return@map same.single()
+        val best = same.minWith(hitPreference)
+        val equal = same.filter { hitPreference.compare(it, best) == 0 }
+        val first = order.sorted(equal.mapNotNull { it.matched }).firstOrNull()
+        equal.first { it.matched == first }
+    }
+}
 
 /** The rows of [page]; with [unitEntities], each [UnitRef] names its entity. A use without a line has no span and no unit. */
 internal fun rows(connection: Connection, page: List<Hit>, unitEntities: Boolean = false): List<OccurrenceRow> {
@@ -25,7 +37,7 @@ internal fun rows(connection: Connection, page: List<Hit>, unitEntities: Boolean
     val summaries = HashMap<Long, EntitySummary>()
     fun entityOf(id: Long?): EntitySummary? = id?.let { summaries.getOrPut(it) { summary(connection, it) } }
     val candidates = connection.query(
-        "SELECT c.occurrence_id, e.key, e.kind, e.display, e.external, e.name FROM occurrence_candidate c JOIN entity e ON e.id = c.entity_id WHERE c.occurrence_id IN ($marks) ORDER BY c.occurrence_id, e.id",
+        "SELECT c.occurrence_id, e.key, e.kind, e.display, e.external, e.name FROM occurrence_candidate c JOIN entity e ON e.id = c.entity_id WHERE c.occurrence_id IN ($marks) ORDER BY c.occurrence_id, e.key",
         ids
     ) { it.getLong(1) to EntitySummary(it.getString(2), it.getString(3), it.getString(4), it.getInt(5) == 1, it.getString(6)) }
         .groupBy({ it.first }, { it.second })

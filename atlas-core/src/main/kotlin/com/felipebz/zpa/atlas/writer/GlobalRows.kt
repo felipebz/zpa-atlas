@@ -29,16 +29,19 @@ internal class GlobalRows(private val writer: RowWriter) {
         }
     }
 
-    /** Merges facts by key (the lowest precedence wins, then the smallest fact) and numbers them in key order. */
-    fun insertEntities(facts: List<EntityFact>): Map<String, Long> {
+    /**
+     * Merges facts by key (the lowest precedence wins, then the smallest fact) and numbers them: an entity of [replaced]
+     * keeps its id, the others follow in key order.
+     */
+    fun insertEntities(facts: List<EntityFact>, replaced: ReplacedIndex?): EntityIds {
         val chosen = facts.groupBy { it.key }.mapValues { (_, same) ->
             same.minWith(compareBy<EntityFact>({ it.precedence }, { it.external }, { it.kind }, { it.display }, { it.parentKey ?: "" }))
         }
         val keys = chosen.keys.sorted()
-        val ids = HashMap<String, Long>(keys.size * 2)
-        keys.forEachIndexed { index, key -> ids[key] = index + 1L }
+        val ids = EntityIds.number(keys, replaced)
         prepare("INSERT INTO entity(id, key, kind, schema_name, name, parent_id, display, external) VALUES (?,?,?,?,?,?,?,?)").use { insert ->
-            for (key in keys) {
+            // In id order, as the table keeps them.
+            for (key in if (replaced == null) keys else keys.sortedBy(ids::getValue)) {
                 val entity = chosen.getValue(key)
                 insert.setLong(1, ids.getValue(key))
                 insert.setString(2, key)
@@ -55,26 +58,26 @@ internal class GlobalRows(private val writer: RowWriter) {
         return ids
     }
 
-    fun insertRelations(facts: List<RelationFact>, ids: Map<String, Long>) {
+    fun insertRelations(facts: List<RelationFact>, ids: EntityIds) {
         // A dictionary synonym may name an object neither the files nor the dictionary hold: it relates to nothing.
         val rows = facts.mapNotNull { fact ->
-            val to = if (fact.kind == RelationKind.SYNONYM_FOR) ids[fact.toKey] ?: return@mapNotNull null else ids.getValue(fact.toKey)
-            Triple(ids.getValue(fact.fromKey), fact.kind, to)
+            if (fact.kind == RelationKind.SYNONYM_FOR && fact.toKey !in ids) return@mapNotNull null
+            Triple(ids.place(fact.fromKey), fact.kind, ids.place(fact.toKey))
         }.distinct()
             .sortedWith(compareBy({ it.first }, { it.second }, { it.third }))
         prepare("INSERT INTO relation(from_id, kind, to_id) VALUES (?,?,?)").use { insert ->
             for ((from, kind, to) in rows) {
-                insert.setLong(1, from)
+                insert.setLong(1, ids.at(from))
                 insert.setString(2, kind.name)
-                insert.setLong(3, to)
+                insert.setLong(3, ids.at(to))
                 insert.add()
                 writer.flushIfFull()
             }
         }
     }
 
-    fun insertTriggerEvents(facts: List<TriggerEventFact>, ids: Map<String, Long>) {
-        val rows = facts.distinct().sortedWith(compareBy({ ids.getValue(it.triggerKey) }, { it.event }, { it.timing }, { it.level }, { it.columnKey?.let(ids::getValue) ?: 0L }))
+    fun insertTriggerEvents(facts: List<TriggerEventFact>, ids: EntityIds) {
+        val rows = facts.distinct().sortedWith(compareBy({ ids.place(it.triggerKey) }, { it.event }, { it.timing }, { it.level }, { it.columnKey?.let(ids::place) ?: -1 }))
         prepare("INSERT INTO trigger_event(trigger_id, timing, level, event, column_id) VALUES (?,?,?,?,?)").use { insert ->
             for (row in rows) {
                 insert.setLong(1, ids.getValue(row.triggerKey))
@@ -92,7 +95,7 @@ internal class GlobalRows(private val writer: RowWriter) {
      * The declared texts, one row per entity: when several files declare the same entity (a package cursor's spec and
      * body), the first file in path order that has a type gives it, and the first that has a value gives it.
      */
-    fun insertDeclaredTexts(facts: List<DeclaredTextFact>, ids: Map<String, Long>) {
+    fun insertDeclaredTexts(facts: List<DeclaredTextFact>, ids: EntityIds) {
         // A column of a `CREATE TABLE` the run never mentioned has no entity: its datatype is left out.
         val byEntity = facts.filter { it.entityKey in ids }.groupBy { ids.getValue(it.entityKey) }.toSortedMap()
         prepare("INSERT INTO declared_text(entity_id, datatype, value, value_cut) VALUES (?,?,?,?)").use { insert ->
@@ -109,7 +112,7 @@ internal class GlobalRows(private val writer: RowWriter) {
     }
 
     /** The body globals whose uses may be incomplete: one row per entity, its reasons comma-separated in order. */
-    fun insertUsesGaps(facts: List<UsesGapFact>, ids: Map<String, Long>) {
+    fun insertUsesGaps(facts: List<UsesGapFact>, ids: EntityIds) {
         prepare("INSERT INTO uses_gap(entity_id, reasons) VALUES (?,?)").use { insert ->
             for ((id, fact) in facts.associateBy { ids.getValue(it.entityKey) }.toSortedMap()) {
                 insert.setLong(1, id)
@@ -121,7 +124,7 @@ internal class GlobalRows(private val writer: RowWriter) {
     }
 
     /** The types whose listed attributes may not be all: one row per entity, its reasons comma-separated. */
-    fun insertMembersGaps(facts: List<MembersGapFact>, ids: Map<String, Long>) {
+    fun insertMembersGaps(facts: List<MembersGapFact>, ids: EntityIds) {
         prepare("INSERT INTO members_gap(entity_id, reasons) VALUES (?,?)").use { insert ->
             for ((id, fact) in facts.associateBy { ids.getValue(it.entityKey) }.toSortedMap()) {
                 insert.setLong(1, id)
@@ -136,7 +139,7 @@ internal class GlobalRows(private val writer: RowWriter) {
      * The dictionary keys, numbered in their order (owner, then name), and their columns: a foreign key's referenced
      * key by its id when it is among them, its name always.
      */
-    fun insertKeys(facts: List<KeyFact>, ids: Map<String, Long>) {
+    fun insertKeys(facts: List<KeyFact>, ids: EntityIds) {
         val keyIds = HashMap<Pair<String, String>, Long>()
         facts.forEachIndexed { index, key -> keyIds[key.owner to key.name] = index + 1L }
         prepare("""INSERT INTO dictionary_key(id, owner, name, kind, table_owner, table_name, relation_id, enabled, delete_rule,

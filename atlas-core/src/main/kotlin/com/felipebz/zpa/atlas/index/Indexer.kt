@@ -11,6 +11,8 @@ import com.felipebz.zpa.atlas.extract.FormsReferences
 import com.felipebz.zpa.atlas.forms.FormsModuleReaders
 import com.felipebz.zpa.atlas.model.CoverageFact
 import com.felipebz.zpa.atlas.writer.AtlasWriter
+import com.felipebz.zpa.atlas.writer.FileSlots
+import com.felipebz.zpa.atlas.writer.ReplacedIndex
 import com.felipebz.zpa.atlas.writer.RunInfo
 import com.felipebz.zpa.atlas.writer.SourceTextIndex
 import com.felipebz.zpa.squid.AstScanner
@@ -35,7 +37,9 @@ class Indexer internal constructor(
     /** The visitors run for a file; tests add a failing one. */
     private val visitors: (path: String, extractor: FileExtractor) -> List<PlSqlCheck>,
     /** Where the lines that say where a run is go; none without it. */
-    private val progress: RunProgress? = null
+    private val progress: RunProgress? = null,
+    /** How the ids of the files' rows are given; tests make the blocks small. */
+    private val slots: FileSlots = FileSlots.DEFAULT
 ) {
     constructor(clock: () -> Instant = Instant::now, progress: RunProgress? = null) : this(clock, { _, extractor -> listOf(extractor) }, progress)
 
@@ -84,7 +88,7 @@ class Indexer internal constructor(
         TempFiles.removeStale(output)
         val texts = SourceTextStore.create(output)
         val discovered = SourceDiscovery.discover(root, extensions, encoding, readers, threads, texts, progress)
-        val textIndex = SourceTextIndex.start(output, discovered.sources.map { it.relativePath }, texts::get, keepText, progress)
+        val textIndex = SourceTextIndex.start(output, discovered.sources.map { it.relativePath }, texts::get, keepText, progress, slots)
         return ReadSources(
             root, extensions, encoding, output.toAbsolutePath().normalize(), readers, discovered.sources, discovered.outsideRoot, discovered.notes, discovered.files,
             textIndex, texts, startedAt, started
@@ -94,7 +98,8 @@ class Indexer internal constructor(
     /**
      * Indexes [options]; with [phases], it records where the time goes, and the index is the same. With [incremental],
      * it walks only the files a change can affect (see [IncrementalRule]), takes the other files' facts from the facts
-     * cache beside the index, and writes that cache; the index is the one a full run writes, but for the rowids of `source_line`. [read] gives the sources
+     * cache beside the index, and writes that cache; the index is the one a full run writes, but
+     * for the ids: its files and entities keep those they have in the index it replaces ([ReplacedIndex]). [read] gives the sources
      * when the caller read them first ([readSources], the caller closes it); else they are read here.
      */
     fun index(
@@ -154,7 +159,8 @@ class Indexer internal constructor(
                     { file -> FormsReferences.resolveModules(file, placesResult.modules) }, phase,
                     dictionaryDeclaredTexts = dictionaryFacts.declaredTexts, keys = dictionaryFacts.keys, places = placesResult,
                     note = { phases?.notes?.add(it) },
-                    progress = progress
+                    progress = progress,
+                    replaced = if (incremental) ReplacedIndex.of(options.output.toAbsolutePath(), slots) else null
                 )
             }
         } catch (e: Throwable) {

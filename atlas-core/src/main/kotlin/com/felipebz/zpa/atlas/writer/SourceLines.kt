@@ -34,7 +34,8 @@ internal class SourceLines(private val writer: RowWriter) {
     private var insert: RowWriter.Insert? = null
     private lateinit var textIndex: SourceTextIndex
     private lateinit var sortedPaths: List<String>
-    private lateinit var entityIds: Map<String, Long>
+    private lateinit var entityIds: EntityIds
+    private lateinit var slots: LongArray
     private lateinit var containerKeys: Set<String>
     private lateinit var subprogramKeys: Set<String>
     private lateinit var texts: (String) -> String?
@@ -42,14 +43,16 @@ internal class SourceLines(private val writer: RowWriter) {
     /**
      * Prepares the lines of [files]: checks their text index, takes its copied shadow tables, and opens the content
      * insert. [writeFile] then writes a file's lines while its other rows are written, from the facts it already has.
+     * [slots] are the slots of the files, in path order, as [SourceTextIndex.fit] gave them.
      */
     fun prepare(
-        files: FactsSource, entityIds: Map<String, Long>, containerKeys: Set<String>, subprogramKeys: Set<String>,
+        files: FactsSource, slots: LongArray, entityIds: EntityIds, containerKeys: Set<String>, subprogramKeys: Set<String>,
         texts: (String) -> String?, textIndex: SourceTextIndex
     ) {
         sortedPaths = files.paths.sorted()
         check(textIndex.paths == sortedPaths) { "The text index was built for other files" }
         this.entityIds = entityIds
+        this.slots = slots
         this.containerKeys = containerKeys
         this.subprogramKeys = subprogramKeys
         this.texts = texts
@@ -75,17 +78,17 @@ internal class SourceLines(private val writer: RowWriter) {
         insert = writer.insert(INSERT_CONTENT)
     }
 
-    /** Writes the lines of the file at [index] (its id is the index plus one), with their containers. */
+    /** Writes the lines of the file at [index], with their containers. */
     fun writeFile(index: Int, file: FileFacts) {
         val content = insert ?: return
         val lines = texts(sortedPaths[index])?.lines() ?: return
         val keys = containers(file, containerKeys, subprogramKeys, lines.size)
-        val first = textIndex.firstRow(index)
+        val first = textIndex.slots.firstRow(slots[index])
         for ((i, line) in lines.withIndex()) {
             if (!hasRow(line)) continue
             content.setLong(1, first + i)
             content.setString(2, line)
-            content.setLong(3, index + 1L)
+            content.setLong(3, slots[index])
             content.setInt(4, i + 1)
             content.setNullableLong(5, keys[i]?.let { entityIds.getValue(it) })
             content.add()
@@ -151,9 +154,9 @@ internal class SourceLines(private val writer: RowWriter) {
         /**
          * Inserts the lines of the files at [indexes] through `source_line`: what [SourceTextIndex] indexes. The rowid
          * of a file's first line is [firstRow]'s, and the others follow it, a line without a row counted. [text] gives
-         * a file's text; [fileDone] is told each file, with how many lines it has, once they are given.
+         * a file's text; [fileDone] is told once each file's lines are given.
          */
-        fun insertLines(writer: RowWriter, indexes: Iterable<Int>, firstRow: (Int) -> Long, text: (Int) -> String, fileDone: (Int, Int) -> Unit) {
+        fun insertLines(writer: RowWriter, indexes: Iterable<Int>, firstRow: (Int) -> Long, text: (Int) -> String, fileDone: () -> Unit) {
             writer.insert(INSERT).use { insert ->
                 for (index in indexes) {
                     val lines = text(index).lines()
@@ -165,7 +168,7 @@ internal class SourceLines(private val writer: RowWriter) {
                         insert.add()
                         writer.flushIfFull()
                     }
-                    fileDone(index, lines.size)
+                    fileDone()
                 }
             }
         }

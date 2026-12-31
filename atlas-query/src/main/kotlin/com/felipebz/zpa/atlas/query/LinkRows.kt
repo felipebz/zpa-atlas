@@ -19,7 +19,7 @@ internal class LinkPlace(
     val changed: Boolean get() = functions.isNotEmpty() || concatenated
 
     companion object {
-        val ORDER: Comparator<LinkPlace> = compareBy({ it.column }, { it.id })
+        val ORDER: Comparator<LinkPlace> = compareBy { it.id }
     }
 }
 
@@ -34,8 +34,7 @@ internal class LinkValue(
     val write: Pair<Long, Int> get() = occurrence to row
 
     companion object {
-        val BY_NAME: Comparator<LinkValue> = compareBy({ it.entity }, { it.occurrence }, { it.row })
-        val BY_TYPE: Comparator<LinkValue> = compareBy({ it.columnId }, { it.occurrence }, { it.row })
+        val ORDER: Comparator<LinkValue> = compareBy({ it.occurrence }, { it.row })
     }
 }
 
@@ -48,20 +47,23 @@ internal class LinkArgument(
     val line: Int get() = (start / WrittenColumnsReader.LINE_WIDTH).toInt()
 
     companion object {
-        val BY_NAME: Comparator<LinkArgument> = compareBy({ it.entity }, { it.call }, { it.ordinal })
-        val BY_TYPE: Comparator<LinkArgument> = compareBy({ it.columnId }, { it.call }, { it.ordinal })
+        val ORDER: Comparator<LinkArgument> = compareBy({ it.call }, { it.ordinal })
     }
 }
 
 /** The read [id] of [LinkValue.entity] inside the expression [value], and what it goes through there. */
 internal class LinkRead(val id: Long, val value: LinkValue, val around: LinkAround?) {
     companion object {
-        val ORDER: Comparator<LinkRead> = compareBy({ it.value.entity }, { it.id }, { it.value.occurrence }, { it.value.row })
+        val ORDER: Comparator<LinkRead> = compareBy({ it.id }, { it.value.occurrence }, { it.value.row })
     }
 }
 
 /** The column [column] a Forms block writes from its [item], without code. */
-internal class LinkBlockWrite(val occurrence: Long, val item: Long, val column: Long, val file: Long)
+internal class LinkBlockWrite(val occurrence: Long, val item: Long, val column: Long, val file: Long) {
+    companion object {
+        val ORDER: Comparator<LinkBlockWrite> = compareBy { it.occurrence }
+    }
+}
 
 /** Where [column], any column, is read into the field [field] of [target]. */
 internal class LinkLanding(val target: Long, val field: String?, val column: Long, val file: Long, val line: Int?)
@@ -80,7 +82,7 @@ internal class LinkAround(val functions: List<String>, val concatenated: Boolean
 
 /**
  * The rows the links from a column are read from ([LinkReading]), each asked for by what it starts at. Every list is by
- * what its rows start at, then in the order of the index: of several ways a value gets to one write, the
+ * the key of what its rows start at ([KeyOrder]), then in the order of the index: of several ways a value gets to one write, the
  * first stands for the link, and a reading of fewer rows must find the same first one as a reading of all of them.
  */
 internal interface LinkEvidence {
@@ -115,9 +117,11 @@ internal interface LinkEvidence {
 
 /** [LinkEvidence] straight from the index, and the same rows by what they lead to: a target, a parameter, a written column. */
 internal class LinkRows(private val connection: Connection) : LinkEvidence {
-    override fun placesOf(columns: Collection<Long>) = places("p.column_id", columns)
+    val order = KeyOrder(connection)
 
-    fun placesInto(targets: Collection<Long>) = places("p.target_entity_id", targets)
+    override fun placesOf(columns: Collection<Long>) = order.sorted(places("p.column_id", columns), LinkPlace.ORDER) { it.column }
+
+    fun placesInto(targets: Collection<Long>) = places("p.target_entity_id", targets).sortedWith(LinkPlace.ORDER)
 
     private fun places(end: String, ids: Collection<Long>): List<LinkPlace> = chunked(ids) { marks, chunk ->
         connection.query(
@@ -128,11 +132,11 @@ internal class LinkRows(private val connection: Connection) : LinkEvidence {
             LinkPlace(rs.getLong(1), rs.getLong(2), longOrNull(rs, 3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7),
                 rs.getString(8)?.split(',').orEmpty(), rs.getInt(9) == 1, Kept.read(rs, 13), rs.getString(10) != null, rs.getLong(11), longOrNull(rs, 12)?.toInt())
         }
-    }.sortedWith(LinkPlace.ORDER)
+    }
 
-    override fun valuesNaming(entities: Collection<Long>) = values("w.entity_id", entities).sortedWith(LinkValue.BY_NAME)
+    override fun valuesNaming(entities: Collection<Long>) = order.sorted(values("w.entity_id", entities), LinkValue.ORDER) { it.entity!! }
 
-    override fun valuesTyped(columns: Collection<Long>) = values("w.column_id", columns).sortedWith(LinkValue.BY_TYPE)
+    override fun valuesTyped(columns: Collection<Long>) = order.sorted(values("w.column_id", columns), LinkValue.ORDER) { it.columnId!! }
 
     fun valuesWrittenTo(columns: Collection<Long>) = values(WRITTEN_COLUMN, columns)
 
@@ -148,9 +152,9 @@ internal class LinkRows(private val connection: Connection) : LinkEvidence {
         }
     }
 
-    override fun argumentsNaming(entities: Collection<Long>) = arguments("a.entity_id", entities).sortedWith(LinkArgument.BY_NAME)
+    override fun argumentsNaming(entities: Collection<Long>) = order.sorted(arguments("a.entity_id", entities), LinkArgument.ORDER) { it.entity!! }
 
-    override fun argumentsTyped(columns: Collection<Long>) = arguments("a.column_id", columns).sortedWith(LinkArgument.BY_TYPE)
+    override fun argumentsTyped(columns: Collection<Long>) = order.sorted(arguments("a.column_id", columns), LinkArgument.ORDER) { it.columnId!! }
 
     fun argumentsTo(parameters: Collection<Long>) = arguments("a.parameter_entity_id", parameters)
 
@@ -167,7 +171,7 @@ internal class LinkRows(private val connection: Connection) : LinkEvidence {
         }
     }
 
-    override fun readsOf(entities: Collection<Long>) = reads("r.entity_id", entities)
+    override fun readsOf(entities: Collection<Long>) = order.sorted(reads("r.entity_id", entities), LinkRead.ORDER) { it.value.entity!! }
 
     fun readsWrittenTo(columns: Collection<Long>) = reads(WRITTEN_COLUMN, columns)
 
@@ -191,9 +195,9 @@ internal class LinkRows(private val connection: Connection) : LinkEvidence {
                 rs.getObject(11)?.let { LinkAround(rs.getString(10)?.split(',').orEmpty(), rs.getInt(11) == 1, rs.getString(12), Kept.read(rs, 13)) }
             )
         }
-    }.sortedWith(LinkRead.ORDER)
+    }
 
-    override fun blockWritesFrom(items: Collection<Long>) = blockWrites("o.container_entity_id", items)
+    override fun blockWritesFrom(items: Collection<Long>) = order.sorted(blockWrites("o.container_entity_id", items), LinkBlockWrite.ORDER) { it.item }
 
     fun blockWritesTo(columns: Collection<Long>) = blockWrites(WRITTEN_COLUMN, columns)
 
@@ -202,7 +206,7 @@ internal class LinkRows(private val connection: Connection) : LinkEvidence {
             """SELECT o.id, o.container_entity_id, o.entity_id, o.file_id FROM occurrence o JOIN entity b ON b.id = o.entity_id AND b.kind = 'COLUMN'
                WHERE $end IN ($marks) AND o.container_entity_id IS NOT NULL AND o.origin = 'FORMS_IMPLICIT' AND instr(',' || o.roles || ',', ',WRITE,') > 0""", chunk
         ) { rs -> LinkBlockWrite(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4)) }
-    }.sortedWith(compareBy({ it.item }, { it.occurrence }))
+    }
 
     override fun landings(targets: Collection<Long>): List<LinkLanding> = chunked(targets) { marks, chunk ->
         connection.query("SELECT target_entity_id, field, column_id, file_id, start_line FROM column_place WHERE target_entity_id IN ($marks)", chunk) { rs ->
@@ -233,7 +237,7 @@ internal class LinkRows(private val connection: Connection) : LinkEvidence {
     override fun partners(parameters: Collection<Long>): Map<Long, List<Long>> {
         val result = parameters.associateWithTo(LinkedHashMap()) { mutableListOf(it) }
         chunked(parameters) { marks, chunk ->
-            connection.query("SELECT e.id, p.id FROM entity e $PARAMETER_PARTNERS WHERE e.id IN ($marks)", chunk) { it.getLong(1) to it.getLong(2) }
+            connection.query("SELECT e.id, p.id FROM entity e $PARAMETER_PARTNERS WHERE e.id IN ($marks) ORDER BY p.key", chunk) { it.getLong(1) to it.getLong(2) }
         }.forEach { (parameter, twin) -> result.getValue(parameter) += twin }
         return result
     }

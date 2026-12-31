@@ -48,7 +48,8 @@ internal class TriggerWrites(private val connection: Connection) {
     fun tables(ids: Collection<Long>): Map<Long, Long> {
         if (ids.isEmpty()) return emptyMap()
         return connection.query(
-            "SELECT from_id, to_id FROM relation WHERE kind = 'TRIGGER_ON' AND from_id IN (SELECT value FROM json_each(?)) ORDER BY from_id",
+            """SELECT r.from_id, r.to_id FROM relation r JOIN entity t ON t.id = r.from_id JOIN entity o ON o.id = r.to_id
+               WHERE r.kind = 'TRIGGER_ON' AND r.from_id IN (SELECT value FROM json_each(?)) ORDER BY t.key, o.key""",
             listOf(json(ids))
         ) { it.getLong(1) to it.getLong(2) }.toMap()
     }

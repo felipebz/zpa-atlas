@@ -67,10 +67,12 @@ internal class OccurrenceQuerySql(query: OccurrenceQuery, entityId: Long?, conta
                 """hits(oid, matched, via) AS (
                      SELECT o.id, o.entity_id, 0 FROM occurrence o WHERE o.entity_id IN (SELECT id FROM ent)
                      UNION ALL
-                     SELECT c.occurrence_id, min(c.entity_id), 1 FROM occurrence_candidate c
-                     WHERE c.entity_id IN (SELECT id FROM ent)
-                       AND NOT EXISTS (SELECT 1 FROM occurrence d WHERE d.id = c.occurrence_id AND d.entity_id IN (SELECT id FROM ent))
-                     GROUP BY c.occurrence_id)"""
+                     SELECT occurrence_id, entity_id, 1 FROM (
+                       -- The candidate first by key: with one min(), SQLite gives the other columns from its row.
+                       SELECT c.occurrence_id, c.entity_id, min(e.key) FROM occurrence_candidate c JOIN entity e ON e.id = c.entity_id
+                       WHERE c.entity_id IN (SELECT id FROM ent)
+                         AND NOT EXISTS (SELECT 1 FROM occurrence d WHERE d.id = c.occurrence_id AND d.entity_id IN (SELECT id FROM ent))
+                       GROUP BY c.occurrence_id))"""
             } else {
                 "hits(oid, matched, via) AS (SELECT o.id, o.entity_id, 0 FROM occurrence o WHERE o.entity_id IN (SELECT id FROM ent))"
             }

@@ -478,7 +478,7 @@ internal fun tableDdl(): List<String> = listOf(
 /**
  * The text of every file, one row per line, for a search of any piece of text (trigram tokens, case folded). The
  * rowids follow the files in path order and their lines in order, with gaps, and may differ between two indexes of the
- * same sources ([TextSlots]); a line shorter than a trigram has no row.
+ * same sources ([FileSlots]); a line shorter than a trigram has no row.
  * entity_id is the innermost container of the line (see [SourceLines]), null outside any. [SourceTextIndex] builds
  * the same table apart, so its shadow tables can be copied: the statement must be the same in both.
  *

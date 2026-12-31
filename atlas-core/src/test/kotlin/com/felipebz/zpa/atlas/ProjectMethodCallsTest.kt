@@ -72,11 +72,16 @@ class ProjectMethodCallsTest {
            FROM occurrence o JOIN source_file f ON f.id = o.file_id LEFT JOIN entity e ON e.id = o.entity_id
            WHERE o.roles = 'CALL' ORDER BY f.path, o.start_line, o.start_col""")
 
+    /** The rows of both are the same, with every entity by its key: its id depends on the runs before. */
     private fun assertSameIndex(incremental: Path, full: Path) {
         val tables = Fixture.query(full, "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         for (table in tables.filterNot { it == "run" || it.startsWith("source_line_") }) {
-            val sql = "SELECT rowid, * FROM $table ORDER BY rowid"
-            assertThat(Fixture.query(incremental, sql)).describedAs(table).isEqualTo(Fixture.query(full, sql))
+            val entities = Fixture.query(full, "SELECT \"from\" FROM pragma_foreign_key_list('$table') WHERE \"table\" = 'entity'") +
+                if (table == "source_line") listOf("entity_id") else emptyList()
+            val columns = Fixture.query(full, "SELECT name FROM pragma_table_info('$table')").filterNot { table == "entity" && it == "id" }
+                .map { if (it in entities) "(SELECT key FROM entity WHERE id = t.$it)" else "t.$it" }
+            val sql = "SELECT ${columns.joinToString()} FROM $table t"
+            assertThat(Fixture.query(incremental, sql).sorted()).describedAs(table).isEqualTo(Fixture.query(full, sql).sorted())
         }
     }
 }

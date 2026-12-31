@@ -10,6 +10,7 @@ package com.felipebz.zpa.atlas.query
  * parameters and targets on the way, and are read together, a hop at a time ([LinkEnd.ofAll]).
  */
 internal class LinkEndRows(private val rows: LinkRows) {
+    val order get() = rows.order
     private val values = ById { ids -> rows.valuesWrittenTo(ids).groupBy { it.column } }
     private val reads = ById { ids -> rows.readsWrittenTo(ids).groupBy { it.value.column } }
     private val blockWrites = ById { ids -> rows.blockWritesTo(ids).groupBy { it.column } }

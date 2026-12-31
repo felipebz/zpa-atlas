@@ -161,7 +161,8 @@ internal object McpAnswers {
     /**
      * [answer] with [list] (read and replaced by [get] and [put]) cut to its first items that keep the whole answer
      * within [maxChars], at least one. A cut answer gets `cutForSize` ([mark], in its result by default): the items
-     * kept and the items the list had. [afterCut] adjusts the answer for the items kept (a page's `nextAfter`).
+     * kept and the items the list had. Row ids count at their longest ([measured]). [afterCut] adjusts the answer for the
+     * items kept (a page's `nextAfter`).
      */
     fun fitList(
         answer: JsonObject,
@@ -171,13 +172,13 @@ internal object McpAnswers {
         afterCut: (JsonObject, JsonArray) -> JsonObject = { it, _ -> it },
         mark: (JsonObject, JsonObject) -> JsonObject = ::markCut
     ): JsonObject {
-        if (length(answer) <= maxChars) return answer
+        if (measured(answer) <= maxChars) return answer
         val items = get(answer)
         val marker = cutMarker(items.size, items.size)
-        var budget = maxChars - length(put(answer, JsonArray(emptyList()))) - length(marker) - ",\"cutForSize\":".length
+        var budget = maxChars - measured(put(answer, JsonArray(emptyList()))) - length(marker) - ",\"cutForSize\":".length
         var kept = 0
         for (item in items) {
-            budget -= length(item) + (if (kept > 0) 1 else 0)
+            budget -= measured(item) + (if (kept > 0) 1 else 0)
             if (budget < 0 && kept > 0) break
             kept++
         }
@@ -213,6 +214,21 @@ internal object McpAnswers {
         if (cut == 0) return snippet
         return markCut(JsonObject(snippet + ("result" to JsonObject(result + (list to lines)))), JsonObject(mapOf("lines" to JsonPrimitive(cut))))
     }
+
+    /**
+     * The length of [element] with every row id at its longest: the ids an incremental run keeps are not a full run's,
+     * and the digits they have must not decide where an answer is cut.
+     */
+    private fun measured(element: JsonElement): Int {
+        val text = ToolJson.encodeToString(JsonElement.serializer(), element)
+        return text.length + ROW_ID.findAll(text).sumOf { ROW_ID_DIGITS - it.groupValues[1].length }
+    }
+
+    /** A row id in an answer's JSON; in a string, its quotes would be escaped. */
+    private val ROW_ID = Regex("\"(?:id|occurrence|nextAfter)\":(\\d+)")
+
+    /** The digits of 2^53, which the ids of an index stay below. */
+    private const val ROW_ID_DIGITS = 16
 
     fun length(element: JsonElement) = ToolJson.encodeToString(JsonElement.serializer(), element).length
 }

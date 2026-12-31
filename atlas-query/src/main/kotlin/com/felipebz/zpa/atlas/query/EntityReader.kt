@@ -184,7 +184,7 @@ internal class EntityReader(private val connection: Connection) {
     private fun ownAndPartnerGaps(row: Entity, own: List<String>?): List<String>? {
         if (row.kind != "PARAMETER") return own
         val partners = connection.query(
-            "SELECT g.reasons FROM entity e $PARAMETER_PARTNERS JOIN uses_gap g ON g.entity_id = p.id WHERE e.id = ?", listOf(row.id)
+            "SELECT g.reasons FROM entity e $PARAMETER_PARTNERS JOIN uses_gap g ON g.entity_id = p.id WHERE e.id = ? ORDER BY p.key", listOf(row.id)
         ) { it.getString(1).split(',') }.flatten()
         return (own.orEmpty() + partners).distinct().ifEmpty { null }
     }
@@ -199,8 +199,8 @@ internal class EntityReader(private val connection: Connection) {
            LEFT JOIN declared_text d ON d.entity_id = e.id
            LEFT JOIN declared_text sd ON sd.entity_id = CASE WHEN e.kind = 'PARAMETER'
                THEN (SELECT p.id FROM relation r JOIN entity p ON p.parent_id = r.to_id AND p.kind = 'PARAMETER' AND p.name = e.name
-                     WHERE r.from_id = e.parent_id AND r.kind = 'IMPLEMENTS' ORDER BY p.id LIMIT 1)
-               ELSE (SELECT r.to_id FROM relation r WHERE r.from_id = e.id AND r.kind = 'IMPLEMENTS' ORDER BY r.to_id LIMIT 1) END
+                     WHERE r.from_id = e.parent_id AND r.kind = 'IMPLEMENTS' ORDER BY p.key LIMIT 1)
+               ELSE (SELECT r.to_id FROM relation r JOIN entity s ON s.id = r.to_id WHERE r.from_id = e.id AND r.kind = 'IMPLEMENTS' ORDER BY s.key LIMIT 1) END
            WHERE e.id IN (SELECT value FROM json_each(?)) AND (d.entity_id IS NOT NULL OR sd.entity_id IS NOT NULL)""",
         listOf(ids.joinToString(",", "[", "]"))
     ) { rows ->
@@ -225,7 +225,7 @@ internal class EntityReader(private val connection: Connection) {
             listOf(id, id)
         ) { it.getLong(1) }
         val body = { location: Location -> (location.code?.unitKind ?: location.unitKind)?.endsWith("_BODY") == true }
-        return ((listOf(id) + partners).flatMap { definitions("o.entity_id = ?", it) } + createStatements(id)).distinct().sortedBy(body)
+        return ((listOf(id) + KeyOrder(connection).sorted(partners)).flatMap { definitions("o.entity_id = ?", it) } + createStatements(id)).distinct().sortedBy(body)
     }
 
     /** The `CREATE` statements of the sources that create the entity [id] (a table), each by the lines of its statement. */

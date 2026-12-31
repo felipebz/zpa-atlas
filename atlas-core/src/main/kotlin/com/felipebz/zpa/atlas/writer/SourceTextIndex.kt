@@ -23,7 +23,7 @@ import java.util.zip.CRC32C
 /**
  * The text index of `source_line` (its FTS5 shadow tables but the content), built on a thread and in a file of its
  * own from the moment the sources are read, before the dictionary loads. The trigram index of every line was most of
- * the writing, and depends on nothing a walk finds: only on the texts and their rowids ([TextSlots]).
+ * the writing, and depends on nothing a walk finds: only on the texts and their rowids ([FileSlots]).
  *
  * The writer attaches the file, which it can do only between two transactions and once the build is done: it commits
  * the rows it wrote before the lines, waits for the build, attaches, copies the shadow tables over its own and writes
@@ -36,21 +36,28 @@ import java.util.zip.CRC32C
  * Kept ([start] with `keep`), the file stays beside the index once the index is written ([keep]), with the files it
  * holds in a table of its own, and a manifest that names how it was built and the checksum of its bytes. The next run
  * that keeps it uses it as is when every text is the same; else it updates a copy of it, deleting the lines of the
- * changed and removed files and adding the new ones, and moving a few files where the new ones do not fit. It builds it again when the manifest does not match or
- * [TextSlots.plan] says so. An updated one may have other rowids than a built one, never another order or other lines.
+ * changed and removed files and adding the new ones, and moving the files whose slot is another now. It builds it again
+ * when the manifest does not match or [TextPlan] says so. The slots are those the files have in the index the run
+ * replaces, else in the kept text index: the rowids may be other than a full run's, never their order nor the lines.
  *
  * The kept file is never written: the copy and then its manifest are each moved into place whole, so a run killed
  * midway leaves the previous pair, or a file its manifest does not match, which is built again.
  *
  * @property paths the files of the texts, in file id order: the writer checks that they are its files
  */
-class SourceTextIndex private constructor(val paths: List<String>, private val build: CompletableFuture<Built>, private val kept: Path?) : AutoCloseable {
+class SourceTextIndex private constructor(
+    val paths: List<String>, internal val slots: FileSlots, private val maker: Maker, private val numbered: CompletableFuture<Numbered>,
+    @Volatile private var build: CompletableFuture<Built>, private val kept: Path?
+) : AutoCloseable {
 
     /** Where the text index of a run comes from. */
     internal enum class Origin { BUILT, UPDATED, KEPT }
 
-    /** The file made or found: [how] says it for the timings, [slots] are its files', in file id order. */
-    private class Built(val file: Path, val origin: Origin, val how: String, val slots: LongArray) {
+    /** The files of the texts with their slots, and what moving each one costs: the lines of a file with a place and a text it had before. */
+    private class Numbered(val files: List<TextFile>, val costs: LongArray)
+
+    /** The file made or found, with the lines of [files]: [how] says it for the timings. */
+    private class Built(val file: Path, val origin: Origin, val how: String, val files: List<TextFile>) {
         var millis = 0L
     }
 
@@ -65,7 +72,21 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
     private var waitedMillis = 0L
 
     /** The rowid of the first line of the file at [index]; known once the build is done ([await]). */
-    internal fun firstRow(index: Int): Long = TextSlots.firstRow(build.join().slots[index])
+    internal fun firstRow(index: Int): Long = slots.firstRow(build.join().files[index].slot)
+
+    /**
+     * The slot of each file, for the ids of its lines and of its rows, [rows] being the most it has in a table and
+     * [runRows] the most the run has outside any file. The slots were given by the lines alone: where the rows need more
+     * room, the lines of a few files move. Called once, before the file is attached.
+     */
+    internal fun fit(rows: IntArray, runRows: Int): LongArray {
+        val given = joined(numbered)
+        val files = given.files
+        val most = IntArray(rows.size) { maxOf(rows[it], files[it].lines) }
+        val fitted = slots.number(paths, most, files.associate { it.path to it.slot }, runRows) { given.costs[it] }
+        if (files.indices.any { files[it].slot != fitted[it] }) build = build.thenApply { maker.move(it, fitted) }
+        return fitted
+    }
 
     /** What was done, and how long it and the wait for it took. */
     internal fun timing(): String =
@@ -74,12 +95,14 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
     /** Waits for the build; throws what it failed with. */
     internal fun await() {
         val waiting = System.nanoTime()
-        try {
-            build.join()
-            waitedMillis = (System.nanoTime() - waiting) / 1_000_000
-        } catch (e: CompletionException) {
-            throw e.cause ?: e
-        }
+        joined(build)
+        waitedMillis = (System.nanoTime() - waiting) / 1_000_000
+    }
+
+    private fun <T> joined(future: CompletableFuture<T>): T = try {
+        future.join()
+    } catch (e: CompletionException) {
+        throw e.cause ?: e
     }
 
     /** Once the index is written: the file made becomes the kept one, with its manifest. Nothing when not kept, or used as it was. */
@@ -109,84 +132,108 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
     /** Makes the text index of [paths] beside [target], on the build's thread. */
     private class Maker(
         private val target: Path, private val paths: List<String>, private val text: (String) -> String, private val kept: Path?,
-        private val fileDone: () -> Unit
+        private val slots: FileSlots, private val fileDone: () -> Unit
     ) {
-        fun make(): Built {
-            val kept = kept ?: return build(null, "built")
-            val hashes = paths.map { sha256(text(it)) }
-            // Read before the file: another run may replace both, and the file is then not the one the manifest names.
-            val manifest = runCatching { Files.readString(manifestFor(kept)) }.getOrNull()
-            val before = if (manifest?.startsWith("$MANIFEST_HEADER\n${format()}\n") == true) runCatching { files(kept) }.getOrNull() else null
-            if (before == null) return build(hashes, "built, with none kept to update,")
-            return when (val plan = TextSlots.plan(before, paths, hashes) { text(it).lines().size }) {
-                is TextPlan.Same -> if (intact(kept, manifest!!)) Built(kept, Origin.KEPT, "the kept one, checked", slots(plan.files)) else damaged(hashes)
-                is TextPlan.Update -> update(kept, plan, manifest!!) ?: damaged(hashes)
-                is TextPlan.Rebuild -> build(hashes, "built again (${plan.reason})")
+        /** The manifest of the kept file, read before the file: another run may replace both, and the file is then not the one it names. */
+        private var manifest: String? = null
+
+        /** The files of the kept text index; null when there is none to use. */
+        private var before: List<TextFile>? = null
+
+        /** Gives each file its slot: the one it has in the index the run replaces, else in the kept text index, or a new one. */
+        fun number(): Numbered {
+            val replaced = kept?.let { kept ->
+                manifest = runCatching { Files.readString(manifestFor(kept)) }.getOrNull()
+                before = if (manifest?.startsWith("$MANIFEST_HEADER\n${format()}\n") == true) runCatching { files(kept) }.getOrNull() else null
+                ReplacedIndex.of(target, slots)?.slots()
+            }
+            val known = replaced ?: before.orEmpty().associate { it.path to it.slot }
+            val hashes = before?.associate { it.path to it.sha256 }
+            val files = paths.map { path -> text(path).let { TextFile(path, 0, lineCount(it), if (kept == null) "" else sha256(it)) } }
+            val costs = LongArray(files.size) { index ->
+                val file = files[index]
+                if (file.path in known && (hashes == null || hashes[file.path] == file.sha256)) file.lines.toLong() else 0
+            }
+            val given = slots.number(paths, IntArray(files.size) { files[it].lines }, known) { costs[it] }
+            return Numbered(files.mapIndexed { index, file -> file.at(given[index]) }, costs)
+        }
+
+        fun make(files: List<TextFile>): Built {
+            val kept = kept ?: return build(files, "built")
+            val before = before ?: return build(files, "built, with none kept to update,")
+            return when (val plan = TextPlan.of(before, files)) {
+                is TextPlan.Same -> if (intact(kept, manifest!!)) Built(kept, Origin.KEPT, "the kept one, checked", files) else damaged(files)
+                is TextPlan.Update -> {
+                    val moved = if (plan.moved > 0) ", ${plan.moved} moved" else ""
+                    val how = "the kept one, updated (${plan.changed} changed, ${plan.added} new, ${plan.removed} removed$moved),"
+                    update(kept, plan.deleted, plan.written, files) { intact(it, manifest!!) }?.let { Built(it, Origin.UPDATED, how, files) } ?: damaged(files)
+                }
+                is TextPlan.Rebuild -> build(files, "built again (${plan.reason})")
             }
         }
 
-        private fun damaged(hashes: List<String>) = build(hashes, "built again (the kept one is damaged)")
+        private fun damaged(files: List<TextFile>) = build(files, "built again (the kept one is damaged)")
 
-        /** Every line in a new file, with even gaps between the files; with [hashes], the files are recorded for the next run. */
-        private fun build(hashes: List<String>?, how: String): Built {
-            val lines = IntArray(paths.size)
-            val slots = LongArray(paths.size, TextSlots::even)
+        /** Every line in a new file; when it is kept, its files are recorded for the next run. */
+        private fun build(files: List<TextFile>, how: String): Built {
             val file = temporary { file ->
                 Files.delete(file)
                 write(file) { connection ->
                     connection.createStatement().use { statement ->
                         statement.execute(SOURCE_LINE_DDL)
                         SOURCE_LINE_SETTINGS.forEach(statement::execute)
-                        if (hashes != null) statement.execute(FILES_DDL)
+                        if (kept != null) statement.execute(FILES_DDL)
                     }
-                    insert(connection, paths.indices, slots) { index, count -> lines[index] = count }
-                    if (hashes != null) record(connection, paths.indices.map { TextFile(paths[it], slots[it], lines[it], hashes[it]) })
+                    insert(connection, files.indices, files)
+                    record(connection, files)
                 }
             }
-            return Built(file, Origin.BUILT, how, slots)
+            return Built(file, Origin.BUILT, how, files)
         }
 
-        /** A copy of [kept] with [plan] applied; null when the copy is not the file [manifest] names. */
-        private fun update(kept: Path, plan: TextPlan.Update, manifest: String): Built? {
-            var intact = false
-            val slots = slots(plan.files)
+        /** [built] with its files at the slots [fitted]. */
+        fun move(built: Built, fitted: LongArray): Built = try {
+            val files = built.files.mapIndexed { index, file -> file.at(fitted[index]) }
+            val moved = files.indices.filter { files[it].slot != built.files[it].slot }
+            val file = update(built.file, moved.map { built.files[it] }, moved, files) { true }!!
+            Built(file, if (built.origin == Origin.KEPT) Origin.UPDATED else built.origin, "${built.how} with ${moved.size} files moved to fit their rows,", files)
+                .also { it.millis = built.millis }
+        } finally {
+            if (built.file != kept) Files.deleteIfExists(built.file)
+        }
+
+        /** A copy of [source] without the lines of [deleted], then with those of [files] at [written]; null when the copy is not [sound]. */
+        private fun update(source: Path, deleted: List<TextFile>, written: List<Int>, files: List<TextFile>, sound: (Path) -> Boolean): Path? {
+            var updated = false
             val file = temporary { file ->
-                Files.copy(kept, file, StandardCopyOption.REPLACE_EXISTING)
-                intact = intact(file, manifest)
-                if (intact) write(file) { connection ->
+                Files.copy(source, file, StandardCopyOption.REPLACE_EXISTING)
+                updated = sound(file)
+                if (updated) write(file) { connection ->
                     // Every deletion before the first insertion: FTS5 writes its pending rows out when a rowid goes back.
                     connection.prepareStatement("DELETE FROM source_line WHERE rowid BETWEEN ? AND ?").use { delete ->
-                        for (old in plan.deleted) {
-                            val first = TextSlots.firstRow(old.slot)
+                        for (old in deleted) {
+                            val first = slots.firstRow(old.slot)
                             delete.setLong(1, first)
                             delete.setLong(2, first + old.lines - 1)
                             delete.executeUpdate()
                         }
                     }
-                    insert(connection, plan.written, slots) { _, _ -> }
-                    record(connection, plan.files)
+                    insert(connection, written, files)
+                    record(connection, files)
                 }
             }
-            if (!intact) {
-                Files.deleteIfExists(file)
-                return null
-            }
-            val moved = if (plan.moved > 0) ", ${plan.moved} moved to make room" else ""
-            return Built(file, Origin.UPDATED, "the kept one, updated (${plan.changed} changed, ${plan.added} new, ${plan.removed} removed$moved),", slots)
+            if (!updated) Files.deleteIfExists(file)
+            return file.takeIf { updated }
         }
 
-        private fun slots(files: List<TextFile>) = LongArray(files.size) { files[it].slot }
-
-        private fun insert(connection: Connection, indexes: Iterable<Int>, slots: LongArray, counted: (Int, Int) -> Unit) =
+        private fun insert(connection: Connection, indexes: Iterable<Int>, files: List<TextFile>) =
             RowWriter(connection, "atlas-text-index rows").use { writer ->
-                SourceLines.insertLines(writer, indexes, { TextSlots.firstRow(slots[it]) }, { text(paths[it]) }) { index, count ->
-                    counted(index, count)
-                    fileDone()
-                }
+                SourceLines.insertLines(writer, indexes, { slots.firstRow(files[it].slot) }, { text(paths[it]) }, fileDone)
                 writer.finish()
             }
 
         private fun record(connection: Connection, files: List<TextFile>) {
+            if (kept == null) return
             connection.createStatement().use { it.execute("DELETE FROM text_file") }
             connection.prepareStatement("INSERT INTO text_file(path, slot, lines, sha256) VALUES (?,?,?,?)").use { insert ->
                 for (file in files) {
@@ -226,7 +273,7 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
 
         /**
          * Raised when the rows built from the same texts would change, or what the kept file holds: how [SourceLines]
-         * splits the lines, how [TextSlots] numbers them. [LINES_DIGEST] records the digest of the test fixtures' rows
+         * splits the lines, how [FileSlots] numbers them. [LINES_DIGEST] records the digest of the test fixtures' rows
          * at that format, which a test compares.
          */
         internal const val LINES_FORMAT = 2
@@ -245,31 +292,36 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
         /**
          * Starts making the text index of [paths] (any order), whose decoded texts [text] gives, for the index file
          * [target], in a temporary file beside it. With [keep], from the kept file of [target] when it can be used or
-         * updated, and what is made is kept for the next run ([keep]).
+         * updated, and what is made is kept for the next run ([keep]); the files then keep the [slots] they have in [target].
          */
-        fun start(target: Path, paths: List<String>, text: (String) -> String, keep: Boolean = false, progress: RunProgress? = null): SourceTextIndex {
+        internal fun start(
+            target: Path, paths: List<String>, text: (String) -> String, keep: Boolean = false, progress: RunProgress? = null, slots: FileSlots = FileSlots.DEFAULT
+        ): SourceTextIndex {
             val absolute = target.toAbsolutePath()
             Files.createDirectories(absolute.parent)
             val sorted = paths.sorted()
             val kept = if (keep) keptFor(absolute) else null
             val step = progress?.beside("text index", (if (keep) "updating the kept text index, else building it," else "building the text index") +
                 " of ${sorted.size} files, beside the next steps", "files", sorted.size)
+            val numbered = CompletableFuture<Numbered>()
             val build = CompletableFuture<Built>()
+            val maker = Maker(absolute, sorted, text, kept, slots) { step?.advance() }
             val thread = Thread({
                 val started = System.nanoTime()
                 try {
-                    val built = Maker(absolute, sorted, text, kept) { step?.advance() }.make()
+                    val built = maker.make(maker.number().also(numbered::complete).files)
                     built.millis = (System.nanoTime() - started) / 1_000_000
                     build.complete(built)
                     step?.end(built.how.trimEnd(','))
                 } catch (e: Throwable) {
                     step?.end("failed")
+                    numbered.completeExceptionally(e)
                     build.completeExceptionally(e)
                 }
             }, "atlas-text-index")
             thread.isDaemon = true
             thread.start()
-            return SourceTextIndex(sorted, build, kept)
+            return SourceTextIndex(sorted, slots, maker, numbered, build, kept)
         }
 
         /** How a text index is built, whatever its texts: the line rules, SQLite's version, the table and its settings. */
@@ -278,6 +330,13 @@ class SourceTextIndex private constructor(val paths: List<String>, private val b
 
         private fun sqliteVersion(): String = DriverManager.getConnection("jdbc:sqlite::memory:").use { connection ->
             connection.createStatement().use { it.executeQuery("SELECT sqlite_version()").use { rows -> rows.next(); "sqlite " + rows.getString(1) } }
+        }
+
+        /** How many lines `String.lines()` splits [text] into. */
+        private fun lineCount(text: String): Int {
+            var lines = 1
+            for ((i, char) in text.withIndex()) if (char == '\n' && (i == 0 || text[i - 1] != '\r') || char == '\r') lines++
+            return lines
         }
 
         /** The files of the kept text index [kept], in path order, as their slots are. */

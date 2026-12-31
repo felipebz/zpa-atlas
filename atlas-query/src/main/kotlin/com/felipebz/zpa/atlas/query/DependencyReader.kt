@@ -41,7 +41,7 @@ internal class DependencyReader(private val connection: Connection) {
         if (entity.kind !in CODE_KINDS) throw InvalidQueryException(noCode(entity))
         // A routine's spec holds its parameters only: its code is in the body that implements it.
         val holder = connection.query(
-            "SELECT from_id FROM relation WHERE kind = 'IMPLEMENTS' AND to_id = ? ORDER BY from_id", listOf(id)
+            "SELECT r.from_id FROM relation r JOIN entity b ON b.id = r.from_id WHERE r.kind = 'IMPLEMENTS' AND r.to_id = ? ORDER BY b.key LIMIT 1", listOf(id)
         ) { it.getLong(1) }.firstOrNull() ?: id
         val byDefinition = entity.kind in SUBPROGRAM_KINDS &&
             connection.query("SELECT 1 FROM occurrence WHERE container_entity_id = ? LIMIT 1", listOf(holder)) { true }.isEmpty()

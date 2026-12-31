@@ -223,13 +223,13 @@ internal class PlaceReader(private val connection: Connection) {
                       p.type_source_id, p.number_shown, p.mask_digits,
                       p.file_id || '|' || coalesce('s' || p.statement_id, 'a' || p.start_line || ':' || p.start_col, 'p' || p.id) || '|' ||
                       coalesce(p.target_entity_id, p.target_written) || '|' || coalesce(p.field, '') || '|' || p.source,
-                      (SELECT min(v.asked) FROM viewed v WHERE v.id = p.column_id), ${Kept.columns("p")}
+                      (SELECT v.asked FROM viewed v JOIN entity a ON a.id = v.asked WHERE v.id = p.column_id ORDER BY a.key LIMIT 1), ${Kept.columns("p")}
                FROM column_place p JOIN entity r ON r.id = p.column_id JOIN source_file f ON f.id = p.file_id
                LEFT JOIN entity c ON c.id = p.container_entity_id LEFT JOIN entity cp ON cp.id = c.parent_id
                LEFT JOIN entity t ON t.id = p.target_entity_id
                LEFT JOIN entity s ON s.id = p.type_source_id LEFT JOIN declared_text sd ON sd.entity_id = p.type_source_id
                LEFT JOIN entity a ON a.id = p.argument_parameter_id LEFT JOIN entity g ON g.id = p.argument_routine_id
-               WHERE p.column_id IN (SELECT id FROM viewed)""",
+               WHERE p.column_id IN (SELECT id FROM viewed) ORDER BY r.key, p.id""",
             listOf(read, read)
         ) { rs -> row(rs, optionUnit, size, column, growing) }.let(::shared)
         val words = filter.text?.lowercase(Locale.ROOT)?.split(WHITESPACE)?.filter { it.isNotEmpty() }.orEmpty()

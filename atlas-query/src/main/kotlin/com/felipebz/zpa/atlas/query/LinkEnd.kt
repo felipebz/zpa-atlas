@@ -62,30 +62,39 @@ internal class LinkEnd private constructor(private val rows: LinkEndRows, column
         rows.bases(rows.ofKind(named, "COLUMN") + values.mapNotNull { it.columnId } + arguments.mapNotNull { it.columnId } + places.map { it.column })
     }
 
-    private val placesByColumn by lazy { places.groupBy { it.column } }
+    private val placesByColumn by lazy { by(places, LinkPlace.ORDER) { it.column } }
     private val filled by lazy { places.mapTo(HashSet()) { it.target!! to it.field } }
-    private val valuesByName by lazy { values.filter { it.entity != null }.groupBy { it.entity!! } }
-    private val valuesByType by lazy { values.filter { it.columnId != null }.groupBy { it.columnId!! } }
-    private val argumentsByName by lazy { arguments.filter { it.entity != null }.groupBy { it.entity!! } }
-    private val argumentsByType by lazy { arguments.filter { it.columnId != null }.groupBy { it.columnId!! } }
-    private val readsByName by lazy { reads.groupBy { it.value.entity!! } }
-    private val blockWritesByItem by lazy { blockWrites.groupBy { it.item } }
+    private val valuesByName by lazy { by(values, LinkValue.ORDER) { it.entity } }
+    private val valuesByType by lazy { by(values, LinkValue.ORDER) { it.columnId } }
+    private val argumentsByName by lazy { by(arguments, LinkArgument.ORDER) { it.entity } }
+    private val argumentsByType by lazy { by(arguments, LinkArgument.ORDER) { it.columnId } }
+    private val readsByName by lazy { by(reads, LinkRead.ORDER) { it.value.entity } }
+    private val blockWritesByItem by lazy { by(blockWrites, LinkBlockWrite.ORDER) { it.item } }
     private val elsewhere by lazy { rows.writtenElsewhere(filledTargets) }
     private val outside by lazy { rows.withoutBody(arguments.mapNotNull { it.parameter }.distinct()) }
     private val filledTargets: Set<Long> get() = places.mapTo(HashSet()) { it.target!! }
 
-    override fun placesOf(columns: Collection<Long>) = columns.flatMap { placesByColumn[it].orEmpty() }.sortedWith(LinkPlace.ORDER)
-    override fun valuesNaming(entities: Collection<Long>) = entities.flatMap { valuesByName[it].orEmpty() }.sortedWith(LinkValue.BY_NAME)
-    override fun valuesTyped(columns: Collection<Long>) = columns.flatMap { valuesByType[it].orEmpty() }.sortedWith(LinkValue.BY_TYPE)
-    override fun argumentsNaming(entities: Collection<Long>) = entities.flatMap { argumentsByName[it].orEmpty() }.sortedWith(LinkArgument.BY_NAME)
-    override fun argumentsTyped(columns: Collection<Long>) = columns.flatMap { argumentsByType[it].orEmpty() }.sortedWith(LinkArgument.BY_TYPE)
-    override fun readsOf(entities: Collection<Long>) = entities.flatMap { readsByName[it].orEmpty() }.sortedWith(LinkRead.ORDER)
-    override fun blockWritesFrom(items: Collection<Long>) = items.flatMap { blockWritesByItem[it].orEmpty() }.sortedWith(compareBy({ it.item }, { it.occurrence }))
+    override fun placesOf(columns: Collection<Long>) = placesByColumn.of(columns)
+    override fun valuesNaming(entities: Collection<Long>) = valuesByName.of(entities)
+    override fun valuesTyped(columns: Collection<Long>) = valuesByType.of(columns)
+    override fun argumentsNaming(entities: Collection<Long>) = argumentsByName.of(entities)
+    override fun argumentsTyped(columns: Collection<Long>) = argumentsByType.of(columns)
+    override fun readsOf(entities: Collection<Long>) = readsByName.of(entities)
+    override fun blockWritesFrom(items: Collection<Long>) = blockWritesByItem.of(items)
     override fun landings(targets: Collection<Long>) = rows.landingsInto(targets)
     override fun writtenElsewhere(targets: Collection<Long>, landings: List<LinkLanding>) = targets.filterTo(HashSet()) { it in elsewhere }
     override fun filledFields(records: Collection<Long>) = filled
     override fun partners(parameters: Collection<Long>) = parameters.associateWith { twins.getValue(it) }
     override fun withoutBody(parameters: Collection<Long>) = parameters.filterTo(HashSet()) { it in outside }
+
+    private fun <T> by(rows: List<T>, then: Comparator<T>, of: (T) -> Long?): Map<Long, List<T>> {
+        val byEntity = HashMap<Long, MutableList<T>>()
+        for (row in rows) of(row)?.let { byEntity.getOrPut(it) { ArrayList() } += row }
+        byEntity.values.forEach { it.sortWith(then) }
+        return byEntity
+    }
+
+    private fun <T> Map<Long, List<T>>.of(ids: Collection<Long>): List<T> = rows.order.sorted(ids.filter(::containsKey)).flatMap(::getValue)
 
     private fun parameters(entities: Collection<Long>): Set<Long> = rows.ofKind(entities, "PARAMETER")
 

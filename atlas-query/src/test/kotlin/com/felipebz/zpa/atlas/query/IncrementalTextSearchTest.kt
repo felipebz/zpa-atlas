@@ -53,9 +53,9 @@ class IncrementalTextSearchTest {
         assertThat(incremental.pages("crate", 2, PathFilter(path = "m*.prc")).withoutIds())
             .describedAs(step).isEqualTo(full.pages("crate", 2, PathFilter(path = "m*.prc")).withoutIds())
         // The line of every occurrence, found by its file's place among the rowids.
-        val ids = full.queryOccurrences(OccurrenceQuery(), limit = 500, summary = false).result.rows.map { it.id }
-        val lines = incremental.occurrenceLines(ids).result
-        assertThat(lines).describedAs("$step: lines").isEqualTo(full.occurrenceLines(ids).result).hasSizeGreaterThan(20)
+        fun AtlasIndex.lines() = occurrenceLines(queryOccurrences(OccurrenceQuery(), limit = 500, summary = false).result.rows.map { it.id }).result.map { it.copy(id = 0) }
+        val lines = incremental.lines()
+        assertThat(lines).describedAs("$step: lines").isEqualTo(full.lines()).hasSizeGreaterThan(20)
         assertThat(lines.map { it.text }).describedAs("$step: lines").doesNotContainNull()
     }
 

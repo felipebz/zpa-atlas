@@ -195,14 +195,14 @@ internal class GrowSetReader(
         val parents = connection.query(
             """SELECT c.column_id, rc.column_id, k.owner || '.' || k.name
                FROM dictionary_key_column c JOIN dictionary_key k ON k.id = c.key_id AND k.kind = 'FOREIGN_KEY'
-               JOIN dictionary_key_column rc ON rc.key_id = k.referenced_id AND rc.position = c.position
-               WHERE c.column_id IN (SELECT value FROM json_each(?)) AND rc.column_id IS NOT NULL""", listOf(json)
+               JOIN dictionary_key_column rc ON rc.key_id = k.referenced_id AND rc.position = c.position JOIN entity f ON f.id = c.column_id
+               WHERE c.column_id IN (SELECT value FROM json_each(?)) AND rc.column_id IS NOT NULL ORDER BY f.key, k.id""", listOf(json)
         ) { Link(it.getLong(2), GrowReason.PARENT, it.getLong(1), it.getString(3)) }
         val children = connection.query(
             """SELECT rc.column_id, c.column_id, k.owner || '.' || k.name
                FROM dictionary_key_column rc JOIN dictionary_key k ON k.referenced_id = rc.key_id AND k.kind = 'FOREIGN_KEY'
-               JOIN dictionary_key_column c ON c.key_id = k.id AND c.position = rc.position
-               WHERE rc.column_id IN (SELECT value FROM json_each(?)) AND c.column_id IS NOT NULL""", listOf(json)
+               JOIN dictionary_key_column c ON c.key_id = k.id AND c.position = rc.position JOIN entity f ON f.id = rc.column_id
+               WHERE rc.column_id IN (SELECT value FROM json_each(?)) AND c.column_id IS NOT NULL ORDER BY f.key, rc.key_id, k.id""", listOf(json)
         ) { Link(it.getLong(2), GrowReason.CHILD, it.getLong(1), it.getString(3)) }
         return parents + children
     }

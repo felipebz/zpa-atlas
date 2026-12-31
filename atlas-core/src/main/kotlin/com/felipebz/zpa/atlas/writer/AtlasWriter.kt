@@ -21,8 +21,11 @@ import java.sql.DriverManager
 /**
  * The only owner of the SQLite connection, the DDL and every INSERT, which a [RowWriter] executes on a thread of its
  * own while the next rows are built. The database is written to a temporary file next to the target and moved over it
- * at the end, so a reader never sees a partial index. There are no migrations: a schema change means re-indexing. Ids are assigned in a sorted order (entity key; file path, then source position),
- * never in thread-completion order, so two runs over the same input produce identical rows.
+ * at the end, so a reader never sees a partial index. There are no migrations: a schema change means re-indexing.
+ *
+ * The ids of a file's rows are by its slot ([FileSlots]), in source order, and the entities' follow their keys, never the
+ * order threads end in: two full runs over the same input produce identical rows. A run that replaces an index keeps the
+ * ids it finds there ([ReplacedIndex]): an entity's id then tells nothing of its order, which is its key's.
  */
 class AtlasWriter private constructor(private val connection: Connection, private val textIndex: SourceTextIndex) : AutoCloseable by connection {
 
@@ -33,7 +36,7 @@ class AtlasWriter private constructor(private val connection: Connection, privat
      * places column values are read into, by file path, [placesLeftOut] what is counted instead, by file path, and
      * [valueFields] the record fields values name, with the columns of row records' fields, by file path and value ([ValueAt]).
      * [note] is told, at the end, how long the building and the writing of the rows waited for each other; [progress]
-     * each step as it starts, and how many files it has written.
+     * each step as it starts, and how many files it has written. The entities of [replaced] keep their ids.
      */
     internal fun write(
         run: RunInfo, files: FactsSource, globalEntities: List<EntityFact>, globalRelations: List<RelationFact>, globalCoverage: List<CoverageFact>,
@@ -43,7 +46,8 @@ class AtlasWriter private constructor(private val connection: Connection, privat
         keys: List<KeyFact> = emptyList(),
         places: com.felipebz.zpa.atlas.index.ColumnPlaces.Result = com.felipebz.zpa.atlas.index.ColumnPlaces.Result(emptyMap(), emptyMap(), emptyMap(), emptySet()),
         note: (String) -> Unit = {},
-        progress: RunProgress? = null
+        progress: RunProgress? = null,
+        replaced: ReplacedIndex? = null
     ) {
         // The rows are built on this thread and written on the writer's, which has the connection until it finishes. A
         // step ends once its rows are written, so that each phase counts its own.
@@ -66,6 +70,7 @@ RowWriter(connection, "atlas-index rows").use { writer ->
             val declaredTexts = ArrayList<DeclaredTextFact>()
             val usesGaps = ArrayList<UsesGapFact>()
             val membersGaps = ArrayList<MembersGapFact>()
+            val mostRows = HashMap<String, Int>()
             files.forEach { file ->
                 entities += file.entities
                 relations += file.relations
@@ -73,9 +78,10 @@ RowWriter(connection, "atlas-index rows").use { writer ->
                 declaredTexts += file.declaredTexts
                 usesGaps += file.usesGaps
                 membersGaps += file.membersGaps
+                mostRows[file.path] = FileRows.most(file, places)
             }
             progress?.start("write: entities", "writing ${entities.size} entities and ${relations.size} relations")
-            val entityIds = globalRows.insertEntities(entities)
+            val entityIds = globalRows.insertEntities(entities, replaced)
             globalRows.insertRelations(relations, entityIds)
             globalRows.insertTriggerEvents(triggerEvents, entityIds)
             globalRows.insertDeclaredTexts(dictionaryDeclaredTexts + declaredTexts, entityIds)
@@ -88,18 +94,19 @@ RowWriter(connection, "atlas-index rows").use { writer ->
             val filesProgress = progress?.start("write: rows", "writing the rows of ${sortedPaths.size} files, with their source lines", "files", sortedPaths.size)
             val containerKeys = entities.filter { it.kind in SourceLines.CONTAINER_KINDS }.map { it.key }.toSet()
             val subprogramKeys = entities.filter { it.kind == EntityKind.PROCEDURE || it.kind == EntityKind.FUNCTION }.map { it.key }.toSet()
-            val fileRows = FileRows(writer)
+            val slots = textIndex.fit(IntArray(sortedPaths.size) { mostRows.getValue(sortedPaths[it]) }, globalCoverage.size)
+            val fileRows = FileRows(writer, textIndex.slots)
             val sourceLines = SourceLines(writer)
-            fileRows.start(entityIds)
-            sourceLines.prepare(files, entityIds, containerKeys, subprogramKeys, texts, textIndex)
+            fileRows.start(entityIds, globalCoverage)
+            sourceLines.prepare(files, slots, entityIds, containerKeys, subprogramKeys, texts, textIndex)
             // One read of each file's facts for both its rows and its lines.
             for ((index, path) in sortedPaths.withIndex()) {
                 val facts = files.get(path)
-                fileRows.writeFile(index, resolve(facts), places)
+                fileRows.writeFile(slots[index], resolve(facts), places)
                 sourceLines.writeFile(index, facts)
                 filesProgress?.advance()
             }
-            fileRows.finish(sortedPaths, globalCoverage, places.placesLeftOut)
+            fileRows.finish()
             sourceLines.finish()
             writer.finish()
             waited("file rows and source lines")

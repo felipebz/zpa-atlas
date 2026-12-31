@@ -53,7 +53,9 @@ class TextIndexUpdateTest {
         return rows
     }
 
-    private fun evenRows() = texts.keys.withIndex().associate { (index, path) -> path to TextSlots.firstRow(TextSlots.even(index)) }
+    private fun evenRow(index: Int) = FileSlots.DEFAULT.firstRow((index + 1) * FileSlots.DEFAULT.gap)
+
+    private fun evenRows() = texts.keys.withIndex().associate { (index, path) -> path to evenRow(index) }
 
     @Test
     fun `a changed file's lines are replaced, and no other file's move`() {
@@ -93,7 +95,7 @@ class TextIndexUpdateTest {
         assertThat(moved.take(10)).containsOnly(0)
         assertThat(moved.max()).isBetween(1, 6)
         assertThat(moved.count { it > 0 }).isLessThan(6)
-        for (path in 'f'..'k') assertThat(before.getValue("$path.sql")).isEqualTo(TextSlots.firstRow(TextSlots.even(path - 'b')))
+        for (path in 'f'..'k') assertThat(before.getValue("$path.sql")).isEqualTo(evenRow(path - 'b'))
     }
 
     @Test
@@ -120,16 +122,16 @@ class TextIndexUpdateTest {
         for (i in 1000..2100) texts["b$i.sql"] = "select shelf;"
         val index = run()
         assertThat(index.origin).isEqualTo(Origin.BUILT)
-        assertThat(firstRows(index)).isEqualTo(evenRows())
+        assertThat(firstRows(index).values.toList()).isSorted().doesNotHaveDuplicates()
     }
 
     @Test
-    fun `a file larger than a block has the index built again, and goes on into the free slots after it`() {
+    fun `a file that grows larger than a block goes on into the free slots after it`() {
         run()
-        texts["c.sql"] = "\n".repeat(TextSlots.BLOCK.toInt()) + "select shelf\n"
-        val built = run()
-        assertThat(built.origin).isEqualTo(Origin.BUILT)
-        assertThat(firstRows(built)).isEqualTo(evenRows())
+        texts["c.sql"] = "\n".repeat(FileSlots.DEFAULT.block.toInt()) + "select shelf\n"
+        val grown = run()
+        assertThat(grown.origin).isEqualTo(Origin.UPDATED)
+        assertThat(firstRows(grown)).isEqualTo(evenRows())
 
         // Left as it is, the large file does not stop an update, and a new file after it comes after its last line.
         texts["c1.sql"] = "select shelf from c1;\n"
@@ -137,7 +139,7 @@ class TextIndexUpdateTest {
         val updated = run()
         assertThat(updated.origin).isEqualTo(Origin.UPDATED)
         val rows = firstRows(updated)
-        assertThat(rows.getValue("c1.sql")).isGreaterThan(rows.getValue("c.sql") + TextSlots.BLOCK + 1)
+        assertThat(rows.getValue("c1.sql")).isGreaterThan(rows.getValue("c.sql") + FileSlots.DEFAULT.block + 1)
     }
 
     @Test
