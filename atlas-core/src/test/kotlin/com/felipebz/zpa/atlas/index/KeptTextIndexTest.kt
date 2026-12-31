@@ -64,11 +64,11 @@ class KeptTextIndexTest {
         // The kept file altered, then cut short: never used.
         RandomAccessFile(kept.toFile(), "rw").use { it.seek(it.length() / 2); it.write(it.read() xor 0xFF) }
         assertThat(index()).isEqualTo(Origin.BUILT)
-        assertSameRows(db, full("full3.db"))
+        assertSameRows(db, full("full3.db"), updated = true)
         RandomAccessFile(kept.toFile(), "rw").use { it.setLength(it.length() - 4096) }
         assertThat(index()).isEqualTo(Origin.BUILT)
         assertThat(index()).isEqualTo(Origin.KEPT)
-        assertSameRows(db, full("full4.db"))
+        assertSameRows(db, full("full4.db"), updated = true)
     }
 
     @Test
@@ -80,11 +80,11 @@ class KeptTextIndexTest {
 
     private fun full(name: String): Path = temp.resolve(name).also { index(it, incremental = false) }
 
-    /** With [updated], FTS5 lays its index out otherwise: the lines are compared, not the tables of the index. */
+    /** In an index an incremental run [updated], FTS5 lays its index out otherwise: the lines are compared, not the tables of the index. */
     private fun assertSameRows(first: Path, second: Path, updated: Boolean = false) {
-        val tables = Fixture.query(first, "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        val tables = Fixture.query(first, TABLES)
         assertThat(tables).contains("source_line", "source_line_data", "source_line_idx", "source_line_content", "source_line_config")
-        assertThat(Fixture.query(second, "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")).isEqualTo(tables)
+        assertThat(Fixture.query(second, TABLES)).isEqualTo(tables)
         for (table in tables.filterNot { updated && it in setOf("source_line_data", "source_line_idx") }) {
             val sql = when (table) {
                 "run" -> "SELECT id, schema_version, atlas_version, zpa_version, sources_root, metadata_origin, compilation_schema FROM run"
@@ -94,5 +94,10 @@ class KeptTextIndexTest {
             }
             assertThat(Fixture.query(second, sql)).describedAs(table).isEqualTo(Fixture.query(first, sql))
         }
+    }
+
+    private companion object {
+        /** The tables but the checksums only an incremental run keeps. */
+        const val TABLES = "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'file_checksum' ORDER BY name"
     }
 }

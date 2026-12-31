@@ -88,6 +88,9 @@ class SourceTextIndex private constructor(
         return fitted
     }
 
+    /** The files of the texts, in path order, without the slots [fit] gave them. */
+    internal fun texts(): List<TextFile> = joined(numbered).files
+
     /** What was done, and how long it and the wait for it took. */
     internal fun timing(): String =
         build.join().let { "Text index: ${it.how} on its own thread in ${it.millis} ms, from the end of the reading; the writer waited $waitedMillis ms for it" }
@@ -145,7 +148,7 @@ class SourceTextIndex private constructor(
             val replaced = kept?.let { kept ->
                 manifest = runCatching { Files.readString(manifestFor(kept)) }.getOrNull()
                 before = if (manifest?.startsWith("$MANIFEST_HEADER\n${format()}\n") == true) runCatching { files(kept) }.getOrNull() else null
-                ReplacedIndex.of(target, slots)?.slots()
+                ReplacedIndex.of(target, slots)?.use { it.slots() }
             }
             val known = replaced ?: before.orEmpty().associate { it.path to it.slot }
             val hashes = before?.associate { it.path to it.sha256 }

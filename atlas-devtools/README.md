@@ -147,7 +147,7 @@ Timestamps are ignored, so the same corpus indexed twice compares equal.
 Ids are compared as what they stand for: an entity by its key, a file by its path, any other row by its file and its
 position there. An index written by incremental runs, whose ids depend on the runs before it, therefore compares equal to
 a full run's. The tables of the full-text index hold ids too: the lines are compared as `source_line`, and the index by
-its terms, each with how many lines have it.
+its terms, each with how many lines have it. The checksums an incremental run keeps of the files are not compared.
 
 Use it to show that a change to the indexer leaves its output unchanged: index the same corpus with the old and the
 new version, then compare the two files.

@@ -8,6 +8,7 @@ package com.felipebz.zpa.atlas.server
 import com.felipebz.zpa.atlas.Fixture
 import com.felipebz.zpa.atlas.index.IndexOptions
 import com.felipebz.zpa.atlas.index.Indexer
+import com.felipebz.zpa.atlas.index.PhaseTimes
 import com.felipebz.zpa.atlas.query.AtlasIndex
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -34,9 +35,12 @@ class IncrementalAnswersTest {
     private val incremental: Path get() = temp.resolve("incremental.db")
     private val full: Path get() = temp.resolve("full.db")
 
-    private fun index(output: Path, incremental: Boolean) = Indexer().index(
-        IndexOptions(sources, output, compilationSchema = "HR", dictionary = Fixture.dictionary, threads = 4), incremental = incremental
-    )
+    /** Indexes the sources into [output]: what the run says of how it wrote the index. */
+    private fun index(output: Path, incremental: Boolean): String {
+        val phases = PhaseTimes()
+        Indexer().index(IndexOptions(sources, output, compilationSchema = "HR", dictionary = Fixture.dictionary, threads = 4), phases, incremental = incremental)
+        return phases.notes.singleOrNull { it.startsWith("Index: ") }.orEmpty()
+    }
 
     private fun edit(path: String, from: String, to: String) {
         val text = sources.resolve(path).readText()
@@ -60,6 +64,9 @@ class IncrementalAnswersTest {
         reverseEntityIds()
         index(incremental, true)
         val untouched = occurrencesOf("hr/views_lineage.sql")
+        // Open while the runs replace the index.
+        val open = AtlasIndex(incremental, sources)
+        assertThat(open.entity("db:HR.ADDED_CALLER").result).isNull()
         val steps = listOf(
             {
                 edit("hr/pack_process.pkb", "  procedure write_log(p_msg varchar2) is\n  begin\n", "  procedure write_log(p_msg varchar2) is\n  begin\n    null;\n\n")
@@ -76,15 +83,17 @@ class IncrementalAnswersTest {
         )
         for (step in steps) {
             step()
-            index(incremental, true)
+            assertThat(index(incremental, true)).startsWith("Index: updated")
             assertThat(occurrencesOf("hr/views_lineage.sql")).isEqualTo(untouched)
         }
         index(full, false)
         val keys = Fixture.query(incremental, "SELECT key FROM entity ORDER BY id")
         assertThat(keys).isNotEqualTo(keys.sorted()).hasSameSizeAs(Fixture.query(full, "SELECT key FROM entity"))
 
-        val answers = answers(incremental)
-        val expected = answers(full)
+        // An update adds the relations at the end of their table: no answer may follow the order they are in.
+        DriverManager.getConnection("jdbc:sqlite:$incremental").use { connection -> connection.createStatement().use { it.executeUpdate("UPDATE relation SET rowid = -rowid") } }
+        val answers = answers(incremental, open)
+        val expected = answers(full, AtlasIndex(full, sources))
         assertThat(answers.keys).isEqualTo(expected.keys).hasSizeGreaterThan(3000)
         assertThat(answers.filter { (asked, answer) -> expected[asked] != answer }.map { (asked, answer) -> "$asked\n  $answer\n  ${expected[asked]}" }).isEmpty()
         assertThat(answers.keys.count { "after=" in it }).isGreaterThan(100)
@@ -93,8 +102,8 @@ class IncrementalAnswersTest {
     private fun occurrencesOf(path: String) =
         Fixture.query(incremental, "SELECT o.id, o.unit_id, o.entity_id, o.statement_id, o.written FROM occurrence o JOIN source_file f ON f.id = o.file_id WHERE f.path = '$path'")
 
-    /** The answers of the API and of the tools served from [database], by what was asked, without the ids of rows. */
-    private fun answers(database: Path): Map<String, String> {
+    /** The answers of the API and of the tools served from [index], the one of [database], by what was asked, without the ids of rows. */
+    private fun answers(database: Path, index: AtlasIndex): Map<String, String> {
         val found = LinkedHashMap<String, String>()
         val entities = Fixture.query(database, "SELECT key, kind FROM entity WHERE external = 0 ORDER BY key").map { it.substringBefore('\t') to it.substringAfter('\t') }
         val columns = entities.filter { it.second == "COLUMN" }.map { it.first }
@@ -102,7 +111,7 @@ class IncrementalAnswersTest {
         val code = entities.filter { it.second !in setOf("COLUMN", "PARAMETER", "LOCAL_VARIABLE", "LOCAL_CONSTANT", "RECORD_FIELD", "ATTRIBUTE") }.map { it.first }
         val valued = Fixture.query(database, "SELECT DISTINCT e.key FROM entity e JOIN call_argument a ON a.parameter_entity_id = e.id ORDER BY e.key") + columns
         val files = Fixture.query(database, "SELECT path FROM source_file ORDER BY path")
-        mcp(AtlasIndex(database, sources)) { client ->
+        mcp(index) { client ->
             suspend fun ask(path: String, vararg parameters: Pair<String, String>): JsonObject {
                 val response = client(this, path, parameters.toList())
                 val asked = "$path ${parameters.toList()}"

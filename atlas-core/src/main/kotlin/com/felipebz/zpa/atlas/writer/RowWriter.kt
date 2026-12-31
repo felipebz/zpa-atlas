@@ -5,7 +5,6 @@
 
 package com.felipebz.zpa.atlas.writer
 
-import com.felipebz.zpa.atlas.model.SourceSpan
 import java.sql.Connection
 import java.sql.PreparedStatement
 import java.util.concurrent.ArrayBlockingQueue
@@ -32,45 +31,16 @@ private const val BATCHES = 3
  * [finish]), and the rows after it are not written. [close] without [finish] (the caller failed) drops what is left,
  * and returns once the thread has ended.
  */
-internal class RowWriter(private val connection: Connection, name: String) : AutoCloseable {
-    /** The statement of one SQL, as the caller fills it: its parameters keep their values from one row to the next. */
-    inner class Insert internal constructor(internal val sql: String, internal val id: Int) : AutoCloseable {
-        internal val width = sql.count { it == '?' }
-        private val row = arrayOfNulls<Any>(width)
-
-        fun setLong(index: Int, value: Long) {
-            row[index - 1] = value
-        }
-
-        fun setInt(index: Int, value: Int) {
-            row[index - 1] = value
-        }
-
-        fun setString(index: Int, value: String) {
-            row[index - 1] = value
-        }
-
-        fun setNull(index: Int) {
-            row[index - 1] = null
-        }
-
-        fun setNullableString(index: Int, value: String?) {
-            row[index - 1] = value
-        }
-
-        fun setNullableLong(index: Int, value: Long?) {
-            row[index - 1] = value
-        }
-
-        fun setSpan(index: Int, span: SourceSpan) {
-            setInt(index, span.startLine)
-            setInt(index + 1, span.startCol)
-            setInt(index + 2, span.endLine)
-            setInt(index + 3, span.endCol)
-        }
-
+internal class RowWriter(private val connection: Connection, name: String) : RowSink, AutoCloseable {
+    /** A statement whose rows this writer executes, those of the statements made first before the others' in a batch. */
+    inner class Insert internal constructor(sql: String, internal val id: Int) : RowInsert(sql) {
         /** Adds the row the parameters hold to the pending rows. */
-        fun add() {
+        override fun add() {
+            current.add(this, row)
+        }
+
+        /** Adds [row], the values of its parameters. */
+        fun add(row: Array<Any?>) {
             current.add(this, row)
         }
 
@@ -160,10 +130,10 @@ internal class RowWriter(private val connection: Connection, name: String) : Aut
         }
     }
 
-    fun insert(sql: String): Insert = Insert(sql, inserts++)
+    override fun insert(sql: String): Insert = Insert(sql, inserts++)
 
     /** Hands the pending rows over once there are enough of them. */
-    fun flushIfFull() {
+    override fun flushIfFull() {
         if (current.count >= FLUSH_ROWS) handOver()
     }
 

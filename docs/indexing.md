@@ -92,6 +92,12 @@ keeps the text index of the sources (`<index file>.text`, with its `.text.manife
 the files that changed. The index it writes answers as a full run's, in the same order: only the ids of the rows, and the
 `nextAfter` that names one, may differ. A file that did not change keeps the ids of its rows, and an entity its id, from
 the index the run replaces; now and then, where many files were added in one place, a few files around them get new ones.
+
+The run updates a copy of the index, writing only what differs, and the copy then replaces it: a run that is stopped
+leaves the index as it was, and a server open on it keeps answering. There must be room beside the index for the copy.
+When much of the index changes, or the one there was not written by an incremental run of the same format, the index is
+written whole instead; `--phase-times` says which. To have it written whole, delete the index file.
+
 A run that reads no file again, with no file added or removed, leaves the cache as it was: its line ends with
 `the facts cache is kept as it was`.
 

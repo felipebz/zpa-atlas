@@ -12,9 +12,11 @@ import com.felipebz.zpa.atlas.forms.FormsModuleReaders
 import com.felipebz.zpa.atlas.model.CoverageFact
 import com.felipebz.zpa.atlas.writer.AtlasWriter
 import com.felipebz.zpa.atlas.writer.FileSlots
+import com.felipebz.zpa.atlas.writer.IndexInput
 import com.felipebz.zpa.atlas.writer.ReplacedIndex
 import com.felipebz.zpa.atlas.writer.RunInfo
 import com.felipebz.zpa.atlas.writer.SourceTextIndex
+import com.felipebz.zpa.atlas.writer.WritingSteps
 import com.felipebz.zpa.squid.AstScanner
 import java.nio.file.Path
 import java.time.Instant
@@ -98,9 +100,8 @@ class Indexer internal constructor(
     /**
      * Indexes [options]; with [phases], it records where the time goes, and the index is the same. With [incremental],
      * it walks only the files a change can affect (see [IncrementalRule]), takes the other files' facts from the facts
-     * cache beside the index, and writes that cache; the index is the one a full run writes, but
-     * for the ids: its files and entities keep those they have in the index it replaces ([ReplacedIndex]). [read] gives the sources
-     * when the caller read them first ([readSources], the caller closes it); else they are read here.
+     * cache beside the index, and writes that cache; it updates the index there with what differs, and the index is
+     * the one a full run writes, but for the ids: its files and entities keep those they have ([ReplacedIndex]). [read] gives the sources when the caller read them first ([readSources], the caller closes it); else they are read here.
      */
     fun index(
         options: IndexOptions, phases: PhaseTimes? = null, incremental: Boolean = false, read: ReadSources? = null
@@ -143,26 +144,21 @@ class Indexer internal constructor(
         val placesResult = ColumnPlaces.of(facts, globalEntities, dictionaryFacts.resolved, options.dictionary, options.nlsLengthSemantics)
 
         val texts = read.texts
-        val phase: (String) -> Unit = { phases?.start(it) }
         // The cache is written while the index is: neither reads what the other writes.
         val saving = run?.save(facts)?.let { save ->
             val step = progress?.beside("facts cache", "writing the facts of ${facts.size} files for the next run, beside the index")
             save.whenComplete { _, failure -> step?.end(if (failure == null) "written" else "not written") }
         }
-        var finishedAt = ""
+        val runInfo = runInfo(options, read)
+        val input = IndexInput(
+            runInfo, facts, texts::get, globalEntities, globalRelations, globalCoverage, dictionaryFacts.declaredTexts, dictionaryFacts.keys, placesResult,
+            // The cache keeps the calls of modules as the walks wrote them: which modules the run has is checked on every run.
+            { file -> FormsReferences.resolveModules(file, placesResult.modules) }, options.threads
+        )
+        val steps = WritingSteps({ phases?.start(it) }, { phases?.notes?.add(it) }, progress)
         try {
-            AtlasWriter.writeAtomically(options.output, textIndex, phase, progress) { writer ->
-                writer.write(
-                    runInfo(options, read).also { finishedAt = it.finishedAt },
-                    // The cache keeps the calls of modules as the walks wrote them: which modules the run has is checked on every run.
-                    facts, globalEntities, globalRelations, globalCoverage, texts::get,
-                    { file -> FormsReferences.resolveModules(file, placesResult.modules) }, phase,
-                    dictionaryDeclaredTexts = dictionaryFacts.declaredTexts, keys = dictionaryFacts.keys, places = placesResult,
-                    note = { phases?.notes?.add(it) },
-                    progress = progress,
-                    replaced = if (incremental) ReplacedIndex.of(options.output.toAbsolutePath(), slots) else null
-                )
-            }
+            if (incremental) ReplacedIndex.of(options.output.toAbsolutePath(), slots).use { AtlasWriter.writeChanges(options.output, input, textIndex, it, steps) }
+            else AtlasWriter.write(options.output, input, textIndex, steps)
         } catch (e: Throwable) {
             runCatching { saving?.join() }
             throw e
@@ -186,7 +182,7 @@ class Indexer internal constructor(
         val finished = System.nanoTime()
         return IndexSummary(
             sources.size, failedFiles, (parsed - started) / 1_000_000, (finished - parsed) / 1_000_000, (finished - started) / 1_000_000, run?.report, read.outsideRoot,
-            read.startedAt.toString(), finishedAt
+            read.startedAt.toString(), runInfo.finishedAt
         )
         } finally {
             facts.close()

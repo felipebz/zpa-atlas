@@ -19,7 +19,8 @@ import java.util.*
  * acquisition time at the end of `run.metadata_origin` (`… at <instant>`) is ignored: they differ between any two runs.
  *
  * The tables the full-text index of the lines is kept in hold ids and are laid out by the runs before: the lines are
- * compared as `source_line`, and what the index finds by its terms, each with the lines that have it and how often.
+ * compared as `source_line`, and what the index finds by its terms, each with the lines that have it and how often. The
+ * checksums incremental runs keep of the files (`file_checksum`) are of rows with ids: they are not compared.
  */
 object SameRows {
     private val SKIPPED = mapOf("run" to setOf("started_at", "finished_at"), COVERAGE to setOf("id"))
@@ -141,7 +142,7 @@ object SameRows {
     }
 
     private fun tables(connection: Connection): List<String> = connection.createStatement().use { statement ->
-        statement.executeQuery("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").use { rs ->
+        statement.executeQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'file_checksum' ORDER BY name").use { rs ->
             buildList { while (rs.next()) add(rs.getString(1)) }
         }
     }

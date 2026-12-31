@@ -36,9 +36,7 @@ class LargeFileRowsTest {
         val files = listOf(file("a.prc", 2), file("b.prc", block + 5), file("c.prc", 3))
         val db = temp.resolve("atlas.db")
         SourceTextIndex.start(db, files.map { it.path }, { "text" }).use { text ->
-            AtlasWriter.writeAtomically(db, text) { writer ->
-                writer.write(RunInfo("1", "1", "/src", "auto", null, "SHOP", startedAt = "", finishedAt = ""), ListFacts(files), emptyList(), emptyList(), emptyList(), { "text" })
-            }
+            AtlasWriter.write(db, IndexInput(RunInfo("1", "1", "/src", "auto", null, "SHOP", startedAt = "", finishedAt = ""), ListFacts(files), { "text" }), text)
         }
         val gap = 1024L
         assertThat(

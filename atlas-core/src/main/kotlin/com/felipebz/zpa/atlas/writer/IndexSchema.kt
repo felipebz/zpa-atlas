@@ -476,6 +476,13 @@ internal fun tableDdl(): List<String> = listOf(
 ).map { it.trimIndent() }
 
 /**
+ * What an incremental run compares its files with ([FileChecksums]), one row per file. Only the index of an incremental
+ * run has it, and no reader reads it: it is no part of the schema readers know.
+ */
+internal const val FILE_CHECKSUM_DDL =
+    "CREATE TABLE file_checksum (file_id INTEGER PRIMARY KEY, rows TEXT NOT NULL, text TEXT NOT NULL, containers TEXT NOT NULL, row_count INTEGER NOT NULL, line_count INTEGER NOT NULL)"
+
+/**
  * The text of every file, one row per line, for a search of any piece of text (trigram tokens, case folded). The
  * rowids follow the files in path order and their lines in order, with gaps, and may differ between two indexes of the
  * same sources ([FileSlots]); a line shorter than a trigram has no row.
@@ -501,7 +508,7 @@ internal val SOURCE_LINE_SETTINGS = listOf(
 
 /**
  * The settings of a connection that writes a new file, moved into place only once it is complete
- * ([AtlasWriter.writeAtomically], [SourceTextIndex]): a failed or killed run leaves the file behind, never half of it
+ * ([AtlasWriter], [SourceTextIndex]): a failed or killed run leaves the file behind, never half of it
  * under the index's name, so neither a rollback journal nor a sync on each commit protects anything. Temporary
  * storage (the sorts of `CREATE INDEX`) stays in memory, and the page cache is [WRITING_CACHE_KIB] KiB, outside the
  * heap: two such connections write at once, the index and its text index.
