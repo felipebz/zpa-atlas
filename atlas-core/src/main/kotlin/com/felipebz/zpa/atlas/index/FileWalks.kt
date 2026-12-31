@@ -45,6 +45,18 @@ internal class FileWalks(
         val snapshot: ProjectSnapshot?
     )
 
+    private fun readTypeMembers(scanner: AstScanner, database: List<Source>, typeMembers: ObjectTypeMembers) {
+        for (source in database) {
+            if (ObjectTypeMembers.MAY_SPECIFY_OBJECT.containsMatchIn(source.text)) {
+                scanner.scanFile(
+                    source,
+                    listOf(typeMembers.collector(source.relativePath, options.fileSchemas)),
+                    source.relativePath
+                )
+            }
+        }
+    }
+
     /**
      * Prepares the project, reads the object types' members and walks the files. Its own function, so that what only
      * the walks use (zpa's project analysis and scanner, the run's declaration catalog) is let go once they end: the
@@ -88,15 +100,7 @@ internal class FileWalks(
         val typeMembers = ObjectTypeMembers()
         phases?.start(PhaseTimes.TYPE_MEMBERS)
         progress?.start("object types", "reading the members of the object types")
-        for (source in database) {
-            if (ObjectTypeMembers.MAY_SPECIFY_OBJECT.containsMatchIn(source.text)) {
-                scanner.scanFile(
-                    source,
-                    listOf(typeMembers.collector(source.relativePath, options.fileSchemas)),
-                    source.relativePath
-                )
-            }
-        }
+        readTypeMembers(scanner, database, typeMembers)
         val hashes = sources.associate { it.relativePath to it.sha256 }
         val store = StoredFacts.create(options.output)
         val run = if (!incremental) null else {

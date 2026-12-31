@@ -98,90 +98,123 @@ internal class PlSqlNames(
             state.valueOccurrence(spanOf(callee), writtenText(callee), context, statementId, Status.RESOLVED, key, null, emptyList(), roles.valueRoles(callee, segments))
             return
         }
-        val arguments = actuals.map { argument ->
-            val children = argument.children
-            val named = children.size >= 3 && children[1].tokenValue == "=>"
-            Triple(if (named) children[0].tokenOriginalValue else null, if (named) children.last() else argument, argument)
-        }
+        namedCall(WrittenCall(callee, segments, kind, actuals.map(::labelAndExpression), context, statementId), methodColumn)
+    }
+
+    /** A call whose callee is a plain name; [arguments] are the label (named notation) and the expression of each actual. */
+    private class WrittenCall(
+        val callee: AstNode, val segments: List<String>, val kind: ProjectCallKind, val arguments: List<Pair<String?, AstNode>>,
+        val context: Context, val statementId: Int?
+    ) {
         val written = arguments.map { WrittenArgument(it.first) }
-        val own = OwnCall(callee, segments, kind, written, context) {
-            arguments.map { ActualKind.of(it.second, ExpressionValues.of(it.second, context::hasHoles).kind, valueCategory) }
+    }
+
+    /** What the file had when a name began to be read: a name resolved may add external entities a later reading takes back. */
+    private inner class Mark {
+        private val entities = state.entities.size
+        private val relations = state.relations.size
+
+        fun rollBack() = state.rollBack(entities, relations)
+
+        /** Takes back only what was added before [end]. */
+        fun rollBackTo(end: Mark) = state.rollBack(entities, relations, end.entities, end.relations)
+    }
+
+    private fun namedCall(call: WrittenCall, methodColumn: ((AstNode, List<String>) -> Boolean)?) {
+        val context = call.context
+        val own = OwnCall(call.callee, call.segments, call.kind, call.written, context) {
+            call.arguments.map { ActualKind.of(it.second, ExpressionValues.of(it.second, context::hasHoles).kind, valueCategory) }
         }
-        // A name resolved below may add external entities; a method of an SQL value takes them back.
-        val entityMark = state.entities.size
-        val relationMark = state.relations.size
-        // Resolve `self.m(...)` before testing whether the first segment is a parameter.
-        val evidence by lazy(LazyThreadSafetyMode.NONE) { callEvidence(callee) }
+        // A method of an SQL value takes back the external entities its name added.
+        val mark = Mark()
+        val evidence = callEvidence(call.callee)
         val method = (evidence.binding as? CallBinding.Method)?.resolution
-        val valueMethod = method?.receiver == ProjectMethodCallResolution.Receiver.VALUE
+        // Resolve `self.m(...)` before testing whether the first segment is a parameter.
         val selfCall = if (method == null) own.throughSelf() else null
-        val declaration = bound.declarations.first(callee, evidence.binding, context)
-        val resolved = when {
-            method != null && !valueMethod -> nested.method(method)
-            selfCall != null -> selfCall
-            // A type of the package specification is a constructor; local values, cursors and types are not calls, a
-            // variable or cursor of the package specification (in its own file) is a member.
-            declaration?.local == true && declaration.kind in NOT_CALLABLE -> return
-            declaration?.local == true && declaration.subprogram -> own.outcome()
-            // In a Forms module, after the code's own declarations: its program units, then the Forms built-ins (nothing).
-            forms != null && formsCall(forms, callee, segments, arguments.map { it.first to it.second }, context, statementId) -> return
-            else -> calls.resolve(segments, kind, written, context.schema, context.enclosingPackage, evidence = evidence)
-        }
-        if (valueMethod && resolved !is CallOutcome.Value) {
-            state.rollBack(entityMark, relationMark)
+        val declaration = bound.declarations.first(call.callee, evidence.binding, context)
+        val resolved = selfCall ?: resolvedCall(call, own, declaration, evidence) ?: return
+        if (method?.receiver == ProjectMethodCallResolution.Receiver.VALUE && resolved !is CallOutcome.Value) {
+            mark.rollBack()
             return
         }
-        var outcome = resolved
-        if (method == null && isExternalGuess(outcome)) {
-            when (ownNames.ownName(callee, segments, context)) {
-                OwnName.VALUE -> {
-                    state.rollBack(entityMark, relationMark)
-                    return
-                }
-                OwnName.SUBPROGRAM -> {
-                    state.rollBack(entityMark, relationMark)
-                    outcome = own.outcome()
-                }
-                null -> own.static()?.let {
-                    state.rollBack(entityMark, relationMark)
-                    outcome = it
-                }
-            }
-        }
+        val outcome = (if (method == null) unlessOwn(call, own, resolved, mark) else resolved) ?: return
         if (outcome is CallOutcome.Value) {
-            // `pkg.g_tab(i)`, `pkg.g_tab.exists(i)`, `pkg.g_tab.delete`, `pkg.c_pending(1)`: a package member; in SQL,
-            // not when the first segment is a qualifier of the statement.
-            if (statementId != null && scopes.isSqlQualified(callee, segments)) return
-            state.valueOccurrence(spanOf(callee), writtenText(callee), context, statementId, outcome.status, outcome.entityKey, outcome.reason,
-                outcome.candidateKeys, roles.memberRoles(callee, segments, outcome.kind))
+            memberValue(call, outcome)
             return
         }
         if (outcome !is CallOutcome.Call || (method == null && declaration?.kind in VALUE_OR_CURSOR)) return
-        // In SQL, `alias.col.method()`, `alias.method()` or `schema.t.col.method()` whose qualifier names a source of the
-        // statement is a method of a column or row value: no call, no entity, the column read. A call the project knows
-        // still wins: Oracle runs `pk.f()` even with an alias `pk`.
-        if (method == null && methodColumn != null && segments.size >= 2 && outcome.status == Status.UNRESOLVED) {
-            val resolvedEntities = state.entities.size
-            val resolvedRelations = state.relations.size
-            if (methodColumn(callee, segments)) {
-                // Only what the call resolution added; the column read's own entities stay.
-                state.rollBack(entityMark, relationMark, resolvedEntities, resolvedRelations)
-                return
-            }
+        if (method == null && methodColumn != null && isColumnMethod(call, outcome, mark, methodColumn)) return
+        recordCall(call, outcome)
+    }
+
+    /** What the call reaches; null for a name that is no call, or one a Forms module already recorded. */
+    private fun resolvedCall(call: WrittenCall, own: OwnCall, declaration: FileDeclaration?, evidence: CallEvidence): CallOutcome? {
+        val method = (evidence.binding as? CallBinding.Method)?.resolution
+        return when {
+            method != null && method.receiver != ProjectMethodCallResolution.Receiver.VALUE -> nested.method(method)
+            // A type of the package specification is a constructor; local values, cursors and types are not calls, a
+            // variable or cursor of the package specification (in its own file) is a member.
+            declaration?.local == true && declaration.kind in NOT_CALLABLE -> null
+            declaration?.local == true && declaration.subprogram -> own.outcome()
+            // In a Forms module, after the code's own declarations: its program units, then the Forms built-ins (nothing).
+            forms != null && formsCall(forms, call.callee, call.segments, call.arguments, call.context, call.statementId) -> null
+            else -> calls.resolve(call.segments, call.kind, call.written, call.context.schema, call.context.enclosingPackage, evidence = evidence)
         }
-        if (outcome.status == Status.RESOLVED) {
-            arguments.forEachIndexed { index, (_, expression, _) -> outcome.modes[index + 1]?.let { state.argumentModes[expression] = it } }
+    }
+
+    /** [resolved], or the code's own subprogram when it is only a guess of the project; null when the name is the code's own value. */
+    private fun unlessOwn(call: WrittenCall, own: OwnCall, resolved: CallOutcome, mark: Mark): CallOutcome? {
+        if (!isExternalGuess(resolved)) return resolved
+        val outcome = when (ownNames.ownName(call.callee, call.segments, call.context)) {
+            OwnName.VALUE -> null
+            OwnName.SUBPROGRAM -> own.outcome()
+            null -> own.static() ?: return resolved
         }
-        val argumentFacts = arguments.mapIndexed { index, (label, expression, _) ->
+        mark.rollBack()
+        return outcome
+    }
+
+    /**
+     * `pkg.g_tab(i)`, `pkg.g_tab.exists(i)`, `pkg.g_tab.delete`, `pkg.c_pending(1)`: a package member; in SQL, not when
+     * the first segment is a qualifier of the statement.
+     */
+    private fun memberValue(call: WrittenCall, outcome: CallOutcome.Value) {
+        val callee = call.callee
+        if (call.statementId != null && scopes.isSqlQualified(callee, call.segments)) return
+        state.valueOccurrence(spanOf(callee), writtenText(callee), call.context, call.statementId, outcome.status, outcome.entityKey, outcome.reason,
+            outcome.candidateKeys, roles.memberRoles(callee, call.segments, outcome.kind))
+    }
+
+    /**
+     * In SQL, `alias.col.method()`, `alias.method()` or `schema.t.col.method()` whose qualifier names a source of the
+     * statement is a method of a column or row value: no call, no entity, the column read. A call the project knows
+     * still wins: Oracle runs `pk.f()` even with an alias `pk`.
+     */
+    private fun isColumnMethod(call: WrittenCall, outcome: CallOutcome.Call, mark: Mark, methodColumn: (AstNode, List<String>) -> Boolean): Boolean {
+        if (call.segments.size < 2 || outcome.status != Status.UNRESOLVED) return false
+        val resolved = Mark()
+        if (!methodColumn(call.callee, call.segments)) return false
+        // Only what the call resolution added; the column read's own entities stay.
+        mark.rollBackTo(resolved)
+        return true
+    }
+
+    private fun recordCall(call: WrittenCall, outcome: CallOutcome.Call) {
+        val context = call.context
+        val resolved = outcome.status == Status.RESOLVED
+        if (resolved) {
+            call.arguments.forEachIndexed { index, (_, expression) -> outcome.modes[index + 1]?.let { state.argumentModes[expression] = it } }
+        }
+        val argumentFacts = call.arguments.mapIndexed { index, (label, expression) ->
             val value = ExpressionValues.of(expression, context::hasHoles)
             state.nameValue(expression, value, context)
             CallArgumentFact(index + 1, label?.let { normalizeIdentifier(it) },
-                if (outcome.status == Status.RESOLVED) outcome.bindings[index + 1] else null, spanOf(expression), value.kind, value.value)
+                if (resolved) outcome.bindings[index + 1] else null, spanOf(expression), value.kind, value.value)
         }
         // A name the project does not have that is Oracle's own says so: no code of the sources is missing there.
         val reason = if (outcome.status == Status.UNRESOLVED && outcome.reason == Reason.NOT_IN_PROJECT.name &&
-            OracleBuiltins.isOracleOwn(segments.map { normalizeIdentifier(it) })) Reason.ORACLE_BUILT_IN.name else outcome.reason
-        state.occurrences += OccurrenceFact(context.unitIndex, context.container, statementId, spanOf(callee), writtenText(callee), outcome.entityKey,
+            OracleBuiltins.isOracleOwn(call.segments.map { normalizeIdentifier(it) })) Reason.ORACLE_BUILT_IN.name else outcome.reason
+        state.occurrences += OccurrenceFact(context.unitIndex, context.container, call.statementId, spanOf(call.callee), writtenText(call.callee), outcome.entityKey,
             setOf(Role.CALL), status(outcome.status, context.partial), context.origin, reason, outcome.candidateKeys, argumentFacts)
     }
 
@@ -215,94 +248,123 @@ internal class PlSqlNames(
         val attribute = name.type == PlSqlGrammar.MEMBER_EXPRESSION && name.hasDirectChildren(PlSqlPunctuator.MOD)
         val parts = if (attribute) name.children.takeWhile { it.type != PlSqlPunctuator.MOD } else listOf(name)
         val segments = (if (attribute) attributeName(name, parts) else nameSegments(name)) ?: return
-        val span = spanOf(parts.first(), parts.last())
-        val text = parts.joinToString("") { writtenText(it) }
         if (!attribute) fields.chain(name, segments, context, statementId)
-        if (!attribute && name.type == PlSqlGrammar.MEMBER_EXPRESSION && segments.size in 2..3 && normalizeIdentifier(segments.last()) in PSEUDOCOLUMNS) {
+        if (!attribute && isSequencePseudocolumn(name, segments)) {
             sequenceNames.sequenceReference(name, segments, context, statementId)
             return
         }
         if (sql && (segments.size == 1 || scopes.isSqlQualified(name, segments))) return
-        // A body global or a parameter, as zpa binds it; in SQL the caller already let a column take the name first.
-        if (!attribute) bound.of(name, context)?.let { key ->
-            state.valueOccurrence(span, text, context, statementId, Status.RESOLVED, key, null, emptyList(), roles.valueRoles(name, segments))
-            return
-        }
+        val read = ValueName(name, parts, segments, attribute, context, statementId)
+        if (!boundValue(read)) unboundValue(read, missingMembers)
+    }
+
+    private fun isSequencePseudocolumn(name: AstNode, segments: List<String>): Boolean =
+        name.type == PlSqlGrammar.MEMBER_EXPRESSION && segments.size in 2..3 && normalizeIdentifier(segments.last()) in PSEUDOCOLUMNS
+
+    /** A name read as a value: [parts] and [segments] are what is before `%` for a cursor [attribute], else the whole [name]. */
+    private inner class ValueName(
+        val name: AstNode, val parts: List<AstNode>, val segments: List<String>, val attribute: Boolean, val context: Context, val statementId: Int?
+    ) {
+        val span = spanOf(parts.first(), parts.last())
+        val text = parts.joinToString("") { writtenText(it) }
+
+        fun value(status: Status, entityKey: String?, reason: String?, candidates: List<String>, roles: Set<Role>) =
+            state.valueOccurrence(span, text, context, statementId, status, entityKey, reason, candidates, roles)
+
+        fun call(outcome: CallOutcome.Call) = callOccurrence(name, context, statementId, outcome)
+    }
+
+    /** Records a body global or a parameter, as zpa binds it; false when the name is neither. */
+    private fun boundValue(read: ValueName): Boolean {
         // `p_cursor%notfound`: a cursor attribute reads the cursor variable before `%` (`%TYPE` never comes here).
-        if (attribute) bound.ofSegments(parts, context)?.let { key ->
-            state.valueOccurrence(span, text, context, statementId, Status.RESOLVED, key, null, emptyList(), setOf(Role.READ))
-            return
-        }
-        val binding = if (attribute) null else callEvidence(name).binding
+        // In SQL the caller already let a column take the name first.
+        val key = (if (read.attribute) bound.ofSegments(read.parts, read.context) else bound.of(read.name, read.context)) ?: return false
+        read.value(Status.RESOLVED, key, null, emptyList(), if (read.attribute) setOf(Role.READ) else roles.valueRoles(read.name, read.segments))
+        return true
+    }
+
+    /** A name that is no body global or parameter: a method, a local subprogram, a Forms module's own name, else the project's. */
+    private fun unboundValue(read: ValueName, missingMembers: Boolean) {
+        val name = read.name
+        val segments = read.segments
+        val context = read.context
+        val binding = if (read.attribute) null else callEvidence(name).binding
         val method = (binding as? CallBinding.Method)?.resolution
         if (method != null && method.receiver != ProjectMethodCallResolution.Receiver.VALUE) {
-            callOccurrence(name, context, statementId, nested.method(method))
+            read.call(nested.method(method))
             return
         }
         val declaration = bound.declarations.first(name, binding, context)
         if (declaration?.local == true && declaration.kind != NameDeclarationKind.OTHER) {
-            if (declaration.subprogram && segments.size == 1) callOccurrence(name, context, statementId, ownValue(name, segments, context).outcome())
+            if (declaration.subprogram && segments.size == 1) read.call(ownValue(name, segments, context).outcome())
             return
         }
-        if (forms != null) {
-            forms.own(name, segments)?.let { target ->
-                if (!target.known) {
-                    state.valueOccurrence(span, text, context, statementId, Status.UNRESOLVED, null, "UNKNOWN_MEMBER", emptyList(), setOf(Role.READ))
-                } else if (target.subprogram == true && !attribute) {
-                    callOccurrence(name, context, statementId, CallOutcome.Call(Status.RESOLVED, target.key, null))
-                } else {
-                    state.valueOccurrence(span, text, context, statementId, Status.RESOLVED, target.key, null, emptyList(),
-                        if (attribute) setOf(Role.READ) else roles.valueRoles(name, segments))
-                    target.member?.let { state.formsMembers[span] = it }
-                }
-                return
-            }
-            if (!attribute && forms.isBuiltIn(segments)) return
+        if (forms != null && formsValue(forms, read)) return
+        if (!isOwnBodyMember(segments, context)) projectValue(read, method, declaration, missingMembers)
+    }
+
+    /** Records a name of the Forms module's own; true for one, or for a Forms built-in, which gives nothing. */
+    private fun formsValue(forms: FormsNames, read: ValueName): Boolean {
+        val target = forms.own(read.name, read.segments) ?: return !read.attribute && forms.isBuiltIn(read.segments)
+        if (!target.known) {
+            read.value(Status.UNRESOLVED, null, "UNKNOWN_MEMBER", emptyList(), setOf(Role.READ))
+        } else if (target.subprogram == true && !read.attribute) {
+            read.call(CallOutcome.Call(Status.RESOLVED, target.key, null))
+        } else {
+            read.value(Status.RESOLVED, target.key, null, emptyList(), if (read.attribute) setOf(Role.READ) else roles.valueRoles(read.name, read.segments))
+            target.member?.let { state.formsMembers[read.span] = it }
         }
-        if (isOwnBodyMember(segments, context)) return
-        val packageName = context.enclosingPackage?.let { qualifiedName(it) }
+        return true
+    }
+
+    private fun projectValue(read: ValueName, method: ProjectMethodCallResolution?, declaration: FileDeclaration?, missingMembers: Boolean) {
+        val segments = read.segments
+        val packageName = read.context.enclosingPackage?.let { qualifiedName(it) }
         val valueReadable = segments.size >= 2 || (packageName != null && (declaration == null || declaration.specification))
         val callable = segments.size >= 2 || declaration == null || declaration.subprogram
-        val entityMark = state.entities.size
-        val relationMark = state.relations.size
+        val mark = Mark()
         // A name before `%` is never a call.
-        val value = segmentValues.segmentValue(segments, context, packageName, valueReadable, callable, callAllowed = !attribute)
-        if (mayBeOwn(value, context)) {
-            when (ownNames.ownName(name, segments, context)) {
-                OwnName.VALUE -> {
-                    state.rollBack(entityMark, relationMark)
-                    return
-                }
-                OwnName.SUBPROGRAM -> {
-                    state.rollBack(entityMark, relationMark)
-                    // Only a guess of the project's package was ever a call; a name nothing declares stays out.
-                    ownValueCall(name, segments, context, attribute, value is SegmentValue.Member)?.let { callOccurrence(name, context, statementId, it) }
-                    return
-                }
-                null -> ownValue(name, segments, context).takeUnless { attribute }?.static()?.let {
-                    state.rollBack(entityMark, relationMark)
-                    callOccurrence(name, context, statementId, it)
-                    return
-                }
-            }
-        }
+        val value = segmentValues.segmentValue(segments, read.context, packageName, valueReadable, callable, callAllowed = !read.attribute)
+        if (mayBeOwn(value, read.context) && isOwnValue(read, value, mark)) return
         when (value) {
-            is SegmentValue.Member -> state.valueOccurrence(span, text, context, statementId, value.status, value.entityKey, value.reason, value.candidates,
-                if (attribute || value.kind == null) setOf(Role.READ) else roles.memberRoles(name, segments, value.kind))
-            is SegmentValue.Call -> callOccurrence(name, context, statementId, method?.let(nested::method) ?: value.outcome)
-            // A member of a package no source declares, read or written as a value: a use of its external package,
-            // as a condition name is. A name zpa binds to a local declaration never comes here (it returned above); in
-            // SQL, a name whose first segment is a relation or alias anywhere in the statement is a column's, not a package's.
-            SegmentValue.NotInProject -> if (missingMembers && !attribute && (declaration == null || declaration.packageName) &&
-                !(statementId != null && scopes.isStatementQualifier(name, segments)) &&
-                // Where code only part-parses zpa binds no alias, record or parameter: only Oracle's packages are sure.
-                (!context.partial || OracleBuiltins.isOracleOwn(segments.map { normalizeIdentifier(it) }))) {
-                segmentValues.externalOwner(segments, context)?.let {
-                    state.missingMembers += OccurrenceFact(context.unitIndex, context.container, statementId, span, text, it,
-                        roles.valueRoles(name, segments), status(Status.UNRESOLVED, context.partial), context.origin, "NOT_IN_PROJECT")
-                }
-            }
+            is SegmentValue.Member -> read.value(value.status, value.entityKey, value.reason, value.candidates,
+                if (read.attribute || value.kind == null) setOf(Role.READ) else roles.memberRoles(read.name, segments, value.kind))
+            is SegmentValue.Call -> read.call(method?.let(nested::method) ?: value.outcome)
+            SegmentValue.NotInProject -> if (missingMembers) missingMember(read, declaration)
             null -> Unit
+        }
+    }
+
+    /** Whether the name is the code's own, whose call is recorded, instead of the project's [value], which is taken back. */
+    private fun isOwnValue(read: ValueName, value: SegmentValue?, mark: Mark): Boolean {
+        val name = read.name
+        val segments = read.segments
+        val context = read.context
+        val call = when (ownNames.ownName(name, segments, context)) {
+            OwnName.VALUE -> null
+            // Only a guess of the project's package was ever a call; a name nothing declares stays out.
+            OwnName.SUBPROGRAM -> ownValueCall(name, segments, context, read.attribute, value is SegmentValue.Member)
+            null -> ownValue(name, segments, context).takeUnless { read.attribute }?.static() ?: return false
+        }
+        mark.rollBack()
+        call?.let { read.call(it) }
+        return true
+    }
+
+    /**
+     * A member of a package no source declares, read or written as a value: a use of its external package, as a
+     * condition name is. A name zpa binds to a local declaration never comes here; in SQL, a name whose first segment is
+     * a relation or alias anywhere in the statement is a column's, not a package's.
+     */
+    private fun missingMember(read: ValueName, declaration: FileDeclaration?) {
+        val context = read.context
+        if (read.attribute || declaration?.packageName == false) return
+        if (read.statementId != null && scopes.isStatementQualifier(read.name, read.segments)) return
+        // Where code only part-parses zpa binds no alias, record or parameter: only Oracle's packages are sure.
+        if (context.partial && !OracleBuiltins.isOracleOwn(read.segments.map { normalizeIdentifier(it) })) return
+        segmentValues.externalOwner(read.segments, context)?.let {
+            state.missingMembers += OccurrenceFact(context.unitIndex, context.container, read.statementId, read.span, read.text, it,
+                roles.valueRoles(read.name, read.segments), status(Status.UNRESOLVED, context.partial), context.origin, "NOT_IN_PROJECT")
         }
     }
 
@@ -442,6 +504,12 @@ internal class PlSqlNames(
      */
     fun sequenceEntity(written: List<String>, schema: String?, followSynonym: Boolean): Pair<String, Status> =
         sequenceNames.sequenceEntity(written, schema, followSynonym)
+}
+
+private fun labelAndExpression(argument: AstNode): Pair<String?, AstNode> {
+    val children = argument.children
+    val named = children.size >= 3 && children[1].tokenValue == "=>"
+    return if (named) children[0].tokenOriginalValue to children.last() else null to argument
 }
 
 private val VALUE_OR_CURSOR = setOf(NameDeclarationKind.VARIABLE, NameDeclarationKind.CURSOR, NameDeclarationKind.LOOP_INDEX)

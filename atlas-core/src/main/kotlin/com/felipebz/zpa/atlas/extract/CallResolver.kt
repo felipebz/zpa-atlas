@@ -117,16 +117,35 @@ class CallResolver(
         withoutParentheses: Boolean = false,
         evidence: CallEvidence? = null
     ): CallOutcome =
-        valueOrConstructor(written, unitSchema, enclosingPackage, withoutParentheses)
-            ?: evidence?.let { decided(it, arguments) }
-            ?: structural(written, kind, arguments, unitSchema, enclosingPackage, withoutParentheses, null, evidence?.actualTypes.orEmpty())
+        CallSite(kind, arguments, unitSchema, enclosingPackage, withoutParentheses, evidence).let { site ->
+            valueOrConstructor(written, site)
+                ?: evidence?.let { decided(it, arguments) }
+                ?: structural(written, site, null)
+        }
+
+    /** What a call gives every step of its resolution, whichever name is looked up. */
+    private class CallSite(
+        val kind: ProjectCallKind,
+        val arguments: List<WrittenArgument>,
+        val unitSchema: String?,
+        val enclosingPackage: List<String>?,
+        val withoutParentheses: Boolean,
+        private val evidence: CallEvidence?
+    ) {
+        val packageName: ProjectQualifiedName? = enclosingPackage?.let { qualifiedName(it) }
+        val actualTypes: List<ProjectArgumentType> get() = evidence?.actualTypes.orEmpty()
+        val callArguments: ProjectCallArguments by lazy(LazyThreadSafetyMode.NONE) {
+            ProjectCallArguments.of(arguments.map { argument ->
+                argument.label?.let { ProjectCallArgument.named(ProjectIdentifier.fromSource(it)) } ?: ProjectCallArgument.positional()
+            })
+        }
+    }
 
     /** [written] as a package value, exception or cursor, or as a constructor; null when it is neither. */
-    private fun valueOrConstructor(written: List<String>, unitSchema: String?, enclosingPackage: List<String>?, withoutParentheses: Boolean): CallOutcome? {
-        val packageName = enclosingPackage?.let { ProjectQualifiedName.of(*it.toTypedArray()) }
-        values.packageMember(written, unitSchema, packageName)?.let { return CallOutcome.Value(it.kind, it.status, it.entityKey, it.reason, it.candidateKeys) }
-        constructorType(snapshots.of(unitSchema), written, packageName)?.let { type ->
-            if (!withoutParentheses || declaresParameterlessConstructor(type)) return constructor(type) ?: CallOutcome.NotACall
+    private fun valueOrConstructor(written: List<String>, site: CallSite): CallOutcome? {
+        values.packageMember(written, site.unitSchema, site.packageName)?.let { return CallOutcome.Value(it.kind, it.status, it.entityKey, it.reason, it.candidateKeys) }
+        constructorType(snapshots.of(site.unitSchema), written, site.packageName)?.let { type ->
+            if (!site.withoutParentheses || declaresParameterlessConstructor(type)) return constructor(type) ?: CallOutcome.NotACall
         }
         return null
     }
@@ -137,72 +156,47 @@ class CallResolver(
      *
      * @param synonymTarget the object [written] was rewritten to, a synonym target or an own object the project lacks
      */
-    private fun structural(
-        written: List<String>,
-        kind: ProjectCallKind,
-        arguments: List<WrittenArgument>,
-        unitSchema: String?,
-        enclosingPackage: List<String>?,
-        withoutParentheses: Boolean,
-        synonymTarget: NameTarget?,
-        actualTypes: List<ProjectArgumentType>
-    ): CallOutcome {
-        val snapshot = snapshots.of(unitSchema)
-        val packageName = enclosingPackage?.let { ProjectQualifiedName.of(*it.toTypedArray()) }
-        val callArguments = ProjectCallArguments.of(arguments.map { argument ->
-            argument.label?.let { ProjectCallArgument.named(ProjectIdentifier.fromSource(it)) } ?: ProjectCallArgument.positional()
-        })
-        if (enclosingPackage != null && packageName != null) {
-            enclosingPackageMember(snapshot, written, enclosingPackage, packageName, kind, callArguments, arguments, unitSchema, actualTypes)?.let { return it }
-        }
-        val resolution = snapshot.resolveCall(ProjectCallTarget.written(qualifiedName(written)), kind, callArguments)
+    private fun structural(written: List<String>, site: CallSite, synonymTarget: NameTarget?): CallOutcome {
+        val snapshot = snapshots.of(site.unitSchema)
+        enclosingPackageMember(snapshot, written, site)?.let { return it }
+        val resolution = snapshot.resolveCall(ProjectCallTarget.written(qualifiedName(written)), site.kind, site.callArguments)
         // zpa reads the target through the dictionary's synonyms: each hop it followed is one of the name's.
         synonyms.record(resolution.synonyms)
         if (resolution.status != ProjectCallResolution.Status.NOT_FOUND_IN_PROJECT &&
             resolution.status != ProjectCallResolution.Status.UNKNOWN_PACKAGE &&
             resolution.status != ProjectCallResolution.Status.SYNONYM_TARGET_NOT_IN_PROJECT) {
-            return map(resolution, unitSchema, actualTypes)
+            return map(resolution, site.unitSchema, site.actualTypes)
         }
         // A name the project does not know may be an object of the unit's schema the sources lack, or a synonym: a
         // one-segment call of a function, a procedure or a type (a constructor), or the owner of a member. The object
         // (a synonym's final target) is then resolved as if written, project first.
         val names = written.map { normalizeIdentifier(it) }
-        if (synonymTarget == null && !(withoutParentheses && names.size == 1)) {
+        if (synonymTarget == null && !(site.withoutParentheses && names.size == 1)) {
             val targetTypes = if (names.size == 1) SynonymResolver.CALLABLES else SynonymResolver.PACKAGES_AND_TYPES
-            synonyms.follow(names[0], unitSchema, targetTypes)?.let { target ->
+            synonyms.follow(names[0], site.unitSchema, targetTypes)?.let { target ->
                 val rewritten = SynonymResolver.written(target, names.drop(1))
-                return valueOrConstructor(rewritten, unitSchema, enclosingPackage, withoutParentheses)
-                    ?: structural(rewritten, kind, arguments, unitSchema, enclosingPackage, withoutParentheses, target, actualTypes)
+                return valueOrConstructor(rewritten, site) ?: structural(rewritten, site, target)
             }
         }
-        if (withoutParentheses) {
+        if (site.withoutParentheses) {
             return synonymTarget?.let { externalOwner(it) }?.let { CallOutcome.ExternalMember(it) }
                 ?: CallOutcome.Call(Status.UNRESOLVED, null, "NOT_IN_PROJECT")
         }
-        return notInProject(names, kind, unitSchema, synonymTarget)
+        return notInProject(names, site.kind, site.unitSchema, synonymTarget)
     }
 
     /**
-     * A member of the enclosing package [packageName]: the name, one segment or qualified with the package's own name,
+     * A member of the enclosing package: the name, one segment or qualified with the package's own name,
      * when the package declares it; null otherwise.
      */
-    private fun enclosingPackageMember(
-        snapshot: ProjectSnapshot,
-        names: List<String>,
-        enclosingPackage: List<String>,
-        packageName: ProjectQualifiedName,
-        kind: ProjectCallKind,
-        callArguments: ProjectCallArguments,
-        arguments: List<WrittenArgument>,
-        unitSchema: String?,
-        actualTypes: List<ProjectArgumentType>
-    ): CallOutcome? {
-        if (names.size != 1 && !(names.size == 2 && normalizeIdentifier(names[0]) == normalizeIdentifier(enclosingPackage.last()))) return null
+    private fun enclosingPackageMember(snapshot: ProjectSnapshot, names: List<String>, site: CallSite): CallOutcome? {
+        val packageName = site.packageName ?: return null
+        if (names.size != 1 && !(names.size == 2 && normalizeIdentifier(names[0]) == normalizeIdentifier(site.enclosingPackage!!.last()))) return null
         val member = ProjectIdentifier.fromSource(names.last())
         val inventory = snapshot.findPackageSubprograms(packageName, member).declarations
         if (inventory.isEmpty()) return null
-        val resolution = snapshot.resolveCall(ProjectCallTarget.packageMember(packageName, member), kind, callArguments)
-        return packageMember(inventory, resolution, arguments, unitSchema, actualTypes)
+        val resolution = snapshot.resolveCall(ProjectCallTarget.packageMember(packageName, member), site.kind, site.callArguments)
+        return packageMember(inventory, resolution, site.arguments, site.unitSchema, site.actualTypes)
     }
 
     /**

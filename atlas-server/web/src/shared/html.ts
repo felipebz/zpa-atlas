@@ -70,14 +70,15 @@ export function codeBreaksHtml(text: string) {
   const digit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
   let html = "";
   let inLiteral = false;
-  for (let i = 0; i < text.length; i++) {
+  let i = 0;
+  while (i < text.length) {
     const c = text[i];
     const previous = text[i - 1];
     if (!inLiteral && c === "-" && digit(text[i + 1]) && !(previous !== undefined && /[\w)]/.test(previous))) {
       let end = i + 1;
       while (end < text.length && (digit(text[end]) || text[end] === ".")) end++;
       html += `<span class="nobr">${esc(text.slice(i, end))}</span>`;
-      i = end - 1;
+      i = end;
       continue;
     }
     html += esc(c);
@@ -86,6 +87,7 @@ export function codeBreaksHtml(text: string) {
     const inNumber = c === "." && digit(previous) && digit(next);
     const startsNumber = next === "-" && digit(text[i + 2]);
     if (!inLiteral && !inNumber && breakAfter.includes(c) && next !== undefined && next.trim() !== "" && (!breakAfter.includes(next) || startsNumber)) html += "<wbr>";
+    i++;
   }
   return html;
 }

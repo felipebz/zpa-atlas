@@ -210,18 +210,22 @@ internal class RowWriter(private val connection: Connection, name: String) : Row
                 is Action -> attempt { next.run(connection) }
                 is Barrier -> next.reached.countDown()
                 Stop -> {
-                    for (statement in statements.values) {
-                        try {
-                            statement.close()
-                        } catch (e: Throwable) {
-                            if (failure == null && !aborted) failure = e
-                        }
-                    }
-                    statements.clear()
+                    closeStatements()
                     return
                 }
             }
         }
+    }
+
+    private fun closeStatements() {
+        for (statement in statements.values) {
+            try {
+                statement.close()
+            } catch (e: Throwable) {
+                if (failure == null && !aborted) failure = e
+            }
+        }
+        statements.clear()
     }
 
     private inline fun attempt(step: () -> Unit) {
