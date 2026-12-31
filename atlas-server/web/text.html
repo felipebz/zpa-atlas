@@ -14,10 +14,10 @@
       <div class="suggest" data-param="container" data-typed="containerName">
         <label class="label" for="within" data-i18n="query.container"></label>
         <div class="box">
-          <input type="text" id="within" name="within" data-i18n-placeholder="query.container.placeholder" role="combobox" aria-autocomplete="list" aria-expanded="false">
+          <input type="text" id="within" name="within" data-i18n-placeholder="query.container.placeholder" role="combobox" aria-autocomplete="list" aria-controls="within-suggestions" aria-expanded="false">
           <div class="picked" hidden><span class="pick-name"></span><span class="kind pick-kind"></span><button type="button" class="x" data-i18n-title="query.unpick">×</button></div>
         </div>
-        <ul class="suggestions" role="listbox" hidden></ul>
+        <ul class="suggestions" id="within-suggestions" role="listbox" hidden></ul>
       </div>
       <label class="label" for="path"><span data-i18n="text.path"></span>
         <input type="text" id="path" name="path" data-i18n-placeholder="text.path.placeholder"></label>

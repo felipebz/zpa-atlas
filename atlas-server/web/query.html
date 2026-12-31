@@ -12,20 +12,20 @@
       <div class="suggest" data-param="entity" data-typed="name">
         <label class="label" for="what" data-i18n="query.what"></label>
         <div class="box">
-          <input type="text" id="what" name="what" data-i18n-placeholder="query.what.placeholder" role="combobox" aria-autocomplete="list" aria-expanded="false">
+          <input type="text" id="what" name="what" data-i18n-placeholder="query.what.placeholder" role="combobox" aria-autocomplete="list" aria-controls="what-suggestions" aria-expanded="false">
           <div class="picked" hidden><span class="pick-name"></span><span class="kind pick-kind"></span><button type="button" class="x" data-i18n-title="query.unpick">×</button></div>
         </div>
-        <ul class="suggestions" role="listbox" hidden></ul>
+        <ul class="suggestions" id="what-suggestions" role="listbox" hidden></ul>
         <label class="check inside" hidden><input type="checkbox" name="inside"> <span data-i18n="query.inside"></span></label>
         <div class="kept" hidden><span class="chip"><span class="kept-text"></span> <button type="button" class="x" data-i18n-title="query.unpick">×</button></span></div>
       </div>
       <div class="suggest" data-param="container" data-typed="containerName">
         <label class="label" for="within" data-i18n="query.container"></label>
         <div class="box">
-          <input type="text" id="within" name="within" data-i18n-placeholder="query.container.placeholder" role="combobox" aria-autocomplete="list" aria-expanded="false">
+          <input type="text" id="within" name="within" data-i18n-placeholder="query.container.placeholder" role="combobox" aria-autocomplete="list" aria-controls="within-suggestions" aria-expanded="false">
           <div class="picked" hidden><span class="pick-name"></span><span class="kind pick-kind"></span><button type="button" class="x" data-i18n-title="query.unpick">×</button></div>
         </div>
-        <ul class="suggestions" role="listbox" hidden></ul>
+        <ul class="suggestions" id="within-suggestions" role="listbox" hidden></ul>
       </div>
       <div class="roles">
         <span class="label" data-i18n="query.roles"></span>
