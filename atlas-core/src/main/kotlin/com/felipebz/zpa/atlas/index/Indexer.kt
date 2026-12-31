@@ -120,14 +120,24 @@ class Indexer internal constructor(
         }
     }
 
+    /** As [index], again without the facts cache when a part of it a step needed turned out to be damaged. */
+    private fun index(
+        options: IndexOptions, phases: PhaseTimes?, incremental: Boolean, inputs: CompletableFuture<Map<String, String>>?, read: ReadSources
+    ): IndexSummary = try {
+        index(options, phases, incremental, inputs, read, null)
+    } catch (e: DamagedCacheException) {
+        FactsCache.delete(FactsCache.pathFor(options.output.toAbsolutePath()))
+        index(options, phases, incremental, inputs, read, "$FACTS_CACHE_UNUSABLE: ${e.message}")
+    }
+
     private fun index(
         options: IndexOptions, phases: PhaseTimes?, incremental: Boolean, inputs: CompletableFuture<Map<String, String>>?,
-        read: ReadSources
+        read: ReadSources, refused: String?
     ): IndexSummary {
         val sources = read.sources
         val textIndex = read.textIndex
         val started = read.started
-        val walked = FileWalks(options, phases, visitors, progress).walkSources(incremental, inputs, sources)
+        val walked = FileWalks(options, phases, visitors, progress).walkSources(incremental, inputs, sources, refused)
         val facts = walked.facts
         val run = walked.run
         try {
@@ -168,6 +178,11 @@ class Indexer internal constructor(
             progress?.start("keep", "keeping the text index for the next run")
             textIndex.keep()
         }
+        if (saving == null && run != null) {
+            phases?.start(PhaseTimes.WRITING_CACHE)
+            progress?.start("facts cache", "writing what changed in the facts cache")
+            run.update(facts)
+        }
         phases?.notes?.add(textIndex.timing())
         progress?.finish()
         if (saving != null) {
@@ -179,12 +194,16 @@ class Indexer internal constructor(
             }
         }
         phases?.stop()
+        if (run != null) phases?.notes?.add(
+            "Facts cache: ${facts.bundlesTaken} of ${facts.size} bundles read, ${facts.changed} written; the direct places of ${facts.placed} files decided again"
+        )
         val finished = System.nanoTime()
         return IndexSummary(
             sources.size, failedFiles, (parsed - started) / 1_000_000, (finished - parsed) / 1_000_000, (finished - started) / 1_000_000, run?.report, read.outsideRoot,
             read.startedAt.toString(), runInfo.finishedAt
         )
         } finally {
+            run?.close()
             facts.close()
         }
     }

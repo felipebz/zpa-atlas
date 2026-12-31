@@ -6,8 +6,11 @@
 package com.felipebz.zpa.atlas.writer
 
 import com.felipebz.zpa.atlas.index.ColumnPlaces
+import com.felipebz.zpa.atlas.extract.sha256
 import com.felipebz.zpa.atlas.index.FactsSource
+import com.felipebz.zpa.atlas.index.KeptIndex
 import com.felipebz.zpa.atlas.index.RunProgress
+import com.felipebz.zpa.atlas.index.hash64
 import com.felipebz.zpa.atlas.model.*
 
 /**
@@ -30,7 +33,7 @@ internal class IndexInput(
     val coverage: List<CoverageFact> = emptyList(),
     val declaredTexts: List<DeclaredTextFact> = emptyList(),
     val keys: List<KeyFact> = emptyList(),
-    val places: ColumnPlaces.Result = ColumnPlaces.Result(emptyMap(), emptyMap(), emptyMap(), emptySet()),
+    val places: ColumnPlaces.Result = ColumnPlaces.Result(emptyMap(), emptyMap(), { emptyMap() }, emptySet()) { "" },
     val resolve: (FileFacts) -> FileFacts = { it },
     val threads: Int = 1
 )
@@ -38,8 +41,11 @@ internal class IndexInput(
 /** Who follows the writing: [phase] is told each step as it starts, [progress] how far it got, and [note] what it did, at the end. */
 internal class WritingSteps(val phase: (String) -> Unit = {}, val note: (String) -> Unit = {}, val progress: RunProgress? = null)
 
-/** What the files of [input] say together: the entities, with their ids, and the rows that belong to the whole run. */
-internal class RunRows(val input: IndexInput, replaced: ReplacedIndex?) {
+/**
+ * What the files of [input] say together: the entities, with their ids, and the rows that belong to the whole run. With
+ * [compared], also what tells whether a file has the rows it had ([source]).
+ */
+internal class RunRows(val input: IndexInput, replaced: ReplacedIndex?, compared: Boolean = false) {
     /** The paths of the files, in the order of their slots. */
     val paths: List<String> = input.files.paths.sorted()
 
@@ -56,26 +62,55 @@ internal class RunRows(val input: IndexInput, replaced: ReplacedIndex?) {
     val ids: EntityIds
     val containers: LineContainers
 
+    /** The hashes of the entities each of [paths] declares; empty when not compared. */
+    private val declared = ArrayList<LongArray>()
+    private val moduleCalls = HashMap<String, List<String>>()
+
     init {
-        val facts = ArrayList(input.entities)
-        val mostRows = HashMap<String, Int>()
-        input.files.forEach { file ->
-            facts += file.entities
+        val containerKeys = HashSet<String>()
+        val subprograms = HashSet<String>()
+        val best = HashMap<String, EntityFact>()
+        fun take(fact: EntityFact) {
+            if (fact.kind in LineContainers.KINDS) containerKeys += fact.key
+            if (fact.kind == EntityKind.PROCEDURE || fact.kind == EntityKind.FUNCTION) subprograms += fact.key
+            best.merge(fact.key, fact) { known, other -> if (BEST.compare(other, known) < 0) other else known }
+        }
+        input.entities.forEach(::take)
+        val mostRows = ArrayList<Int>()
+        input.files.forEachOutline { file ->
+            file.entities.forEach(::take)
             relations += file.relations
             triggerEvents += file.triggerEvents
             declaredTexts += file.declaredTexts
             usesGaps += file.usesGaps
             membersGaps += file.membersGaps
-            mostRows[file.path] = FileRows.most(file, input.places)
+            mostRows += FileRows.most(file, input.places)
+            if (compared) {
+                declared += LongArray(file.declared.size) { hash64(file.declared[it].key) }
+                if (file.moduleCalls.isNotEmpty()) moduleCalls[file.path] = file.moduleCalls
+            }
         }
-        most = IntArray(paths.size) { mostRows.getValue(paths[it]) }
-        entities = facts.groupBy { it.key }.mapValues { (_, same) ->
-            same.minWith(compareBy<EntityFact>({ it.precedence }, { it.external }, { it.kind }, { it.display }, { it.parentKey ?: "" }))
-        }
+        most = mostRows.toIntArray()
+        entities = best
         ids = EntityIds.number(entities.keys.sorted(), replaced)
-        containers = LineContainers(
-            ids, facts.filter { it.kind in LineContainers.KINDS }.mapTo(HashSet()) { it.key },
-            facts.filter { it.kind == EntityKind.PROCEDURE || it.kind == EntityKind.FUNCTION }.mapTo(HashSet()) { it.key }
-        )
+        containers = LineContainers(ids, containerKeys, subprograms)
+    }
+
+    /**
+     * A checksum of all the rows of the file at [index] and the containers of its lines are made from, its text and the
+     * ids aside: its facts, its places, what the run makes of the entities it declares and of its calls, and the build
+     * that makes them. Null when the build cannot be told.
+     */
+    fun source(index: Int): String? {
+        val build = KeptIndex.BUILD ?: return null
+        val path = paths[index]
+        val roles = StringBuilder()
+        for (key in declared[index]) roles.append(containers.roleOf(key))
+        val missing = moduleCalls[path].orEmpty() - input.places.modules
+        return sha256("$build ${input.files.checksum(path)} ${input.places.checksum(path)} $roles $missing")
+    }
+
+    private companion object {
+        val BEST = compareBy<EntityFact>({ it.precedence }, { it.external }, { it.kind }, { it.display }, { it.parentKey ?: "" })
     }
 }

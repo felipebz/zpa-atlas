@@ -480,7 +480,8 @@ internal fun tableDdl(): List<String> = listOf(
  * run has it, and no reader reads it: it is no part of the schema readers know.
  */
 internal const val FILE_CHECKSUM_DDL =
-    "CREATE TABLE file_checksum (file_id INTEGER PRIMARY KEY, rows TEXT NOT NULL, text TEXT NOT NULL, containers TEXT NOT NULL, row_count INTEGER NOT NULL, line_count INTEGER NOT NULL)"
+    "CREATE TABLE file_checksum (file_id INTEGER PRIMARY KEY, rows TEXT NOT NULL, text TEXT NOT NULL, containers TEXT NOT NULL, row_count INTEGER NOT NULL, line_count INTEGER NOT NULL, " +
+        "source TEXT NOT NULL, keys BLOB NOT NULL)"
 
 /**
  * The text of every file, one row per line, for a search of any piece of text (trigram tokens, case folded). The

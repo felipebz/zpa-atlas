@@ -110,14 +110,15 @@ internal object IncrementalRule {
     )
 
     fun plan(
-        cached: CacheContents,
+        cachedGlobal: CacheGlobal,
+        cachedFiles: List<FilePlan>,
         current: List<Current>,
         declarations: Map<String, List<CachedDeclaration>>,
         digests: Map<String, String>,
         global: CacheGlobal,
         synonyms: List<DictionarySynonym>
     ): Plan {
-        val before = cached.files.associateBy { it.path }
+        val before = cachedFiles.associateBy { it.path }
         val paths = current.mapTo(HashSet()) { it.path }
         val changed = current.filter { before[it.path]?.let { old -> old.sha256 != it.sha256 } == true }.mapTo(HashSet()) { it.path }
         val new = current.filter { it.path !in before }.mapTo(HashSet()) { it.path }
@@ -127,23 +128,23 @@ internal object IncrementalRule {
         val all = { why: String -> Plan(paths, changed.size, new.size, paths.size - changed.size - new.size, removed.size, why, emptyList()) }
 
         when {
-            global.preparation != cached.global.preparation -> return all("the preparation state or its failed files changed")
-            global.schemas != cached.global.schemas -> return all("the schemas of the declared entities changed")
+            global.preparation != cachedGlobal.preparation -> return all("the preparation state or its failed files changed")
+            global.schemas != cachedGlobal.schemas -> return all("the schemas of the declared entities changed")
         }
 
         val touched = LinkedHashSet<String>()
         addChangedDeclarations(touched, changed + new + removed, before, declarations)
-        for (name in global.omitted.symmetricDifference(cached.global.omitted)) touched += name.split('.')
+        for (name in global.omitted.symmetricDifference(cachedGlobal.omitted)) touched += name.split('.')
         // A changed type's methods too: a call of one on a value names the method, not always the type.
-        for (key in changedTypes(cached.global.typeMembers, global.typeMembers)) {
+        for (key in changedTypes(cachedGlobal.typeMembers, global.typeMembers)) {
             touched += key.substringAfterLast('.')
-            touched += methodNames(cached.global.typeMembers[key]) + methodNames(global.typeMembers[key])
+            touched += methodNames(cachedGlobal.typeMembers[key]) + methodNames(global.typeMembers[key])
         }
-        for (key in cached.global.sourceRelations.keys + global.sourceRelations.keys) {
-            if (cached.global.sourceRelations[key] != global.sourceRelations[key]) touched += key.substringAfterLast('.').uppercase(Locale.ROOT)
+        for (key in cachedGlobal.sourceRelations.keys + global.sourceRelations.keys) {
+            if (cachedGlobal.sourceRelations[key] != global.sourceRelations[key]) touched += key.substringAfterLast('.').uppercase(Locale.ROOT)
         }
-        for (key in cached.global.sourceSynonyms.keys + global.sourceSynonyms.keys) {
-            if (cached.global.sourceSynonyms[key] != global.sourceSynonyms[key]) touched += key.substringAfterLast('.').uppercase(Locale.ROOT)
+        for (key in cachedGlobal.sourceSynonyms.keys + global.sourceSynonyms.keys) {
+            if (cachedGlobal.sourceSynonyms[key] != global.sourceSynonyms[key]) touched += key.substringAfterLast('.').uppercase(Locale.ROOT)
         }
         val catalogChanged = current.filter {
             it.path !in changed && it.path !in new && it.path !in reread && before.getValue(it.path).catalogDigest != digests[it.path]
@@ -171,7 +172,7 @@ internal object IncrementalRule {
     private fun addChangedDeclarations(
         touched: MutableSet<String>,
         paths: Set<String>,
-        before: Map<String, CachedFile>,
+        before: Map<String, FilePlan>,
         declarations: Map<String, List<CachedDeclaration>>
     ) {
         for (path in paths) {

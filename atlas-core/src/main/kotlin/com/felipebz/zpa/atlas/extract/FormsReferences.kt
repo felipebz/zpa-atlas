@@ -184,8 +184,13 @@ internal class FormsReferences(private val layout: FormsLayout, private val enti
         }
 
         /** The module entities a file declares, by key. */
-        fun moduleKeys(file: FileFacts): List<String> =
-            file.entities.filter { it.kind == EntityKind.FORMS_MODULE }.map { it.key }
+        fun moduleKeys(entities: List<EntityFact>): List<String> =
+            entities.filter { it.kind == EntityKind.FORMS_MODULE }.map { it.key }
+
+        /** The modules [file] calls, by key, whether the run has them or not ([resolveModules]). */
+        fun moduleCalls(file: FileFacts): List<String> =
+            if (file.kind != FileKind.FORMS_MODULE) emptyList()
+            else file.occurrences.filter { isMissingModule(it, emptySet()) }.mapTo(sortedSetOf()) { it.entityKey!! }.toList()
 
         /** [file] with the calls of a module the run does not have as `MODULE_NOT_INDEXED`, given the modules [modules]. */
         fun resolveModules(file: FileFacts, modules: Set<String>): FileFacts {
@@ -203,7 +208,7 @@ internal class FormsReferences(private val layout: FormsLayout, private val enti
          * walked and those it took from the cache alike: a module added or removed changes what another one calls.
          */
         fun resolveModuleCalls(facts: List<FileFacts>): List<FileFacts> {
-            val modules = facts.flatMapTo(HashSet(), ::moduleKeys)
+            val modules = facts.flatMapTo(HashSet()) { moduleKeys(it.entities) }
             return facts.map { resolveModules(it, modules) }
         }
 

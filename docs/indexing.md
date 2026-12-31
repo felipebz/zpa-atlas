@@ -98,6 +98,11 @@ leaves the index as it was, and a server open on it keeps answering. There must 
 When much of the index changes, or the one there was not written by an incremental run of the same format, the index is
 written whole instead; `--phase-times` says which. To have it written whole, delete the index file.
 
+The cache keeps each file apart: a run reads from it only the files whose rows it has to make again, and writes only
+those that changed. Of two runs of one index at the same time, only the last to end updates it. A run stopped while it
+updates the cache may leave a `<index file>.facts-journal`, from which the next run puts the cache back as it was: move
+or delete the two files together. A cache found damaged is written again by a full run, which says so.
+
 A run that reads no file again, with no file added or removed, leaves the cache as it was: its line ends with
 `the facts cache is kept as it was`.
 

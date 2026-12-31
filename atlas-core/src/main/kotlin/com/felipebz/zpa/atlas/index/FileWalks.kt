@@ -10,7 +10,6 @@ import com.felipebz.zpa.api.project.ProjectSnapshot
 import com.felipebz.zpa.atlas.extract.*
 import com.felipebz.zpa.atlas.model.CoverageFact
 import com.felipebz.zpa.atlas.model.EntityFact
-import com.felipebz.zpa.atlas.model.FileFacts
 import com.felipebz.zpa.atlas.model.RelationFact
 import com.felipebz.zpa.project.*
 import com.felipebz.zpa.squid.AstScanner
@@ -49,12 +48,14 @@ internal class FileWalks(
     /**
      * Prepares the project, reads the object types' members and walks the files. Its own function, so that what only
      * the walks use (zpa's project analysis and scanner, the run's declaration catalog) is let go once they end: the
-     * frame of [Indexer.index] keeps its locals until it returns.
+     * frame of [Indexer.index] keeps its locals until it returns. [refused] tells why an incremental run cannot use the
+     * facts cache there is.
      */
     fun walkSources(
         incremental: Boolean,
         inputs: CompletableFuture<Map<String, String>>?,
-        sources: List<Source>
+        sources: List<Source>,
+        refused: String? = null
     ): Walked {
         phases?.start(PhaseTimes.PREPARATION)
 
@@ -106,7 +107,7 @@ internal class FileWalks(
                 IncrementalRule.Current(it.relativePath, hashes.getValue(it.relativePath), { it.text }, reader)
             }
             try {
-                IncrementalRun.plan(options, typeMembers, current, store, inputs!!, planCatalog!!, phases)
+                IncrementalRun.plan(options, typeMembers, current, store, IncrementalRun.Companion.Started(inputs!!, planCatalog!!), refused, phases)
             } catch (e: Throwable) {
                 store.close()
                 throw e
@@ -122,6 +123,7 @@ internal class FileWalks(
         val failedWalks = try {
             walk(scanner, typeMembers, catalogHolder, toWalk, step, store)
         } catch (e: Throwable) {
+            run?.close()
             store.close()
             throw e
         }
@@ -163,14 +165,14 @@ internal class FileWalks(
         // A bounded window: the walks run ahead of the writes by at most twice the threads, so a slow file cannot make
         // every file after it wait in memory; each finished file is encoded and let go.
         val window = (options.threads.coerceAtLeast(1) * 2).coerceAtLeast(1)
-        val pending = ArrayDeque<Pair<Source, Future<Result<FileFacts>>>>()
+        val pending = ArrayDeque<Pair<Source, Future<Result<EncodedFacts>>>>()
         val failures = ArrayList<Pair<Source, Throwable>>()
         var next = 0
         try {
             while (next < toWalk.size || pending.isNotEmpty()) {
                 while (pending.size < window && next < toWalk.size) {
                     val source = toWalk[next++]
-                    val task = executor.submit<Result<FileFacts>> {
+                    val task = executor.submit<Result<EncodedFacts>> {
                         try {
                             val taskStarted = System.nanoTime()
                             val extractor = extractor(source)
@@ -192,7 +194,7 @@ internal class FileWalks(
                                     System.nanoTime() - walked
                                 )
                             }
-                            Result.success(facts)
+                            Result.success(EncodedFacts.of(facts))
                         } catch (e: Exception) {
                             Result.failure(e)
                         } finally {
@@ -210,7 +212,7 @@ internal class FileWalks(
         // Built after every walk, from the run's catalog: a failed walk may have died before or after creating it.
         for ((source, e) in failures) {
             val message = e.message?.lineSequence()?.firstOrNull().orEmpty()
-            store.put(extractor(source).failedFacts(catalogHolder.catalog, CoverageFact(EXTRACTION_FAILED, "${e.javaClass.name}: $message")))
+            store.put(EncodedFacts.of(extractor(source).failedFacts(catalogHolder.catalog, CoverageFact(EncodedFacts.EXTRACTION_FAILED, "${e.javaClass.name}: $message"))))
         }
         return failures.size
     }
@@ -250,7 +252,5 @@ internal class FileWalks(
     companion object {
         /** The first Oracle version with the built-in `JSON` type: from it on, a type named `JSON` cannot exist. */
         private const val JSON_BUILT_IN_VERSION = 21
-
-        private const val EXTRACTION_FAILED = "EXTRACTION_FAILED"
     }
 }

@@ -13,12 +13,11 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
 import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
-import java.util.zip.GZIPOutputStream
+import java.sql.DriverManager
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.copyToRecursively
 import kotlin.io.path.readText
@@ -62,6 +61,10 @@ class IncrementalIndexTest {
         val result = SameRows.compare(incremental, full)
         assertThat(result.identical).describedAs("$step: $line\n" + result.lines.filterNot { it.contains(": same (") || it.contains(": compared as ") }.joinToString("\n")).isTrue()
         return line
+    }
+
+    private fun change(database: Path, statement: String) = DriverManager.getConnection("jdbc:sqlite:$database").use { connection ->
+        connection.createStatement().use { it.execute(statement) }
     }
 
     private val walked = Regex("""Incremental run: walked (\d+) of \d+ files""")
@@ -126,10 +129,9 @@ class IncrementalIndexTest {
         val bytes = Files.readAllBytes(cache)
         Files.write(cache, bytes.copyOf(bytes.size / 2))
         assertThat(bothRuns("cut cache")).startsWith("Full run: the facts cache cannot be used:")
-        val whole = Files.readAllBytes(cache)
-        // A byte of the gzip trailer's CRC: a byte inside the compressed stream may change nothing the reader sees.
-        whole[whole.size - 8] = (whole[whole.size - 8] + 1).toByte()
-        Files.write(cache, whole)
+        // The bytes of a part every run reads.
+        change(cache, "UPDATE file SET outline = substr(outline, 1, length(outline) - 1) || x'00'")
+        edit("hr/pack_process.pkb", "  procedure write_log(p_msg varchar2) is\n  begin\n", "  procedure write_log(p_msg varchar2) is\n  begin\n    null;\n")
         assertThat(bothRuns("damaged cache")).startsWith("Full run: the facts cache cannot be used:")
         assertThat(bothRuns("whole cache again")).startsWith(kept)
     }
@@ -137,13 +139,12 @@ class IncrementalIndexTest {
     @Test
     fun `a cache of an earlier format is a full run`() {
         index(incremental, "--incremental")
-        // The header every format writes, then the rest as an earlier format wrote it: whole ints, not read.
-        DataOutputStream(GZIPOutputStream(Files.newOutputStream(temp.resolve("incremental.db.facts")))).use {
-            it.writeUTF("zpa-atlas facts cache")
-            it.writeInt(34)
-            repeat(64) { _ -> it.writeInt(-1) }
-        }
+        val cache = temp.resolve("incremental.db.facts")
+        change(cache, "PRAGMA user_version = 34")
         assertThat(bothRuns("earlier format")).startsWith("Full run: the facts cache cannot be used: its format is 34, not ")
+        // The first formats were gzip files.
+        Files.write(cache, byteArrayOf(0x1f, 0x8b.toByte()) + ByteArray(64))
+        assertThat(bothRuns("one of the first formats")).startsWith("Full run: the facts cache cannot be used: it is not a facts cache, or one of an earlier format")
         assertThat(bothRuns("its own format")).startsWith(kept)
     }
 

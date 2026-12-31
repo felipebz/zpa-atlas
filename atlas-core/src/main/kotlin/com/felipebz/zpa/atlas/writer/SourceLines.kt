@@ -5,6 +5,7 @@
 
 package com.felipebz.zpa.atlas.writer
 
+import com.felipebz.zpa.atlas.index.LongSet
 import com.felipebz.zpa.atlas.model.EntityKind
 import com.felipebz.zpa.atlas.model.FileFacts
 import com.felipebz.zpa.atlas.model.Role
@@ -27,6 +28,15 @@ import java.sql.Connection
  * - a line shared by two subprograms, or a cursor declared on one line in a specification, goes to one entity only.
  */
 internal class LineContainers(private val ids: EntityIds, private val containers: Set<String>, private val subprograms: Set<String>) {
+    /** These containers, each key whose id is asked for told as [EntityIds.telling] does. */
+    fun telling(asked: MutableSet<String>) = LineContainers(ids.telling(asked), containers, subprograms)
+
+    private val containerHashes by lazy { LongSet.of(containers) }
+    private val subprogramHashes by lazy { LongSet.of(subprograms) }
+
+    /** What the entity whose key has the hash [key] is to the lines of a file that declares it: nothing, a container, or one of the subprograms. */
+    fun roleOf(key: Long): Int = if (key !in containerHashes) 0 else if (key in subprogramHashes) 2 else 1
+
     /** The id of the container of each of the [lineCount] lines of [file] (index 0 is line 1), 0 for a line in none. */
     fun of(file: FileFacts, lineCount: Int): LongArray {
         val spans = file.occurrences.filter { occurrence ->

@@ -53,6 +53,8 @@ class IncrementalAnswersTest {
         connection.createStatement().use {
             it.executeUpdate("UPDATE entity SET id = -id")
             it.executeUpdate("UPDATE entity SET id = id + 1 - (SELECT min(id) FROM entity)")
+            // The other rows still have the ids from before: the next run has to make them all again.
+            it.executeUpdate("UPDATE file_checksum SET source = ''")
         }
     }
 

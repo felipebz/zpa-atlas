@@ -67,7 +67,7 @@ class StoredFactsTest {
     fun `the facts of a file come back whole, their dictionary relations included`() {
         val original = facts()
         StoredFacts.create(temp.resolve("store.db")).use { store ->
-            store.put(original)
+            store.put(EncodedFacts.of(original))
             assertThat(store.paths).containsExactly("shop/yard.sql")
 
             val decoded = store.get("shop/yard.sql")

@@ -54,7 +54,7 @@ internal class FieldUses(
 
     private class Anchor(val name: AstNode, val context: Context, val statementId: Int?)
 
-    private val chains = IdentityHashMap<AstNode, Chain>()
+    private val chains = LinkedHashMap<AstNode, Chain>()
     private val anchors = ArrayList<Anchor>()
 
     /**

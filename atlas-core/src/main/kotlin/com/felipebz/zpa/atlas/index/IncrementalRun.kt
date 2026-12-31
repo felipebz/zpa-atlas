@@ -5,18 +5,18 @@
 
 package com.felipebz.zpa.atlas.index
 
-import com.felipebz.zpa.api.project.ProjectExternalRelation
 import com.felipebz.zpa.api.project.ProjectSnapshot
 import com.felipebz.zpa.atlas.dictionary.AtlasDictionary
 import com.felipebz.zpa.atlas.dictionary.DictionarySynonym
 import com.felipebz.zpa.atlas.extract.*
-import com.felipebz.zpa.atlas.model.FileFacts
-import com.felipebz.zpa.atlas.model.ParseStatus
 import com.felipebz.zpa.project.ProjectAnalysisContext
 import com.felipebz.zpa.squid.AstScanner
+import org.sqlite.SQLiteErrorCode
+import org.sqlite.SQLiteException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.sql.SQLException
 import java.util.*
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -37,7 +37,9 @@ data class IncrementalReport(
     /** The Forms modules walked again because the reader of their file is not the one that read them for the cache. */
     val reread: Int = 0,
     /** Whether the cache the run read is what it would write: it is then not written again. */
-    val cacheKept: Boolean = false
+    val cacheKept: Boolean = false,
+    /** Why the cache could not be updated. */
+    val cacheFailure: String? = null
 ) {
     fun line(): String = if (fullReason != null) "Full run: $fullReason; the facts cache is written for the next run" else buildString {
         append("Incremental run: walked $walked of $total files ($changed changed, $new new, $affected affected")
@@ -46,57 +48,84 @@ data class IncrementalReport(
         if (everything != null) append("; every file is affected: $everything")
         else if (touched.isNotEmpty()) append("; affected through ${touched.joinToString(", ")}")
         if (cacheKept) append("; the facts cache is kept as it was")
+        if (cacheFailure != null) append("; the facts cache could not be updated: $cacheFailure")
     }
 }
 
-
-private const val FACTS_CACHE_UNUSABLE = "the facts cache cannot be used"
-
-/** The facts of a file whose place in the cache is all the plan reads: it never looks at them. */
-private val EMPTY_FACTS = FileFacts("", "", 0, "", ParseStatus.OK, 0, null, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+/** What a full run says when there is a cache it cannot read. */
+internal const val FACTS_CACHE_UNUSABLE = "the facts cache cannot be used"
 
 /**
  * An `index --incremental` run: it reads the facts cache beside the index, plans which files to walk with
- * [IncrementalRule], gives the cached facts of the others, and writes the cache for the next run when it would differ
- * from the one it read.
+ * [IncrementalRule], gives the cached facts of the others, and writes in the cache what differs for the next run. It has
+ * the cache open until it is closed.
  */
 internal class IncrementalRun private constructor(
     private val cachePath: Path,
+    /** The cache the run takes the facts of the other files from; null for a full run. */
+    private val cache: FactsCache?,
     val snapshot: ProjectSnapshot,
     val catalog: DeclarationCatalog,
-    private val inputs: Map<String, String>,
-    private val global: CacheGlobal,
-    private val current: List<IncrementalRule.Current>,
+    private val header: CacheHeader,
+    private val current: Map<String, IncrementalRule.Current>,
+    /** The declarations of the files to walk. */
     private val declarations: Map<String, List<CachedDeclaration>>,
     private val digests: Map<String, String>,
     val walk: Set<String>,
+    /** The files of the cache the sources no longer have. */
+    private val removed: List<String>,
     /** How many of the files taken from the cache failed extraction (their coverage says so). */
     val cachedFailures: Int,
-    val report: IncrementalReport
-) {
+    report: IncrementalReport
+) : AutoCloseable {
+    var report = report
+        private set
 
     /**
-     * Starts writing the cache of this run on another thread, [facts] being every file's, walked or not; null when the
-     * cache the run read is the one it would write ([IncrementalReport.cacheKept]).
+     * Starts writing a whole cache on another thread, [facts] being every file's; null when the one the run read is
+     * updated instead, once the index is written ([update]).
      */
-    fun save(facts: FactsSource): CompletableFuture<Void>? = if (report.cacheKept) null else CompletableFuture.runAsync {
-        val ordered = current.sortedBy { it.path }
-        // One file's facts at a time: the cache is written while the writer reads the same store.
-        val files = object : AbstractList<CachedFile>() {
-            override val size: Int get() = ordered.size
+    fun save(facts: StoredFacts): CompletableFuture<Void>? {
+        if (cache != null) return null
+        return CompletableFuture.runAsync { FactsCache.write(cachePath, header, facts.written.asSequence().map { entry(facts, it) }) }
+    }
 
-            override fun get(index: Int): CachedFile {
-                val source = ordered[index]
-                return CachedFile(
-                    source.path, source.sha256, declarations[source.path].orEmpty(), digests.getValue(source.path), source.reader,
-                    facts.get(source.path), emptyList()
-                )
-            }
+    /** Writes what [facts] has other than the cache the run read, which stays as it is without any. */
+    fun update(facts: StoredFacts) {
+        val before = cache?.header ?: return
+        val written = facts.written
+        val sameHeader = before.inputs.toList() == header.inputs.toList() && before.global == header.global &&
+            before.outlinedBy == header.outlinedBy && before.placedBy == header.placedBy
+        if (written.isEmpty() && removed.isEmpty() && sameHeader) {
+            report = report.copy(cacheKept = true)
+            return
         }
-        FactsCache.write(cachePath, CacheContents(inputs, global, files))
+        try {
+            cache.update(header, removed, written.asSequence().map { entry(facts, it) })
+        } catch (e: SQLException) {
+            // The transaction left the cache as it was, sound unless it is damaged: that would fail every run after this one.
+            cache.close()
+            if (e is SQLiteException && e.resultCode.code and PRIMARY_CODE == SQLiteErrorCode.SQLITE_CORRUPT.code) FactsCache.delete(cachePath)
+            report = report.copy(cacheFailure = e.message)
+        }
+    }
+
+    private fun entry(facts: StoredFacts, path: String): CacheEntry = facts.entry(path) { file ->
+        val source = current.getValue(path)
+        FilePlan(
+            path, source.sha256, declarations[path].orEmpty(), digests.getValue(path), source.reader, file.relations.map(RelationReference::of), file.synonyms,
+            file.checksum, file.failed
+        )
+    }
+
+    override fun close() {
+        cache?.close()
     }
 
     companion object {
+        /** The part of an SQLite error code that tells the kind of error. */
+        private const val PRIMARY_CODE = 0xFF
+
         /** Starts computing what the facts depend on besides the sources, on its own thread: the dictionary's share is large. */
         fun inputs(options: IndexOptions, phases: PhaseTimes?): CompletableFuture<Map<String, String>> = onItsOwnThread("facts cache inputs") {
             val started = System.nanoTime()
@@ -127,126 +156,97 @@ internal class IncrementalRun private constructor(
                 Catalog(snapshot, catalog, digests)
             }
 
-        /** The plan of a run whose facts cache is beside the index, each file going to [store] as it is read. */
+        /** What the plan needs that is computed beside the steps before it. */
+        class Started(val inputs: CompletableFuture<Map<String, String>>, val catalog: CompletableFuture<Catalog>)
+
+        /**
+         * The plan of a run whose facts cache is beside the index: [store] has the facts of the files it does not walk come
+         * from there. With [refused], the cache cannot be used, and that is why.
+         */
         fun plan(
             options: IndexOptions, typeMembers: ObjectTypeMembers, current: List<IncrementalRule.Current>, store: StoredFacts,
-            inputs: CompletableFuture<Map<String, String>>, catalog: CompletableFuture<Catalog>, phases: PhaseTimes? = null
+            started: Started, refused: String?, phases: PhaseTimes? = null
         ): IncrementalRun {
             val cachePath = FactsCache.pathFor(options.output.toAbsolutePath())
             phases?.start(PhaseTimes.PLAN_CATALOG)
-            val (snapshot, runCatalog, digests) = catalog.join().let { Triple(it.snapshot, it.catalog, it.digests) }
+            val (snapshot, runCatalog, digests) = started.catalog.join().let { Triple(it.snapshot, it.catalog, it.digests) }
             phases?.start(PhaseTimes.PLAN_GLOBAL)
             val global = IncrementalRule.global(snapshot, runCatalog, typeMembers)
             phases?.start(PhaseTimes.PLAN_INPUTS)
-            val runInputs = inputs.join()
+            val build = KeptIndex.BUILD ?: "not known, run at ${System.nanoTime()}"
+            val header = CacheHeader(started.inputs.join(), global, build, "$build ${options.nlsLengthSemantics}")
+            val byPath = current.associateBy { it.path }
 
             fun full(reason: String): IncrementalRun {
                 phases?.start(PhaseTimes.PLAN_DECLARATIONS)
                 return IncrementalRun(
-                    cachePath, snapshot, runCatalog, runInputs, global, current, IncrementalRule.declarations(snapshot, current.map { it.path }), digests,
-                    current.mapTo(HashSet()) { it.path }, 0,
-                    IncrementalReport(current.size, current.size, 0, 0, 0, 0, reason)
+                    cachePath, null, snapshot, runCatalog, header, byPath, IncrementalRule.declarations(snapshot, byPath.keys), digests, byPath.keys,
+                    emptyList(), 0, IncrementalReport(current.size, current.size, 0, 0, 0, 0, reason)
                 )
             }
 
+            if (refused != null) return full(refused)
             if (!Files.exists(cachePath)) return full("no facts cache yet (${cachePath.fileName})")
-            val reading = Reading(cachePath, options, snapshot, options.dictionary.relations.associate { RelationResolver.dictionaryKey(it.relation) to it.relation })
-            val present = current.mapTo(HashSet()) { it.path }
-            val sortedNow = current.sortedBy { it.path }
-            phases?.start(PhaseTimes.PLAN_WAIT)
-            val scanned = scan(reading, store, present, runInputs, global)
-            phases?.notes?.add("Facts cache read in ${scanned.millis} ms")
-            scanned.refusal?.let { return full(it) }
-            if (!scanned.filesRead) return full(FACTS_CACHE_UNUSABLE)
-            val cacheInputs = scanned.inputs ?: return full(FACTS_CACHE_UNUSABLE)
-            val cacheGlobal = scanned.global ?: return full(FACTS_CACHE_UNUSABLE)
-            val light = scanned.light
-            val missing = scanned.missing
-            val cachedFailures = scanned.cachedFailures
-            val byPath = light.associateBy { it.path }
-            val changed = current.filter { byPath[it.path]?.sha256 != it.sha256 }.map { it.path }
-            phases?.start(PhaseTimes.PLAN_DECLARATIONS)
-            val rendered = IncrementalRule.declarations(snapshot, changed)
-            val declarations = current.associate { it.path to (byPath[it.path]?.takeIf { old -> old.sha256 == it.sha256 }?.declarations ?: rendered[it.path].orEmpty()) }
-            phases?.start(PhaseTimes.PLAN_RULE)
-            val sourceSynonyms = snapshot.sourceSynonyms.map { DictionarySynonym(it.owner.exact(), it.name.exact(), it.targetOwner.map { o -> o.exact() }.orElse(""), it.targetName.exact(), "") }
-            val cachedFiles = light.map { CachedFile(it.path, it.sha256, it.declarations, it.catalogDigest, it.reader, EMPTY_FACTS, it.relations) }
-            val plan = IncrementalRule.plan(CacheContents(cacheInputs, cacheGlobal, cachedFiles), current, declarations, digests, global, options.dictionary.synonyms + sourceSynonyms)
-            val kept = plan.walk.isEmpty() && cacheInputs.toList() == runInputs.toList() && cacheGlobal == global &&
-                keeps(light, sortedNow, declarations, digests) && missing.isEmpty() && light.size == sortedNow.size
-            missing.entries.firstOrNull { (path, keys) -> keys.isNotEmpty() && path in present && path !in plan.walk }?.let { (_, keys) ->
-                return full("$FACTS_CACHE_UNUSABLE: neither the dictionary nor the sources have the relation ${keys.first()}")
-            }
-            return IncrementalRun(
-                cachePath, snapshot, runCatalog, runInputs, global, current, declarations, digests, plan.walk, cachedFailures,
-                IncrementalReport(current.size, plan.walk.size, plan.changed, plan.new, plan.affected, plan.removed, null, plan.everything, plan.touched,
-                    plan.reread, kept)
-            )
-        }
-
-        private class Scanned(
-            val inputs: Map<String, String>?, val global: CacheGlobal?, val filesRead: Boolean, val millis: Long, val refusal: String?,
-            val light: List<LightFile>, val missing: Map<String, List<String>>, val cachedFailures: Int
-        )
-
-        private class Reading(
-            val cachePath: Path, val options: IndexOptions, val snapshot: ProjectSnapshot, val byKey: Map<String, ProjectExternalRelation>
-        )
-
-        /** Reads the cache's header and each file into [store], the files the sources no longer have aside. */
-        private fun scan(
-            reading: Reading, store: StoredFacts, present: Set<String>, runInputs: Map<String, String>, global: CacheGlobal
-        ): Scanned {
-            var refusal: String? = null
-            var inputs: Map<String, String>? = null
-            var cachedGlobal: CacheGlobal? = null
-            val light = ArrayList<LightFile>()
-            val missing = HashMap<String, List<String>>()
-            var cachedFailures = 0
-            val streamed = try {
-                FactsCache.readStreaming(reading.cachePath, { cacheInputs, cacheGlobal ->
-                    inputs = cacheInputs
-                    cachedGlobal = cacheGlobal
-                    val different = runInputs.keys.firstOrNull { cacheInputs[it] != runInputs[it] } ?: cacheInputs.keys.firstOrNull { it !in runInputs }
-                    refusal = when {
-                        different != null -> "the facts cache was written with another $different"
-                        cacheGlobal.preparation != global.preparation -> "the preparation state or its failed files changed"
-                        cacheGlobal.schemas != global.schemas -> "the schemas of the declared entities changed"
-                        else -> null
+            phases?.start(PhaseTimes.PLAN_CACHE)
+            var cache: FactsCache? = null
+            var refusal: String
+            try {
+                cache = FactsCache.open(cachePath)
+                refusal = refusal(cache.header, header) ?: run {
+                    val files = cache.plans()
+                    val before = files.associateBy { it.path }
+                    phases?.start(PhaseTimes.PLAN_DECLARATIONS)
+                    val rendered = IncrementalRule.declarations(snapshot, current.filter { before[it.path]?.sha256 != it.sha256 }.map { it.path })
+                    val declarations = byPath.mapValues { (path, now) -> before[path]?.takeIf { it.sha256 == now.sha256 }?.declarations ?: rendered[path].orEmpty() }
+                    phases?.start(PhaseTimes.PLAN_RULE)
+                    val sourceSynonyms = snapshot.sourceSynonyms.map { DictionarySynonym(it.owner.exact(), it.name.exact(), it.targetOwner.map { o -> o.exact() }.orElse(""), it.targetName.exact(), "") }
+                    val plan = IncrementalRule.plan(cache.header.global, files, current, declarations, digests, global, options.dictionary.synonyms + sourceSynonyms)
+                    val taken = files.filter { it.path in byPath && it.path !in plan.walk }
+                    take(taken, files, cache, header, store, snapshot, options)?.let { missing ->
+                        return@run "$FACTS_CACHE_UNUSABLE: neither the dictionary nor the sources have the relation $missing"
                     }
-                    refusal == null
-                }) { file ->
-                    val (facts, absent) = FactsCache.withRelations(file, reading.snapshot, reading.options.dictionary, reading.byKey)
-                    // A file the sources no longer have is not part of the index run: only the rule needs to see it.
-                    if (file.path in present) {
-                        store.put(facts)
-                        if (facts.coverage.any { it.kind == "EXTRACTION_FAILED" }) cachedFailures++
-                        if (absent.isNotEmpty()) missing[file.path] = absent
-                    }
-                    light += LightFile(file.path, file.sha256, file.reader, file.catalogDigest, file.declarations, file.relations)
+                    return IncrementalRun(
+                        cachePath, cache, snapshot, runCatalog, header, byPath, declarations.filterKeys { it in plan.walk }, digests, plan.walk,
+                        files.map { it.path }.filter { it !in byPath }, taken.count { it.failed },
+                        IncrementalReport(
+                            current.size, plan.walk.size, plan.changed, plan.new, plan.affected, plan.removed, null, plan.everything, plan.touched, plan.reread
+                        )
+                    )
                 }
             } catch (e: DamagedCacheException) {
-                return Scanned(null, null, false, 0, "$FACTS_CACHE_UNUSABLE: ${e.message}", emptyList(), emptyMap(), 0)
+                refusal = "$FACTS_CACHE_UNUSABLE: ${e.message}"
+            } catch (e: Throwable) {
+                cache?.close()
+                throw e
             }
-            return Scanned(inputs, cachedGlobal, streamed.filesRead, streamed.millis, refusal, light, missing, cachedFailures)
+            cache?.close()
+            return full(refusal)
         }
 
-        private class LightFile(
-            val path: String, val sha256: String, val reader: String?, val catalogDigest: String,
-            val declarations: List<CachedDeclaration>, val relations: List<RelationReference>
-        )
+        /** Why the cache of [cached] cannot be used by a run of [now]; null when it can. */
+        private fun refusal(cached: CacheHeader, now: CacheHeader): String? {
+            val different = now.inputs.keys.firstOrNull { cached.inputs[it] != now.inputs[it] } ?: cached.inputs.keys.firstOrNull { it !in now.inputs }
+            return when {
+                different != null -> "the facts cache was written with another $different"
+                cached.global.preparation != now.global.preparation -> "the preparation state or its failed files changed"
+                cached.global.schemas != now.global.schemas -> "the schemas of the declared entities changed"
+                else -> null
+            }
+        }
 
-        /**
-         * Whether a run that walks no file would write [files] again as read: the same files in the same order, each with
-         * the same checksum, reader, declarations and catalog digest, and its dictionary relations found again as written.
-         */
-        private fun keeps(
-            files: List<LightFile>, sorted: List<IncrementalRule.Current>, declarations: Map<String, List<CachedDeclaration>>, digests: Map<String, String>
-        ): Boolean = files.size == sorted.size && files.indices.all { i ->
-            val file = files[i]
-            val now = sorted[i]
-            file.path == now.path && file.sha256 == now.sha256 && file.reader == now.reader &&
-                file.catalogDigest == digests[now.path] && file.declarations === declarations[now.path]
+        /** Has [store] take [files] from [cache], whose files are those of [plans]; gives the first relation one of them resolved and nothing has any more, and then takes none. */
+        private fun take(
+            files: List<FilePlan>, plans: List<FilePlan>, cache: FactsCache, header: CacheHeader, store: StoredFacts, snapshot: ProjectSnapshot, options: IndexOptions
+        ): String? {
+            val byKey = options.dictionary.relations.associate { RelationResolver.dictionaryKey(it.relation) to it.relation }
+            val relations = files.map { file ->
+                val (found, missing) = FactsCache.relations(file, snapshot, options.dictionary, byKey)
+                missing.firstOrNull()?.let { return it }
+                found
+            }
+            store.takeFrom(cache, plans, cache.header.outlinedBy == header.outlinedBy, cache.header.placedBy == header.placedBy)
+            files.forEachIndexed { index, file -> store.taken(file, relations[index]) }
+            return null
         }
 
         /** What the facts depend on besides the sources, by the name a full run's reason gives it. */

@@ -18,6 +18,11 @@ import com.felipebz.zpa.atlas.model.*
  * ([types]) and its length's unit ([lengths]), as [place] builds it, which [RoutineFlow] builds its places with too.
  */
 internal class DirectPlaces(private val types: PlaceTypes, private val lengths: PlaceLengths) {
+    /** The same, each key looked up told to [lookups]. */
+    fun telling(lookups: Lookups) = DirectPlaces(types.telling(lookups), lengths.telling(lookups))
+
+    fun kindOf(key: String): EntityKind? = types.kindOf(key)
+
     /**
      * The places of [file], and what its `INTO`s and assignments read without being followed, by shape: the expression
      * items of one column, the fetches from an unknown cursor, the assignments of a row record's field whose column is
@@ -37,11 +42,11 @@ internal class DirectPlaces(private val types: PlaceTypes, private val lengths: 
     /** The places of the Forms items of [file] whose block's query reads a column into them. */
     private fun blockQueries(file: FileFacts, places: MutableList<ColumnPlaceFact>) {
         for (use in file.formsUses) {
-            if (Role.IMPLICIT !in use.roles || Role.READ !in use.roles || types.kinds[use.containerKey] != EntityKind.FORMS_ITEM || use.status !in COLUMN_STATUSES) continue
+            if (Role.IMPLICIT !in use.roles || Role.READ !in use.roles || types.kindOf(use.containerKey) != EntityKind.FORMS_ITEM || use.status !in COLUMN_STATUSES) continue
             places += blockQuery(
                 file.path,
                 use.containerKey,
-                use.entityKey?.takeIf { types.kinds[it] == EntityKind.COLUMN } ?: continue)
+                use.entityKey?.takeIf { types.kindOf(it) == EntityKind.COLUMN } ?: continue)
         }
     }
 
@@ -355,7 +360,7 @@ internal class DirectPlaces(private val types: PlaceTypes, private val lengths: 
         val kind = when {
             strong -> STRONG
             into.cursorKind != null -> into.cursorKind
-            cursorKey != null && types.kinds[cursorKey] == EntityKind.PARAMETER -> "PARAMETER"
+            cursorKey != null && types.kindOf(cursorKey) == EntityKind.PARAMETER -> "PARAMETER"
             else -> "OTHER"
         }
         return PlaceShapes.FETCH_CURSOR_NOT_KNOWN + kind

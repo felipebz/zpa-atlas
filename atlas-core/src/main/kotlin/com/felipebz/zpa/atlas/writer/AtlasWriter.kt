@@ -5,6 +5,7 @@
 
 package com.felipebz.zpa.atlas.writer
 
+import com.felipebz.zpa.atlas.index.LongSet
 import com.felipebz.zpa.atlas.index.PhaseTimes
 import java.nio.channels.FileChannel
 import java.nio.file.Files
@@ -21,9 +22,9 @@ import java.sql.SQLException
  * at the end, so a reader never sees a partial index, and a run killed midway leaves the one before. There are no
  * migrations: a schema change means re-indexing.
  *
- * An incremental run writes to a copy of the index it replaces what differs from it. It builds the rows of every file and
- * compares their checksums with those the index has ([FileChecksums]), so a row that differs is found whatever made it
- * differ: its own file, another one, or the dictionary. The index is written whole when there is none to update, or when
+ * An incremental run writes to a copy of the index it replaces what differs from it. It builds the rows of every file made
+ * from something else than those the index has, and compares their checksums ([FileChecksums]), so a row that differs is
+ * found whatever made it differ: its own file, another one, or the dictionary. The index is written whole when there is none to update, or when
  * too much of it changes ([IndexChanges.tooMany]).
  *
  * The ids of a file's rows are by its slot ([FileSlots]), in source order, and the entities' follow their keys, never the
@@ -48,11 +49,12 @@ object AtlasWriter {
         val absolute = target.checked()
         steps.phase(PhaseTimes.WRITING_COMPARISON)
         val step = steps.progress?.start("write: compare", "building the rows of ${input.files.size} files, to write those that differ from the index", "files", input.files.size)
-        val run = RunRows(input, replaced)
+        val run = RunRows(input, replaced, compared = true)
         val slots = textIndex.fit(run.most, input.coverage.size)
         val texts = textIndex.texts()
-        val checksums = FileChecksums.of(run, slots, texts, textIndex.slots) { step?.advance() }
-        val changes = replaced?.files(textIndex.slots)?.let { IndexChanges.of(run, slots, checksums, it) }
+        val before = replaced?.files(textIndex.slots)
+        val checksums = FileChecksums.of(run, slots, texts, textIndex.slots, before.orEmpty()) { step?.advance() }
+        val changes = before?.let { IndexChanges.of(run, slots, checksums, it) }
         val whole = if (changes == null) "there is none it can update" else changes.tooMany() ?: try {
             if (update(absolute, Update(run, slots, checksums, changes, textIndex), replaced, steps)) null else "another run replaced it"
         } catch (e: SQLException) {
@@ -163,7 +165,7 @@ object AtlasWriter {
             it.createStatement().use { statement -> statement.executeUpdate("DELETE FROM coverage_note WHERE file_id IS NULL") }
             FileRows.delete(it, changes.oldRows)
             SourceLines.delete(it, changes.oldLines)
-            deleteChecksums(it, changes.oldRows.map { file -> file.slot } + files.map { index -> update.slots[index] })
+            deleteChecksums(it, changes.oldRows.map { file -> file.slot } + changes.checksums.map { index -> update.slots[index] })
         }
         val fileRows = FileRows(writer, update.textIndex.slots)
         val sourceLines = SourceLines(writer, run, update.slots, update.textIndex.slots)
@@ -181,7 +183,7 @@ object AtlasWriter {
         }
         fileRows.finish()
         sourceLines.finish()
-        insertChecksums(writer, update.slots, update.checksums, files)
+        insertChecksums(writer, update.slots, update.checksums, changes.checksums)
     }
 
     private fun commit(connection: Connection, steps: WritingSteps) {
@@ -191,7 +193,7 @@ object AtlasWriter {
     }
 
     private fun insertChecksums(writer: RowWriter, slots: LongArray, checksums: List<FileChecksums>, files: Iterable<Int>) =
-        writer.insert("INSERT INTO file_checksum(file_id, rows, text, containers, row_count, line_count) VALUES (?,?,?,?,?,?)").use { insert ->
+        writer.insert("INSERT INTO file_checksum(file_id, rows, text, containers, row_count, line_count, source, keys) VALUES (?,?,?,?,?,?,?,?)").use { insert ->
             for (index in files) {
                 insert.setLong(1, slots[index])
                 insert.setString(2, checksums[index].rows)
@@ -199,6 +201,8 @@ object AtlasWriter {
                 insert.setString(4, checksums[index].containers)
                 insert.setInt(5, checksums[index].rowCount)
                 insert.setInt(6, checksums[index].lineCount)
+                insert.setString(7, checksums[index].source)
+                insert.setBytes(8, LongSet.bytes(checksums[index].keys))
                 insert.add()
             }
         }

@@ -6,6 +6,7 @@
 package com.felipebz.zpa.atlas.writer
 
 import com.felipebz.zpa.atlas.writer.ReplacedIndex.Companion.of
+import com.felipebz.zpa.atlas.index.LongSet
 import org.sqlite.SQLiteConfig
 import java.nio.file.Files
 import java.nio.file.Path
@@ -52,7 +53,7 @@ internal class ReplacedIndex private constructor(private val connection: Connect
         if (!hasThisSchema(connection)) return@read null
         connection.createStatement().use { statement ->
             statement.executeQuery(
-                """SELECT f.path, f.id, lead(f.id) OVER (ORDER BY f.id), c.rows, c.text, c.containers, c.row_count, c.line_count
+                """SELECT f.path, f.id, lead(f.id) OVER (ORDER BY f.id), c.rows, c.text, c.containers, c.row_count, c.line_count, c.source, c.keys
                    FROM source_file f LEFT JOIN file_checksum c ON c.file_id = f.id ORDER BY f.id"""
             ).use { rows ->
                 val files = HashMap<String, File>()
@@ -61,7 +62,7 @@ internal class ReplacedIndex private constructor(private val connection: Connect
                     val next = rows.getLong(3).takeUnless { rows.wasNull() }
                     files[rows.getString(1)] = File(
                         rows.getLong(2), slots.firstRow(rows.getLong(2)), next?.let { slots.firstRow(it) - 1 } ?: Long.MAX_VALUE,
-                        FileChecksums(checksum, rows.getString(5), rows.getString(6), rows.getInt(7), rows.getInt(8))
+                        FileChecksums(checksum, rows.getString(5), rows.getString(6), rows.getInt(7), rows.getInt(8), rows.getString(9), LongSet.hashes(rows.getBytes(10)))
                     )
                 }
                 files

@@ -15,33 +15,34 @@ import com.felipebz.zpa.atlas.model.*
  * package body for a variable of the body, the package spec for a field of a record type of the spec, wherever the
  * place is. Without it, in [defaultSemantics].
  */
-internal class PlaceLengths(
-    declaring: Declaring,
-    types: PlaceTypes,
+internal class PlaceLengths private constructor(
+    /** The units of each file, by path. */
+    private val units: Map<String, List<UnitFact>>,
+    /** The unit that declares each entity with a type, whose compilation decides a length written there without a unit. */
+    val declaredIn: Map<String, UnitFact>,
     /** The `NLS_LENGTH_SEMANTICS` each PL/SQL unit was compiled with (`ALL_PLSQL_OBJECT_SETTINGS`). */
     private val compiledSemantics: Map<CompiledUnit, String>,
     /** `BYTE` or `CHAR`: the unit of a length written without one that [compiledSemantics] does not decide. */
-    private val defaultSemantics: String
+    private val defaultSemantics: String,
+    private val lookups: Lookups?
 ) {
-    /** The units of each file, by path. */
-    private val units: Map<String, List<UnitFact>> = declaring.units
+    constructor(declaring: Declaring, types: PlaceTypes, compiledSemantics: Map<CompiledUnit, String>, defaultSemantics: String) : this(
+        declaring.units,
+        declaring.declaredIn.apply { keys.removeIf { types.shapeOf(it) == null && types.kindOf(it) != EntityKind.RECORD_FIELD } },
+        compiledSemantics, defaultSemantics, null
+    )
 
-    /** The unit that declares each entity with a type, whose compilation decides a length written there without a unit. */
-    private val declaredIn: Map<String, UnitFact> =
-        declaring.declaredIn.apply { keys.removeIf { types.shapeOf(it) == null && types.kinds[it] != EntityKind.RECORD_FIELD } }
+    /** These lengths, each key whose declaring unit is asked told to [lookups]. */
+    fun telling(lookups: Lookups) = PlaceLengths(units, declaredIn, compiledSemantics, defaultSemantics, lookups)
 
     /** The units of every file and the one that declares each entity, gathered file by file ([add]). */
     class Declaring {
         val units = HashMap<String, List<UnitFact>>()
         val declaredIn = HashMap<String, UnitFact>()
 
-        fun add(file: FileFacts) {
+        fun add(file: FileOutline) {
             units[file.path] = file.units
-            for (occurrence in file.occurrences) {
-                val key = occurrence.entityKey ?: continue
-                if (Role.DEFINITION !in occurrence.roles && Role.DECLARATION !in occurrence.roles) continue
-                file.units.getOrNull(occurrence.unitIndex)?.let { declaredIn.putIfAbsent(key, it) }
-            }
+            for (declared in file.declared) file.units.getOrNull(declared.unitIndex)?.let { declaredIn.putIfAbsent(declared.key, it) }
         }
     }
 
@@ -66,6 +67,7 @@ internal class PlaceLengths(
      */
     private fun lengthUnit(owner: String?, path: String, unitIndex: Int?): LengthUnit {
         if (owner?.startsWith(FORMS_PREFIX) == true) return LengthUnit(defaultSemantics, UnitSource.OPTION)
+        owner?.let { lookups?.add(it) }
         val declaring = owner?.let { declaredIn[it] } ?: unitIndex?.let { units[path]?.getOrNull(it) }
         val compiled = declaring?.let { unit ->
             COMPILED_TYPES[unit.kind]?.let { type ->

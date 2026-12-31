@@ -99,22 +99,13 @@ class KeptIndex(private val options: IndexOptions) {
      */
     private fun inputs(): Map<String, String>? {
         val readers = options.readers.fingerprint ?: return null
-        val builds = listOf(Indexer::class.java, AstScanner::class.java, AstNode::class.java).map { build(it) ?: return null }
+        val builds = listOf(Indexer::class.java, AstScanner::class.java, AstNode::class.java).map { buildOf(it) ?: return null }
         return IncrementalRun.optionInputs(options) + linkedMapOf(
             "--sources" to options.sources.toAbsolutePath().normalize().invariantSeparatorsPathString,
             "--nls-length-semantics" to options.nlsLengthSemantics,
             "build of Atlas, ZPA or FLR" to builds.joinToString(" "),
             "reader of Forms modules" to readers
         )
-    }
-
-    private fun build(type: Class<*>): String? {
-        val location = Path.of((type.protectionDomain?.codeSource?.location ?: return null).toURI())
-        if (Files.isRegularFile(location)) return sha256(Files.readAllBytes(location))
-        val classes = Files.walk(location).use { paths -> paths.filter { Files.isRegularFile(it) }.sorted().toList() }
-        val digest = MessageDigest.getInstance("SHA-256")
-        for (file in classes) digest.update("${location.relativize(file)} ${sha256(Files.readAllBytes(file))}\n".toByteArray(Charsets.UTF_8))
-        return digest.digest().toHexString()
     }
 
     private class Record(
@@ -177,5 +168,18 @@ class KeptIndex(private val options: IndexOptions) {
         /** Its number is raised when what the record holds, or how it is written, changes. */
         private const val HEADER = "zpa-atlas kept index 1"
         private const val NOT_TOLD_APART = "the build of Atlas or of a reader of Forms modules cannot be told apart from another"
+
+        /** The build of the atlas; null when it cannot be told. */
+        internal val BUILD: String? by lazy { buildOf(Indexer::class.java) }
+
+        /** The checksum of the JAR or the folder [type] is in; null when it cannot be told. */
+        internal fun buildOf(type: Class<*>): String? {
+            val location = Path.of((type.protectionDomain?.codeSource?.location ?: return null).toURI())
+            if (Files.isRegularFile(location)) return sha256(Files.readAllBytes(location))
+            val classes = Files.walk(location).use { paths -> paths.filter { Files.isRegularFile(it) }.sorted().toList() }
+            val digest = MessageDigest.getInstance("SHA-256")
+            for (file in classes) digest.update("${location.relativize(file)} ${sha256(Files.readAllBytes(file))}\n".toByteArray(Charsets.UTF_8))
+            return digest.digest().toHexString()
+        }
     }
 }

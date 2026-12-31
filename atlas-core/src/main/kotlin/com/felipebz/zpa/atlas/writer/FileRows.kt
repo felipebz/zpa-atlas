@@ -6,6 +6,8 @@
 package com.felipebz.zpa.atlas.writer
 
 import com.felipebz.zpa.atlas.extract.OracleBuiltins
+import com.felipebz.zpa.atlas.index.ColumnPlaces
+import com.felipebz.zpa.atlas.index.FileOutline
 import com.felipebz.zpa.atlas.model.*
 import java.sql.Connection
 
@@ -23,12 +25,12 @@ internal class FileRows(private val writer: RowSink, private val slots: FileSlot
 
     /**
      * Writes the rows of the file [file] at [slot]: [places] are the places column values are read into and what is
-     * counted instead, by file path, and the record fields values name, with the columns of row records' fields, by file
-     * path and value ([ValueAt]).
+     * counted instead, by file path, and the record fields values name, with the columns of row records' fields, by value
+     * ([ValueAt]).
      */
-    fun writeFile(slot: Long, file: FileFacts, places: com.felipebz.zpa.atlas.index.ColumnPlaces.Result) {
+    fun writeFile(slot: Long, file: FileFacts, places: ColumnPlaces.Result) {
         val leftOut = places.placesLeftOut[file.path].orEmpty().map { (shape, count) -> leftOutNote(shape, count) }
-        rows!!.writeFile(slot, file, places.places[file.path].orEmpty(), places.valueFields[file.path].orEmpty(), notes(file.coverage) + leftOut)
+        rows!!.writeFile(slot, file, places.places[file.path].orEmpty(), places.valueFields(file.path), notes(file.coverage) + leftOut)
     }
 
     /** Hands over what was written. */
@@ -471,13 +473,8 @@ internal class FileRows(private val writer: RowSink, private val slots: FileSlot
 
     companion object {
         /** The most rows [file] has in one table that numbers them, with its [places] and what is counted instead of others. */
-        fun most(file: FileFacts, places: com.felipebz.zpa.atlas.index.ColumnPlaces.Result): Int = maxOf(
-            maxOf(file.units.size, file.statements.size, file.occurrences.size + file.formsUses.size),
-            maxOf(file.queryBlocks.size, places.places[file.path].orEmpty().size, file.coverage.size + places.placesLeftOut[file.path].orEmpty().size),
-            maxOf(file.predicates.size, file.docComments.size, file.formsObjects.size),
-            maxOf(file.occurrences.sumOf { it.candidateKeys.size }, file.occurrences.sumOf { it.arguments.size }),
-            maxOf(file.occurrences.sumOf { it.writtenValues.size }, file.occurrences.sumOf { occurrence -> occurrence.writtenValues.sumOf { it.reads.size } })
-        )
+        fun most(file: FileOutline, places: ColumnPlaces.Result): Int =
+            maxOf(file.mostRows, places.places[file.path].orEmpty().size, file.notes + places.placesLeftOut[file.path].orEmpty().size)
 
         /** The tables of the files' rows, each with its column of the ids of a file's slot. */
         private val TABLES = listOf("unit", "sql_statement", "occurrence", "coverage_note", "column_place", "query_block").map { it to "id" } +

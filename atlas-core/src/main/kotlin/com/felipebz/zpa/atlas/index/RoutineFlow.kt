@@ -136,15 +136,11 @@ internal class RoutineFlow(
         /** The candidates of each call the index could not decide, with the path of its file. */
         val undecidedCalls = ArrayList<Pair<String, List<String>>>()
 
-        fun add(file: FileFacts) {
-            for (occurrence in file.occurrences) {
-                val key = occurrence.entityKey
-                if (key != null) {
-                    if (Role.DEFINITION in occurrence.roles) defined += key.removeSuffix("@BODY")
-                } else if (occurrence.candidateKeys.isNotEmpty() && Role.CALL in occurrence.roles) undecidedCalls += file.path to occurrence.candidateKeys
-            }
-            for (into in file.intos) {
-                if (into.fromParameter != null && into.expression == PlaceShapes.BODY_NOT_PLSQL) outside += parameterKey(file.path, into.fromParameter)
+        fun add(file: FileOutline) {
+            for (declared in file.declared) if (declared.definition) defined += declared.key.removeSuffix("@BODY")
+            for (candidates in file.undecidedCalls) undecidedCalls += file.path to candidates
+            for (into in file.arguments) {
+                if (isBodyOutside(into)) outside += parameterKey(file.path, into.fromParameter!!)
                 if (into.source == PlaceSource.OUT_ARGUMENT && into.parameterKey != null) {
                     outArguments.getOrPut(parameterKey(file.path, into.parameterKey)) { ArrayList() } += file.path to into
                 }
@@ -228,9 +224,9 @@ internal class RoutineFlow(
     private fun isDefined(parameter: String) =
         parameter !in routines.outside && ('|' in parameter || parameter.substringBeforeLast('.') in routines.defined)
 
-    /** Takes the `IN` arguments of [file]: into [flows], those within a routine, and into [seeds], the columns calls pass. */
-    fun addCalls(file: FileFacts) {
-        for (into in file.intos) if (into.source == PlaceSource.IN_ARGUMENT) inArgument(file.path, into)
+    /** Takes the `IN` arguments among [arguments], those of the file [path]: into [flows], those within a routine, and into [seeds], the columns calls pass. */
+    fun addCalls(path: String, arguments: List<IntoFact>) {
+        for (into in arguments) if (into.source == PlaceSource.IN_ARGUMENT) inArgument(path, into)
     }
 
     /** The `IN` argument [into] of the file [path]: a flow of its routine's parameter, or a column a call passes. */
@@ -660,17 +656,20 @@ internal class RoutineFlow(
         for ((path, candidates) in routines.undecidedCalls) if (candidates.any { it in parametersOf }) count(path, PlaceShapes.OUT_CALL_NOT_DECIDED)
     }
 
-    private companion object {
-        const val RETURN = PlaceShapes.RETURN_SUFFIX
+    companion object {
+        /** Whether [into] tells that the body of its parameter's routine is not PL/SQL. */
+        fun isBodyOutside(into: IntoFact) = into.fromParameter != null && into.expression == PlaceShapes.BODY_NOT_PLSQL
+
+        private const val RETURN = PlaceShapes.RETURN_SUFFIX
 
         /**
          * A parameter as a call binds it: a place's target in a package body is the body's parameter (`…)@BODY.P`), a
          * call's argument the spec's (`…).P`); a routine only the body declares is the same key on both sides.
          */
-        fun specKey(parameter: String) = parameter.replace(")@BODY.", ").")
+        private fun specKey(parameter: String) = parameter.replace(")@BODY.", ").")
 
         /** The key a parameter is followed by: a nested subprogram's is only known in its own file ([path]). */
-        fun parameterKey(path: String, parameter: String) =
+        private fun parameterKey(path: String, parameter: String) =
             if (parameter.startsWith(PlaceShapes.LOCAL_PREFIX)) "$path|$parameter" else specKey(parameter)
     }
 }

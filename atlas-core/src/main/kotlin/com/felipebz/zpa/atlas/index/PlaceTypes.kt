@@ -16,27 +16,45 @@ import com.felipebz.zpa.atlas.model.*
  * A Forms item or parameter a module's code names is typed by what it holds
  * ([com.felipebz.zpa.atlas.extract.FormsEntities.shapes]); a global holds text of no declared length.
  */
-internal class PlaceTypes(
-    declarations: Declarations,
-    /** The kind of each entity, by key. */
-    val kinds: Map<String, EntityKind>,
+internal class PlaceTypes private constructor(
+    private val shapes: Map<String, TypeShape>,
+    // A Forms item's or parameter's text is what its page shows (`CHAR 5`): its place takes the type from its shape.
+    private val texts: Map<String, String>,
+    private val kinds: Map<String, EntityKind>,
     /** The columns of each dictionary relation, in their position order. */
     private val relationColumns: Map<String, List<String>>,
     /** The datatype text of each dictionary column, by column key: what an anchor ending at a column the sources do not declare keeps. */
-    private val dictionaryTexts: Map<String, String>
+    private val dictionaryTexts: Map<String, String>,
+    private val lookups: Lookups?
 ) {
-    private val shapes: Map<String, TypeShape> = declarations.shapes
+    /**
+     * @param kinds the kind of each entity, by key
+     * @param relationColumns the columns of each dictionary relation, in their position order
+     * @param dictionaryTexts the datatype text of each dictionary column, by column key
+     */
+    constructor(declarations: Declarations, kinds: Map<String, EntityKind>, relationColumns: Map<String, List<String>>, dictionaryTexts: Map<String, String>) : this(
+        declarations.shapes,
+        declarations.texts.apply { keys.removeIf { kinds[it] == EntityKind.FORMS_ITEM || kinds[it] == EntityKind.FORMS_PARAMETER } },
+        kinds, relationColumns, dictionaryTexts, null
+    )
 
-    // A Forms item's or parameter's text is what its page shows (`CHAR 5`): its place takes the type from its shape.
-    private val texts: Map<String, String> =
-        declarations.texts.apply { keys.removeIf { kinds[it] == EntityKind.FORMS_ITEM || kinds[it] == EntityKind.FORMS_PARAMETER } }
+    /** These types, each key looked up in them told to [lookups]. */
+    fun telling(lookups: Lookups) = PlaceTypes(shapes, texts, kinds, relationColumns, dictionaryTexts, lookups)
+
+    /** What the types say of each key, with the units that declare them ([declaredIn]). */
+    fun answers(declaredIn: Map<String, UnitFact>) = KeyAnswers(kinds, shapes, texts, declaredIn, relationColumns, dictionaryTexts)
+
+    private fun <T> Map<String, T>.ask(key: String): T? {
+        lookups?.add(key)
+        return this[key]
+    }
 
     /** What the declarations of every file say of the types, by entity key, gathered file by file ([add]). */
     class Declarations {
         val shapes = HashMap<String, TypeShape>()
         val texts = HashMap<String, String>()
 
-        fun add(file: FileFacts) {
+        fun add(file: FileOutline) {
             // A package cursor declared in the spec and defined in the body: the body's query is its row.
             for (fact in file.declaredShapes) {
                 val known = shapes[fact.entityKey]
@@ -76,13 +94,16 @@ internal class PlaceTypes(
     )
 
     /** The shape the declaration of [key] has; null when none is known. */
-    fun shapeOf(key: String): TypeShape? = shapes[key]
+    fun shapeOf(key: String): TypeShape? = shapes.ask(key)
+
+    /** The kind of the entity [key]; null when no file has it. */
+    fun kindOf(key: String): EntityKind? = kinds.ask(key)
 
     /** The data type text the declaration of [key] writes; null when none is kept. */
-    fun textOf(key: String): String? = texts[key]
+    fun textOf(key: String): String? = texts.ask(key)
 
     /** The data type of the Forms item or parameter [key], as its shape tells it; null for any other entity. */
-    fun formsType(key: String): String? = if (!key.startsWith(FORMS_PREFIX)) null else when (val shape = shapes[key]) {
+    fun formsType(key: String): String? = if (!key.startsWith(FORMS_PREFIX)) null else when (val shape = shapes.ask(key)) {
         is TypeShape.Sized -> shape.type
         is TypeShape.Unsized -> shape.type
         else -> null
@@ -131,7 +152,7 @@ internal class PlaceTypes(
         return node
     }
 
-    fun of(key: String): Node = shapes[key]?.let { Node.Shape(it, key) } ?: fieldOf(key) ?: when (kinds[key]) {
+    fun of(key: String): Node = shapes.ask(key)?.let { Node.Shape(it, key) } ?: fieldOf(key) ?: when (kinds.ask(key)) {
         EntityKind.COLUMN -> Node.Column(key)
         EntityKind.TYPE -> Node.Failed("TYPE_NOT_DECLARED")
         // A Forms global holds text whose length no declaration gives.
@@ -141,7 +162,7 @@ internal class PlaceTypes(
 
     /** A field of a record type known by its type's declaration only: its own shape there. */
     private fun fieldOf(key: String): Node? {
-        val record = shapes[key.substringBeforeLast('.', "")] as? TypeShape.Record ?: return null
+        val record = shapes.ask(key.substringBeforeLast('.', "")) as? TypeShape.Record ?: return null
         return record.fields.firstOrNull { it.key == key }?.local?.let { Node.Shape(it, key) }
     }
 
@@ -182,16 +203,16 @@ internal class PlaceTypes(
         return when (val shape = record.shape) {
             is TypeShape.Anchored -> {
                 val key = shape.anchorKey
-                val row = if (key != null) shapes[key] else shape.local ?: return Node.Failed(
+                val row = if (key != null) shapes.ask(key) else shape.local ?: return Node.Failed(
                     shape.reason ?: "ANCHOR_UNRESOLVED"
                 ) to name
                 when {
                     // A cursor's row (`c%ROWTYPE`).
                     row is TypeShape.CursorRow -> item(row.items, index, name)
                     // A relation's row (`t%ROWTYPE`): its column of that name, or at that position in the dictionary.
-                    key != null && kinds[key] in RELATIONS -> when {
+                    key != null && kinds.ask(key) in RELATIONS -> when {
                         name != null -> Node.Column("$key.$name") to name
-                        else -> relationColumns[key]?.getOrNull(index!!)
+                        else -> relationColumns.ask(key)?.getOrNull(index!!)
                             ?.let { Node.Column(it) to it.substringAfterLast('.') }
                             ?: (Node.Failed("ROWTYPE_COLUMNS_UNKNOWN") to null)
                     }
@@ -206,7 +227,7 @@ internal class PlaceTypes(
                     if (name != null) shape.fields.firstOrNull { it.name == name } else shape.fields.getOrNull(index!!)
                 when {
                     field == null -> Node.Failed("FIELD_UNKNOWN") to name
-                    field.key != null && field.key in shapes -> Node.Shape(
+                    field.key != null && shapes.ask(field.key) != null -> Node.Shape(
                         shapes.getValue(field.key),
                         field.key
                     ) to field.name
@@ -253,11 +274,11 @@ internal class PlaceTypes(
             is TypeShape.CursorRow -> shape.items
             is TypeShape.Anchored -> {
                 val key = shape.anchorKey
-                val source = if (key != null) shapes[key] else shape.local
+                val source = if (key != null) shapes.ask(key) else shape.local
                 (source as? TypeShape.CursorRow)?.items ?: return prefix + when {
                     refCursor(source) != null -> "REF_CURSOR"
-                    key == null || kinds[key] in RELATIONS -> "ROWTYPE"
-                    kinds[key] == EntityKind.CURSOR -> "CURSOR"
+                    key == null || kinds.ask(key) in RELATIONS -> "ROWTYPE"
+                    kinds.ask(key) == EntityKind.CURSOR -> "CURSOR"
                     else -> "OTHER"
                 }
             }
@@ -280,7 +301,7 @@ internal class PlaceTypes(
     fun refCursor(shape: TypeShape?, depth: Int = 0): TypeShape.Unknown? = when {
         depth > MAX_DEPTH -> null
         shape is TypeShape.Unknown -> shape.takeIf { it.reason == CURSOR_VARIABLE }
-        shape is TypeShape.Named -> refCursor(shape.typeKey?.let { shapes[it] } ?: shape.local, depth + 1)
+        shape is TypeShape.Named -> refCursor(shape.typeKey?.let { shapes.ask(it) } ?: shape.local, depth + 1)
         shape is TypeShape.OutParameter -> refCursor(shape.type, depth + 1)
         else -> null
     }
@@ -290,7 +311,7 @@ internal class PlaceTypes(
      * a record, a collection or an object.
      */
     fun isScalar(returned: String): Boolean {
-        val node = structure(Node.Shape(shapes[returned] ?: return true, null), 0) as? Node.Shape ?: return true
+        val node = structure(Node.Shape(shapes.ask(returned) ?: return true, null), 0) as? Node.Shape ?: return true
         return when (val shape = node.shape) {
             is TypeShape.Record, is TypeShape.Collection, is TypeShape.CursorRow -> false
             is TypeShape.Anchored -> !shape.rowType
@@ -352,7 +373,7 @@ internal class PlaceTypes(
     fun keepsNumericPrecision(decision: Decision): Boolean = when (decision.placeClass) {
         PlaceClass.FIXED_SIZE -> decision.unit == DIGITS && decision.length != null || decision.unit == null && decision.length == null
         PlaceClass.ANCHORED_TO_COLUMN, PlaceClass.ANCHORED_ELSEWHERE ->
-            decision.source?.let { texts[it] ?: dictionaryTexts[it] }?.let(::numberWithPrecision) == true
+            decision.source?.let { texts.ask(it) ?: dictionaryTexts.ask(it) }?.let(::numberWithPrecision) == true
         else -> false
     }
 

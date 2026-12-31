@@ -35,6 +35,10 @@ internal abstract class RowInsert(val sql: String) : AutoCloseable {
         row[index - 1] = value
     }
 
+    fun setBytes(index: Int, value: ByteArray) {
+        row[index - 1] = value
+    }
+
     fun setNull(index: Int) {
         row[index - 1] = null
     }
