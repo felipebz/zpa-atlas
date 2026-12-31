@@ -20,10 +20,10 @@ export function filtersOf(params: QueryParams) {
 export const isEntityKey = (text: string) => text.startsWith("db:") || text.startsWith("forms:");
 
 /** What only modifies another filter: `inside` an entity, `containerInside` a container, `candidates` the entity filters. */
-const MODIFIERS = ["inside", "containerInside", "candidates"];
+const MODIFIERS = new Set(["inside", "containerInside", "candidates"]);
 
 /** Whether [params] narrows the query: a modifier alone does not, so it leaves the whole index. */
-export const hasFilter = (params: QueryParams) => Object.keys(filtersOf(params)).some(name => !MODIFIERS.includes(name));
+export const hasFilter = (params: QueryParams) => Object.keys(filtersOf(params)).some(name => !MODIFIERS.has(name));
 
 /** The mode of [params] that a Run of other filters keeps: groups with their dimensions, or nothing for a list. */
 export function modeOf(params: QueryParams | null): QueryParams {

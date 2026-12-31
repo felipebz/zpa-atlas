@@ -93,10 +93,10 @@ describe("literalText", () => {
     expect(literalText("BOOLEAN", "TRUE")).toBe("TRUE");
     expect(literalText("NULL", null)).toBe("NULL");
     expect(literalText("DEFAULT", null)).toBe("DEFAULT");
-    expect(literalText("NAME", "SYSDATE")).toBe(null);
-    expect(literalText("BIND", ":B1")).toBe(null);
-    expect(literalText("EXPRESSION", null)).toBe(null);
-    expect(literalText(null, null)).toBe(null);
+    expect(literalText("NAME", "SYSDATE")).toBeNull();
+    expect(literalText("BIND", ":B1")).toBeNull();
+    expect(literalText("EXPRESSION", null)).toBeNull();
+    expect(literalText(null, null)).toBeNull();
   });
 });
 

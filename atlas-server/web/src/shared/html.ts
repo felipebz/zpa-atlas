@@ -4,7 +4,7 @@ import {codeUnitName} from "../forms/forms-view";
 
 const HTML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
-export function esc(text: unknown) {
+export function esc(text: string | number | boolean | null | undefined) {
   return String(text ?? "").replace(/[&<>"']/g, c => HTML_ESCAPES[c]);
 }
 
@@ -44,7 +44,7 @@ export function langSuffix() {
 
 /** A qualifier as HTML that may break after each dot, never inside a name. */
 export function qualifierHtml(text: string) {
-  return esc(text).replace(/\./g, ".<wbr>");
+  return esc(text).replaceAll(".", ".<wbr>");
 }
 
 /**
@@ -151,7 +151,7 @@ export function lineLink(path: string, line: number, title: string, code?: CodeA
 /** A literal as it would be written: strings quoted, the others as stored; null for a name, a bind or an expression. */
 export function literalText(kind: string | null, value: string | null) {
   switch (kind) {
-    case "STRING": return "'" + value!.replace(/'/g, "''") + "'";
+    case "STRING": return "'" + value!.replaceAll("'", "''") + "'";
     case "NUMBER": case "BOOLEAN": return value;
     case "NULL": return "NULL";
     case "DEFAULT": return "DEFAULT";

@@ -352,7 +352,7 @@ groupsElement.addEventListener("toggle", e => {
   const details = e.target as HTMLDetailsElement;
   if (details.matches("details.tnode")) {
     const id = Number(details.dataset.item);
-    if (details.open && page.tree && page.tree.built[id] === 0) buildChildren(id);
+    if (details.open && page.tree?.built[id] === 0) buildChildren(id);
     return;
   }
   if (details.matches("details.ngroup") && details.open && page.built[Number(details.dataset.group)] === 0) buildRows(details);
@@ -499,7 +499,7 @@ function showPath(index: number) {
 function overloadsOnPath(named: EntitySummary[]) {
   const byRoutine = new Map<string, EntitySummary[]>();
   for (const entity of named) {
-    const routine = entity.key.replace(/\(.*$/s, "");
+    const routine = entity.key.split("(", 1)[0];
     const list = byRoutine.get(routine) ?? [];
     if (!list.some(e => e.key === entity.key)) list.push(entity);
     byRoutine.set(routine, list);

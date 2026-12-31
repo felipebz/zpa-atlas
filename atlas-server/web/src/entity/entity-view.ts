@@ -3,13 +3,13 @@
 
 import type {CodeAt, EntityDetail, EntitySummary} from "../shared/api";
 
-const ROUTINE_KINDS = ["PROCEDURE", "FUNCTION"];
+const ROUTINE_KINDS = new Set(["PROCEDURE", "FUNCTION"]);
 /** A package body's own variables, constants and types: always private to the body. */
-const BODY_OWN_KINDS = ["PACKAGE_VARIABLE", "PACKAGE_CONSTANT", "TYPE"];
+const BODY_OWN_KINDS = new Set(["PACKAGE_VARIABLE", "PACKAGE_CONSTANT", "TYPE"]);
 
 /** Whether [member] is a package body's own variable, constant or type, private to the body. */
 export function isBodyOwn(member: Pick<EntitySummary, "key" | "kind">) {
-  return BODY_OWN_KINDS.includes(member.kind) && isBodyKey(member.key);
+  return BODY_OWN_KINDS.has(member.kind) && isBodyKey(member.key);
 }
 
 /**
@@ -127,7 +127,7 @@ export function entityTags(entity: Pick<EntityDetail, "key" | "kind" | "external
   if (entity.external) tags.push("external");
   if (isBodyKey(entity.key)) {
     const hasSpec = entity.partners.some(p => p.direction === "OUT");
-    const routine = ROUTINE_KINDS.includes(entity.kind) && entity.parent !== null && ["PACKAGE", "TYPE"].includes(entity.parent.kind);
+    const routine = ROUTINE_KINDS.has(entity.kind) && entity.parent !== null && ["PACKAGE", "TYPE"].includes(entity.parent.kind);
     if (!hasSpec && (routine || isBodyOwn(entity))) tags.push("private");
     else tags.push("body");
   }

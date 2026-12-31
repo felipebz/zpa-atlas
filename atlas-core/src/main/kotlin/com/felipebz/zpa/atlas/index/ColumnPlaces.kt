@@ -92,7 +92,7 @@ internal object ColumnPlaces {
     /** The places of each file by its own facts, by path: those of an earlier run where [answers] are the same, and new ones elsewhere. */
     private fun decided(facts: StoredFacts, direct: DirectPlaces, answers: KeyAnswers): Map<String, FilePlaces> {
         val paths = facts.paths
-        val before = paths.parallelStream().map { Optional.ofNullable(facts.placesBefore(it)) }.toList()
+        val before: List<Optional<FilePlaces>> = paths.parallelStream().map { Optional.ofNullable(facts.placesBefore(it)) }.toList()
         val known = answers.of(before.map { it.map(FilePlaces::lookups).orElse(NO_LOOKUPS) })
         return paths.indices.toList().parallelStream().map { index ->
             before[index].filter { it.answers == known[index] }.orElseGet { decide(facts, paths[index], direct, answers) }

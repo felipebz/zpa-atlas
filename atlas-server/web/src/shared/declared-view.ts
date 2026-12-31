@@ -15,7 +15,7 @@ export interface DeclaredFact {
   spec: string | null;
 }
 
-const ROUTINE_KINDS = ["PROCEDURE", "FUNCTION"];
+const ROUTINE_KINDS = new Set(["PROCEDURE", "FUNCTION"]);
 
 /** A function's return type, for its signature line; null for anything else or when not written. */
 export function returnType(kind: string, declared: Declared | null): string | null {
@@ -36,7 +36,7 @@ export function declaredFacts(kind: string, declared: Declared | null): Declared
   // A Forms module's Name property is its page's title, not a fact under it.
   if (kind === "FORMS_MODULE") return facts;
   const typeSpec = differs(declared.type, spec?.type);
-  if (ROUTINE_KINDS.includes(kind)) {
+  if (ROUTINE_KINDS.has(kind)) {
     if (typeSpec !== null) facts.push({ label: "returns", text: declared.type ?? "", cut: false, fromSpec: false, spec: typeSpec });
     return facts;
   }
@@ -71,8 +71,8 @@ export function memberType(member: Member): string | null {
 }
 
 /** The kinds whose declared type the file page's popover shows (a Forms item's or parameter's as `CHAR 5`, `NUMBER`). */
-const TYPED_KINDS = ["LOCAL_VARIABLE", "LOCAL_CONSTANT", "PACKAGE_VARIABLE", "PACKAGE_CONSTANT", "PARAMETER", "RECORD_FIELD", "ATTRIBUTE",
-  "FORMS_ITEM", "FORMS_PARAMETER"];
+const TYPED_KINDS = new Set(["LOCAL_VARIABLE", "LOCAL_CONSTANT", "PACKAGE_VARIABLE", "PACKAGE_CONSTANT", "PARAMETER", "RECORD_FIELD", "ATTRIBUTE",
+  "FORMS_ITEM", "FORMS_PARAMETER"]);
 
 /**
  * A variable's, constant's, parameter's or field's declaration in one line, as the popover shows it: its type, then
@@ -80,7 +80,7 @@ const TYPED_KINDS = ["LOCAL_VARIABLE", "LOCAL_CONSTANT", "PACKAGE_VARIABLE", "PA
  * or when nothing is declared.
  */
 export function declaredLine(kind: string, declared: Declared | null): string | null {
-  if (!TYPED_KINDS.includes(kind)) return null;
+  if (!TYPED_KINDS.has(kind)) return null;
   const facts = declaredFacts(kind, declared);
   const type = facts.find(f => f.label === "type")?.text ?? null;
   const value = facts.find(f => f.label === "default" || f.label === "initial");

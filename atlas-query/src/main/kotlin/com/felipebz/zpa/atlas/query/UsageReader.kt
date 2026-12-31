@@ -82,7 +82,7 @@ internal class UsageReader(private val connection: Connection) {
      */
     internal fun usageHits(key: String, roleFilter: Set<String>, filter: UsageFilter): Pair<List<Hit>, List<Hit>>? {
         val (_, statuses, scope, includeCandidates, via, paths) = filter
-        val files = paths.fileCondition("o.file_id")
+        val files = paths.fileCondition(USE_FILE)
         if (connection.query("SELECT 1 FROM entity WHERE key = ?", listOf(key)) { 1 }.isEmpty()) return null
         // UNION, not UNION ALL, in the recursive CTEs: an entity already in the set is not followed again (no cycles).
         val hits = connection.query(
@@ -196,7 +196,7 @@ internal class UsageReader(private val connection: Connection) {
         var formsItems = 0L
         val withoutValue = sortedMapOf<String, Long>()
         if (kind == "COLUMN") {
-            val files = paths.fileCondition("o.file_id", onlyFilter = true)
+            val files = paths.fileCondition(USE_FILE, onlyFilter = true)
             connection.query(
                 """$COLUMN_REACH
                    SELECT o.origin = 'FORMS_IMPLICIT', CASE WHEN o.origin = 'FORMS_IMPLICIT' THEN count(DISTINCT o.container_entity_id) ELSE count(*) END, u.reason
@@ -235,6 +235,7 @@ internal class UsageReader(private val connection: Connection) {
          *   chain, whatever INSTEAD OF triggers the views below its target have; it never runs one.
          * - [OTHER]: a write that is no INSERT or UPDATE (an assignment) stops at a view with any INSTEAD OF trigger.
          */
+        private const val USE_FILE = "o.file_id"
         private const val VALUE_COLUMNS = "occurrence_id, value_kind, value, entity_id, field, column_id, column_reason"
 
         internal enum class ViewWrite(val event: String?) { INSERT("INSERT"), UPDATE("UPDATE"), DELETE("DELETE"), MERGE(null), OTHER(null) }
@@ -308,7 +309,7 @@ internal class UsageReader(private val connection: Connection) {
      * of the values read: they never decide where the statement starts.
      */
     private fun valueSource(key: String, paths: PathFilter): Statement? = valueSource(key)?.let { source ->
-        val (condition, parameters) = paths.fileCondition("o.file_id", onlyFilter = true) ?: return@let source
+        val (condition, parameters) = paths.fileCondition(USE_FILE, onlyFilter = true) ?: return@let source
         Statement("SELECT v.* FROM (${source.sql}) v JOIN occurrence o ON o.id = v.occurrence_id WHERE $condition", source.parameters + parameters)
     }
 

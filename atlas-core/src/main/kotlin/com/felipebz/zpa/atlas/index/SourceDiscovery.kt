@@ -147,7 +147,7 @@ internal object SourceDiscovery {
         val notModules = outcomes.mapNotNull { it.notRead }
         val duplicates = outcomes.mapNotNull { it.duplicate }
         val notes = ArrayList<CoverageFact>()
-        for ((what, left) in skipped) notes += CoverageFact("FORMS_FILE_SKIPPED", "${left.size} $what file(s) not indexed: ${shown(left)}")
+        for ((what, left: List<String>) in skipped) notes += CoverageFact("FORMS_FILE_SKIPPED", "${left.size} $what file(s) not indexed: ${shown(left)}")
         if (notModules.isNotEmpty()) notes += CoverageFact("FORMS_FILE_NOT_READ", "${notModules.size} file(s) held no module their reader could read: ${shown(notModules)}")
         if (duplicates.isNotEmpty()) {
             notes += CoverageFact("FORMS_MODULE_DUPLICATED", "${duplicates.size} module file(s) not indexed: a file of the same module, first by path, is: ${shown(duplicates)}")

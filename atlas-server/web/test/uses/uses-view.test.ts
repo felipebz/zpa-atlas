@@ -61,9 +61,9 @@ describe("groupOf", () => {
 describe("enclosingRoutine", () => {
   it("names the routine of a row grouped by program, not the program itself or its body", () => {
     expect(enclosingRoutine(row({}))).toBe(closeMonth);
-    expect(enclosingRoutine(row({ container: billing }))).toBe(null);
-    expect(enclosingRoutine(row({ container: billingBody }))).toBe(null);
-    expect(enclosingRoutine(row({ container: null }))).toBe(null);
+    expect(enclosingRoutine(row({ container: billing }))).toBeNull();
+    expect(enclosingRoutine(row({ container: billingBody }))).toBeNull();
+    expect(enclosingRoutine(row({ container: null }))).toBeNull();
   });
 });
 
@@ -94,11 +94,11 @@ describe("rowNaming", () => {
 describe("shownStatement", () => {
   it("shows the statement only when no role says it", () => {
     expect(shownStatement(row({ statementKind: "SELECT" }))).toBe("SELECT");
-    expect(shownStatement(row({ roles: ["SQL_SELECT"], statementKind: "SELECT" }))).toBe(null);
-    expect(shownStatement(row({ roles: ["DDL_TRUNCATE"], statementKind: "DDL" }))).toBe(null);
+    expect(shownStatement(row({ roles: ["SQL_SELECT"], statementKind: "SELECT" }))).toBeNull();
+    expect(shownStatement(row({ roles: ["DDL_TRUNCATE"], statementKind: "DDL" }))).toBeNull();
     expect(shownStatement(row({ roles: ["READ"], statementKind: "DDL" }))).toBe("DDL");
-    expect(shownStatement(row({ roles: [], status: "DYNAMIC", statementKind: "DYNAMIC" }))).toBe(null);
-    expect(shownStatement(row({}))).toBe(null);
+    expect(shownStatement(row({ roles: [], status: "DYNAMIC", statementKind: "DYNAMIC" }))).toBeNull();
+    expect(shownStatement(row({}))).toBeNull();
   });
 });
 
@@ -110,7 +110,7 @@ describe("argumentChip", () => {
   it("names the parameter by its label, else the bound parameter, else nothing", () => {
     expect(argumentChip(arg("NUMBER", "1", "P_ID")).name).toBe("P_ID");
     expect(argumentChip(arg("NUMBER", "1", null, entity("k", "PARAMETER", "d", "P_ID"))).name).toBe("P_ID");
-    expect(argumentChip(arg("NUMBER", "1")).name).toBe(null);
+    expect(argumentChip(arg("NUMBER", "1")).name).toBeNull();
   });
 
   it("reads a string quoted, NULL as written and an expression as a word", () => {

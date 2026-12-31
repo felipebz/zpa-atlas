@@ -182,7 +182,10 @@ export function groupHits<T extends { key: string; usages: number }>(hits: T[]):
   for (const h of hits) {
     const parent = parentKeyOf(h.key);
     let group = groups.get(parent);
-    if (!group) groups.set(parent, group = { spec: null, body: null, usages: 0 });
+    if (!group) {
+      group = { spec: null, body: null, usages: 0 };
+      groups.set(parent, group);
+    }
     if (h.key === parent) group.spec = h;
     else group.body = h;
     group.usages += h.usages;

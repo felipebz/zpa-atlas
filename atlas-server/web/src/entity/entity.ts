@@ -118,7 +118,7 @@ function renderEntity(entity: EntityDetail) {
 
   // What a parameter is passed and what a column is written: the same groups, from different rows.
   const valuesTitle = entity.kind === "PARAMETER" ? "values.title.passed" : entity.kind === "COLUMN" ? "values.title.written" : null;
-  if (valuesTitle) loadValues(valuesTitle);
+  if (valuesTitle) void loadValues(valuesTitle);
   // Where a column's value is read into in PL/SQL, compared with the column's size: the places where it lands alone
   // count for the section, those where it is one part of a concatenation join the list when the reader asks.
   const placeCount = entity.kind === "COLUMN" ? placesTotal(entity.placesByClass) : 0;
@@ -130,8 +130,8 @@ function renderEntity(entity: EntityDetail) {
       if (currentView === "flow" && location.hash === "#places") showView("size", "replace");
     });
   }
-  if (written) loadSources();
-  if (entity.kind === "COLUMN") loadWritten();
+  if (written) void loadSources();
+  if (entity.kind === "COLUMN") void loadWritten();
 
   // A column's places sit with where its value goes until their first page says the column has a size to compare.
   if (placeCount + joinedCount > 0) document.getElementById("view-flow")!.append(document.getElementById("places")!);
@@ -308,9 +308,9 @@ onUrlChange(() => {
   followUrlFilters();
 });
 
-(async () => {
+await (async () => {
   await initI18n();
-  showBanner();
+  void showBanner();
   if (!key) {
     setPageTitle(t("page.entity.titleMissing"));
     document.getElementById("header")!.textContent = t("entity.missingKey");

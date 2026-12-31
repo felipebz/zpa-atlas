@@ -280,7 +280,7 @@ export function formsGlobalHtml(key: string, uses: FormsGlobalModule[]) {
     `<thead><tr><th>${esc(t("forms.global.module"))}</th><th>${esc(t("forms.global.file"))}</th>` +
     `<th class="num">${esc(t("forms.global.writes"))}</th><th class="num">${esc(t("forms.global.reads"))}</th></tr></thead><tbody>` +
     globalUseRows(key, uses).map(row => `<tr><td>${entityLink(row.module)}</td>` +
-      `<td class="grow"><a class="mono" href="${fileHref(row.path)}">${esc(row.path).replace(/\//g, "/<wbr>")}</a></td>` +
+      `<td class="grow"><a class="mono" href="${fileHref(row.path)}">${esc(row.path).replaceAll("/", "/<wbr>")}</a></td>` +
       count(row.writes, row.writesQuery) + count(row.reads, row.readsQuery) + `</tr>`).join("") + `</tbody>`, "compact");
 }
 

@@ -21,7 +21,10 @@ export function appendPieces(target: HTMLElement, shown: { text: string; pieces:
     const part = piece.color === null ? document.createTextNode(shown.text.slice(piece.from, piece.to))
       : Object.assign(document.createElement("span"), { className: "tok-" + CODE_COLORS[piece.color], textContent: shown.text.slice(piece.from, piece.to) });
     if (piece.mark) {
-      if (!mark) target.append(mark = document.createElement("mark"));
+      if (!mark) {
+        mark = document.createElement("mark");
+        target.append(mark);
+      }
       mark.append(part);
     } else {
       mark = null;

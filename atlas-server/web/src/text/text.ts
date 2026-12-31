@@ -48,7 +48,7 @@ function writeForm(params: TextParams) {
   const key = params.container;
   if (key) {
     pick(box, { key, kind: "", display: key, name: key, external: false });
-    entityOf(key).then(e => { if (picks.container?.key === key) pick(box, e); });
+    void entityOf(key).then(e => { if (picks.container?.key === key) pick(box, e); });
   }
 }
 
@@ -143,7 +143,10 @@ async function load(params: TextParams, after: number | null, ran: number) {
     answer.innerHTML = `<div class="card"><div class="total-bar"><p class="total"></p></div><div class="text-groups"></div></div>`;
     answer.querySelector(".total")!.textContent = totalText(page);
     announce(totalText(page));
-    if (page.total > 0) answer.querySelector(".total-bar")!.appendChild(tabControl ??= tabWidthControl());
+    if (page.total > 0) {
+      tabControl ??= tabWidthControl();
+      answer.querySelector(".total-bar")!.appendChild(tabControl);
+    }
     groups = new Map();
     containers = new Map();
   }
@@ -169,7 +172,7 @@ async function load(params: TextParams, after: number | null, ran: number) {
     more.textContent = t("text.more", { shown: list.querySelectorAll(".tline").length, total: page.total });
     more.addEventListener("click", () => {
       more.disabled = true;
-      load(params, page.nextAfter, ran);
+      void load(params, page.nextAfter, ran);
     });
     list.after(more);
   }
@@ -186,7 +189,7 @@ function run(params: TextParams, change: UrlChange) {
   if (!params.text) {
     answer.innerHTML = "";
     // No search: the examples, while no other search starts.
-    showExamples(tryList, () => ran === generation);
+    void showExamples(tryList, () => ran === generation);
     return;
   }
   tryList.hidden = true;
@@ -195,7 +198,7 @@ function run(params: TextParams, change: UrlChange) {
     return;
   }
   message(t("banner.loading"));
-  load(params, null, ran);
+  void load(params, null, ran);
 }
 
 form.addEventListener("submit", e => {
@@ -209,10 +212,10 @@ onUrlChange(() => {
   run(params, "replace");
 });
 
-(async () => {
+await (async () => {
   await initI18n();
   form.querySelectorAll<HTMLElement>(".suggest").forEach(setupSuggest);
-  showBanner();
+  void showBanner();
   const initial = textParamsOf(location.search);
   writeForm(initial);
   run(initial, "replace");

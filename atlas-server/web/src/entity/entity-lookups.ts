@@ -249,7 +249,7 @@ function rowHtml(row: KeyLookupRow, index: number) {
 function routineLink(routine: EntitySummary) {
   const forms = formsRoutineParts(routine);
   if (!forms) return entityLink(routine, { noBodyBadge: true });
-  const context = esc(forms.context).replace(/\//g, "/<wbr>");
+  const context = esc(forms.context).replaceAll("/", "/<wbr>");
   return `<a href="${esc(entityHref(routine.key))}"><span class="ename" title="${esc(routine.display)}">` +
     `<span class="qualifier">${context}</span><span class="name">${nameBreaksHtml(forms.name)}</span></span></a>`;
 }

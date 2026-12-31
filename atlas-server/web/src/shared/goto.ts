@@ -140,7 +140,10 @@ function key(e: KeyboardEvent) {
     e.preventDefault();
     const q = input.value.trim();
     const { mode, rest } = paletteMode(q);
-    if (e.shiftKey) { if (mode === "objects" && rest) go(objectsHref(rest)); return; }
+    if (e.shiftKey) {
+      if (mode === "objects" && rest) go(objectsHref(rest));
+      return;
+    }
     if (mode !== "objects") {
       // The other lists are made for the text in the field, or are coming: Enter does the chosen entry once it is there.
       if (listedFor === q && items[active]) choose(items[active]);
@@ -148,7 +151,7 @@ function key(e: KeyboardEvent) {
     }
     const action = enterAction(rest, { text: listedFor === q ? rest : null, hrefs: items.map(item => item.href), active });
     if (action && "open" in action) go(action.open);
-    else if (action) enterWhenListed(action.wait);
+    else if (action) void enterWhenListed(action.wait);
   }
 }
 
@@ -244,9 +247,11 @@ function fill() {
       const h = (g.spec ?? g.body)!;
       return { href: entityHref(h.key), html: rowHtml(h, options(h), g.spec === null) };
     });
-    items.push({ href: objectsHref(q), html: `<span class="goto-all">${esc(t("goto.all", { q }))}</span>`, all: true });
-    // The search is by the start of a name: a name inside another one, or a text, is in the code.
-    items.push(codeItem(q));
+    items.push(
+      { href: objectsHref(q), html: `<span class="goto-all">${esc(t("goto.all", { q }))}</span>`, all: true },
+      // The search is by the start of a name: a name inside another one, or a text, is in the code.
+      codeItem(q)
+    );
     render(typed, groups.length ? "" : `<li class="goto-none" role="presentation">${esc(t("goto.none", { q }))}</li>`);
   }, 150);
 }

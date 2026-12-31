@@ -27,7 +27,7 @@ function startOf(piece: HTMLElement) {
   return start;
 }
 
-const lineOf = (piece: HTMLElement) => piece.closest(".ln");
+const lineOf = (piece: HTMLElement) => piece.closest<HTMLElement>(".ln");
 
 /** Wires the names of [root]; [show] is called with the name chosen (clicked, or Enter or Space on it). */
 export function setupNameFocus(root: HTMLElement, show: (piece: HTMLElement) => void): NameFocus {
@@ -81,7 +81,7 @@ export function setupNameFocus(root: HTMLElement, show: (piece: HTMLElement) => 
         go(names[names.indexOf(startOf(active)) + delta]);
         return;
       }
-      const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--stick-top")) || 0;
+      const top = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--stick-top")) || 0;
       go(delta > 0 ? names.find(n => n.getBoundingClientRect().top >= top) : [...names].reverse().find(n => n.getBoundingClientRect().bottom <= innerHeight));
     },
     focusLine(line) {
@@ -89,7 +89,7 @@ export function setupNameFocus(root: HTMLElement, show: (piece: HTMLElement) => 
       if (!row) return;
       const names = nameStarts(root);
       go(names.find(n => {
-        const at = Number(lineOf(n)?.getAttribute("data-line"));
+        const at = Number(lineOf(n)?.dataset.line);
         return at >= line;
       }));
     },

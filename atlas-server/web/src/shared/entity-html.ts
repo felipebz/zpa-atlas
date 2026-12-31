@@ -29,7 +29,7 @@ export function nameHtml(entity: EntitySummary, options?: NameOptions) {
   const qualifier = shown.qualifier ? `<span class="qualifier">${parts ? partBreaksHtml(shown.qualifier) : qualifierHtml(shown.qualifier)}</span>` : "";
   // A parameter list may break at its spaces and after an underscore, as the name does, never inside a word; with
   // [NameOptions.partBreaks], only after a comma or a parenthesis.
-  const word = (text: string) => parts ? partBreaksHtml(text) : esc(text).replace(/_/g, "_<wbr>");
+  const word = (text: string) => parts ? partBreaksHtml(text) : esc(text).replaceAll("_", "_<wbr>");
   const params = shown.params === null ? "" : `<span class="params">${word(shown.params)}</span>`;
   const name = `<span class="name">${word(shown.bare)}${params}${esc(shown.collision)}</span>`;
   const body = !options?.noBodyBadge && ((shown.parts.body && !options?.noBadge) || (shown.parts.qualifierBody && !options?.relative));
@@ -132,7 +132,7 @@ export function fillHtml(key: string, html: Record<string, string>) {
 }
 
 /** Kinds whose body holds code: their body place reads "implemented". */
-const CODE_KINDS = ["PROCEDURE", "FUNCTION", "PACKAGE", "TYPE", "TRIGGER", "FORMS_PROGRAM_UNIT"];
+const CODE_KINDS = new Set(["PROCEDURE", "FUNCTION", "PACKAGE", "TYPE", "TRIGGER", "FORMS_PROGRAM_UNIT"]);
 
 /**
  * A place of an entity as HTML: the half it is in (a link to the other half's page) and its line, linking to the file
@@ -144,13 +144,13 @@ export function placeHtml(place: Place, entity: Pick<EntitySummary, "key" | "kin
   const lineLink = `<a href="${lineHref(place.path, place.line, place.code)}" ` +
     `title="${esc(`${lineTitle(place.path, place.line, place.code)}:${place.col}`)}">${esc(t("entity.line", { line: place.code?.line ?? place.line }))}</a>`;
   // A path may break after each slash, so a long one wraps on a phone; a unit's name after an underscore or a dot.
-  const where = place.code ? nameBreaksHtml(codeUnitName(place.code.key)) : place.file ? esc(place.path).replace(/\//g, "/<wbr>") : null;
+  const where = place.code ? nameBreaksHtml(codeUnitName(place.code.key)) : place.file ? esc(place.path).replaceAll("/", "/<wbr>") : null;
   const line = where !== null ? fillHtml("entity.where.file", { path: `<span class="mono">${where}</span>`, line: lineLink }) : lineLink;
   const badge = status && status !== "RESOLVED" ? " " + statusBadge(status) : "";
   if (place.half === null) return line + badge;
   const word = esc(t(place.half === "spec" ? "entity.where.theSpec" : "entity.where.theBody"));
   const part = place.partner ? `<a class="half" href="${entityHref(place.partner.key)}">${word}</a>` : word;
-  const implemented = CODE_KINDS.includes(entity.kind) && !isBodyOwn(entity);
+  const implemented = CODE_KINDS.has(entity.kind) && !isBodyOwn(entity);
   const message = place.half === "spec" ? "entity.where.declared" : implemented ? "entity.where.implemented" : "entity.where.declaredBody";
   return fillHtml(message, { part, line }) + badge;
 }

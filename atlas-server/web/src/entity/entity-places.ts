@@ -280,18 +280,18 @@ export function setupPlaces(joinedOnly: boolean, onSized: () => void) {
       if (placeState.verdicts.has(name) && !shown.some(v => v !== name && placeState.verdicts.has(v))) return;
       if (!placeState.verdicts.delete(name)) placeState.verdicts.add(name);
       verdict.setAttribute("aria-pressed", String(placeState.verdicts.has(name)));
-      loadPlaceGroups(false);
+      void loadPlaceGroups(false);
       return;
     }
     if (target.closest("button.place-back")) {
       window.clearTimeout(placeState.typing);
       holder.querySelector<HTMLInputElement>(".place-size")!.value = "";
       placeState.size = null;
-      loadPlaceGroups(false);
+      void loadPlaceGroups(false);
       return;
     }
     if (target.closest("button.place-more")) {
-      loadPlaceGroups(true);
+      void loadPlaceGroups(true);
       return;
     }
     if (target.closest("a, button, input, select, label")) return;
@@ -329,7 +329,7 @@ export function setupPlaces(joinedOnly: boolean, onSized: () => void) {
     if (target.matches(".place-source")) placeState.source = (target.value || null) as PlaceSource | null;
     else if (target.matches(".place-joined input")) placeState.concatenated = (target as HTMLInputElement).checked;
     else return;
-    loadPlaceGroups(false);
+    void loadPlaceGroups(false);
   });
-  loadPlaceGroups(false);
+  void loadPlaceGroups(false);
 }

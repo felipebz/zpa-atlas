@@ -38,9 +38,9 @@ export async function showBanner() {
   const project = currentProject();
   if (project) {
     document.title = projectTitle(currentProjectTitle(), document.title);
-    showProject(project);
+    void showProject(project);
   }
-  showUser(date);
+  void showUser(date);
   try {
     const answer = await api<RunAnswer>("api/run");
     setProjectTabWidth(answer.tabWidth);
@@ -95,7 +95,7 @@ export function showBaseBar() {
   setupThemeSwitch(push);
   const theme = push.previousElementSibling as HTMLElement;
   push.remove();
-  showUser(theme);
+  void showUser(theme);
 }
 
 /** A panel under the top bar that [button] opens and closes; one panel is open at a time, and Esc or a click elsewhere closes it. */

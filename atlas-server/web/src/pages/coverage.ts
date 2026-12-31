@@ -132,7 +132,7 @@ async function render(summary: RunSummary | null) {
   wanted?.scrollIntoView();
 }
 
-void (async () => {
+await (async () => {
   await initI18n();
   const summary = await showBanner();
   await render(summary);

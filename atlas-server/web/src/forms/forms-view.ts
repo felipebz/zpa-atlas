@@ -360,7 +360,7 @@ export function filterTree(tree: FormsTree, text: string): FormsFilter | null {
   const parents = parentsOf(tree);
   const matches: string[] = [];
   walk(rootOf(tree), (id, _, __, entity) => {
-    if (entity !== null && entity.name.toLowerCase().includes(wanted)) matches.push(id);
+    if (entity?.name.toLowerCase().includes(wanted)) matches.push(id);
   });
   const shown = new Set<string>();
   const open = new Set<string>();

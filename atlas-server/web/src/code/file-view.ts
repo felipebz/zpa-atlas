@@ -125,7 +125,7 @@ export function currentEntry(entries: OutlineEntry[], line: number) {
 }
 
 /** The kinds a routine declares inside itself, shown by name alone in the routine's own file. */
-const ROUTINE_MEMBER_KINDS = ["PARAMETER", "LOCAL_VARIABLE", "LOCAL_CONSTANT", "CURSOR", "TYPE"];
+const ROUTINE_MEMBER_KINDS = new Set(["PARAMETER", "LOCAL_VARIABLE", "LOCAL_CONSTANT", "CURSOR", "TYPE"]);
 
 /** Whether [key] ends with a routine's parameter list (`…LOAD(P_ID IN NUMBER)@BODY`): the key of a routine. */
 const isRoutineKey = (key: string) => /\)(@BODY)?(#\d+)?$/.test(key);
@@ -145,7 +145,7 @@ function lastName(key: string): [string, string] | null {
 export function routineMemberName(entity: EntitySummary): string | null {
   const own = lastName(entity.key);
   if (own === null) return null;
-  if (ROUTINE_MEMBER_KINDS.includes(entity.kind)) return isRoutineKey(own[0]) ? entity.name : null;
+  if (ROUTINE_MEMBER_KINDS.has(entity.kind)) return isRoutineKey(own[0]) ? entity.name : null;
   if (entity.kind !== "RECORD_FIELD") return null;
   const type = lastName(own[0]);
   return type !== null && isRoutineKey(type[0]) ? type[1] + "." + entity.name : null;
@@ -160,7 +160,7 @@ export function innermost(occurrences: FileOccurrence[], indexes: number[]): num
   const size = (o: FileOccurrence) => (o.at[2] - o.at[0]) * 1_000_000 + (o.at[3] - o.at[1]);
   const linked = indexes.filter(i => occurrences[i].entity !== null);
   if (linked.length === 0) return null;
-  return linked.reduce((best, i) => size(occurrences[i]) < size(occurrences[best]) ? i : best);
+  return linked.reduce((best, i) => size(occurrences[i]) < size(occurrences[best]) ? i : best, linked[0]);
 }
 
 /** The occurrences of the file's entity [entity] (an index of [FileView.entities]), in reading order. */

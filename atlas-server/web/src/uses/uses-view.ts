@@ -117,7 +117,7 @@ export type UseMark = Array<[number, number]>;
 export function useMark(span: UseSpan, line: string, named?: { written: string; length: number | null }): UseMark {
   let to = span.endLine > span.startLine ? line.length : Math.min(span.endCol, line.length);
   // The name's end, when the line still has the written name where the span starts.
-  if (named && named.length !== null && line.startsWith(named.written.slice(0, named.length), span.startCol)) {
+  if (named?.length != null && line.startsWith(named.written.slice(0, named.length), span.startCol)) {
     to = Math.min(to, span.startCol + named.length);
   }
   return span.startCol < to ? [[span.startCol, to]] : [];

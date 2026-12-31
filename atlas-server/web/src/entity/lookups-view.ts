@@ -116,7 +116,7 @@ export function comparisonText(say: Say, c: KeyComparison) {
  * name may hold any character, so it is matched literally.
  */
 export function tableNameAt(line: string, name: string): [number, number] | null {
-  const literal = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const found = new RegExp(`(?<![\\p{L}\\p{N}_$#])${literal}(?![\\p{L}\\p{N}_$#])`, "iu").exec(line);
+  const literal = name.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+  const found = new RegExp(String.raw`(?<![\p{L}\p{N}_$#])${literal}(?![\p{L}\p{N}_$#])`, "iu").exec(line);
   return found ? [found.index, found.index + found[0].length] : null;
 }

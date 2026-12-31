@@ -80,7 +80,7 @@ export function headerHtml(entity: EntityDetail, direct: number) {
   // A Forms module's file, whose code the file page shows: its first piece of code once the tree says which.
   if (forms !== null && entity.kind === "FORMS_MODULE") {
     facts.unshift(fillHtml("forms.file", {
-      path: `<a class="mono" id="formsFile" href="${fileHref(forms.path)}">${esc(forms.path).replace(/\//g, "/<wbr>")}</a>`
+      path: `<a class="mono" id="formsFile" href="${fileHref(forms.path)}">${esc(forms.path).replaceAll("/", "/<wbr>")}</a>`
     }));
   }
   // A body's own variable, constant or type is not part of the package's interface: said in words, first.

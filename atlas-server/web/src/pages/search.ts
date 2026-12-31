@@ -152,7 +152,7 @@ onUrlChange(() => {
   void search("replace");
 });
 
-(async () => {
+await (async () => {
   const codes = loadCodes();
   codes.catch(() => {});
   await initI18n();
@@ -160,7 +160,7 @@ onUrlChange(() => {
   let failure: string | null = null;
   const kinds = await codes.then(searchKinds, e => { failure = errorMessage(e); return []; });
   for (const kind of kinds) kindSelect.insertAdjacentHTML("beforeend", `<option value="${esc(kind)}">${esc(kindLabel(kind))}</option>`);
-  showBanner();
+  void showBanner();
   document.getElementById("searchHint")!.innerHTML = t("home.searchHint");
   if (new URLSearchParams(location.search).get("q")) readAddress();
   await search("replace");

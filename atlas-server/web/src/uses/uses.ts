@@ -151,7 +151,7 @@ async function showLines(placed: Map<number, { row: OccurrenceRow; element: HTML
 }
 
 const fileLink = (path: string, code: CodeAt | null) =>
-  `<a class="mono" href="${fileHref(path, code)}">${esc(path).replace(/\//g, "/<wbr>")}</a>`;
+  `<a class="mono" href="${fileHref(path, code)}">${esc(path).replaceAll("/", "/<wbr>")}</a>`;
 
 /**
  * A program's short name: without its schema, its owner package kept (dropped too when the owner is the page's own
@@ -160,7 +160,7 @@ const fileLink = (path: string, code: CodeAt | null) =>
  */
 export function programHtml(program: EntitySummary, context: UsesContext) {
   if (program.kind.startsWith("FORMS_")) {
-    return `<a class="mono" href="${entityHref(program.key)}" title="${esc(program.display)}">${nameBreaksHtml(program.display).replace(/\//g, "/<wbr>")}</a>`;
+    return `<a class="mono" href="${entityHref(program.key)}" title="${esc(program.display)}">${nameBreaksHtml(program.display).replaceAll("/", "/<wbr>")}</a>`;
   }
   const within = programWithin(program, context.page);
   return `<a href="${entityHref(program.key)}">${nameHtml(program, { within: within ? { display: within } : undefined, noBodyBadge: true })}</a>`;

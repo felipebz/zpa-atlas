@@ -413,9 +413,9 @@ window.addEventListener("popstate", () => {
   void openCode(wanted);
 });
 
-(async () => {
+await (async () => {
   await initI18n();
-  showBanner();
+  void showBanner();
   document.getElementById("fileKeys")!.innerHTML = t("file.keys");
   const header = document.getElementById("header")!;
   if (!path) { header.textContent = t("file.missingPath"); return; }

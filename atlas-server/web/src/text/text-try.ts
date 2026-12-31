@@ -13,7 +13,7 @@ interface Example {
   files: number;
 }
 
-const ROUTINES = ["PROCEDURE", "FUNCTION"];
+const ROUTINES = new Set(["PROCEDURE", "FUNCTION"]);
 const WRITES = ["SQL_INSERT", "SQL_UPDATE", "SQL_DELETE", "SQL_MERGE"];
 const TABLES = ["TABLE", "OBJECT_TABLE", "UNKNOWN_RELATION"];
 
@@ -27,7 +27,7 @@ async function candidates(): Promise<string[][]> {
   const found: string[][] = [];
   const top = packages[0];
   if (top) found.push([top.entity.name.toLowerCase() + "."]);
-  const routine = packages.filter(p => p.topMember && ROUTINES.includes(p.topMember.kind)).sort((a, b) => b.topMemberUses - a.topMemberUses)[0];
+  const routine = packages.filter(p => p.topMember && ROUTINES.has(p.topMember.kind)).sort((a, b) => b.topMemberUses - a.topMemberUses)[0];
   if (routine) found.push([`${routine.entity.name}.${routine.topMember!.name}`.toLowerCase()]);
   const tables = (await api<Answer<GroupPage>>("api/query/groups", { roles: WRITES.join(","), entityKinds: TABLES.join(","), groupBy: "ENTITY", limit: 1 })).result;
   const table = tables.groups[0]?.values[0]?.entity?.name.toLowerCase();

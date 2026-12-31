@@ -101,7 +101,7 @@ export function writeForm(params: QueryParams) {
     if (params[param]) {
       const key = params[param];
       pick(box, { key, kind: "", display: key, name: key, external: false });
-      entityOf(key).then(e => { if (picks[param]?.key === key) pick(box, e); });
+      void entityOf(key).then(e => { if (picks[param]?.key === key) pick(box, e); });
     }
   }
   field("inside").checked = params.inside === "true";

@@ -176,7 +176,7 @@ class KeptIndex(private val options: IndexOptions) {
         internal fun buildOf(type: Class<*>): String? {
             val location = Path.of((type.protectionDomain?.codeSource?.location ?: return null).toURI())
             if (Files.isRegularFile(location)) return sha256(Files.readAllBytes(location))
-            val classes = Files.walk(location).use { paths -> paths.filter { Files.isRegularFile(it) }.sorted().toList() }
+            val classes: List<Path> = Files.walk(location).use { paths -> paths.filter { Files.isRegularFile(it) }.sorted().toList() }
             val digest = MessageDigest.getInstance("SHA-256")
             for (file in classes) digest.update("${location.relativize(file)} ${sha256(Files.readAllBytes(file))}\n".toByteArray(Charsets.UTF_8))
             return digest.digest().toHexString()

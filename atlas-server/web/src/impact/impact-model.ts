@@ -325,7 +325,10 @@ export function groupByDepth(view: ImpactView, indexes: number[]) {
   for (const index of indexes) {
     const depth = view.nodes[index].depth;
     let group = groups.get(depth);
-    if (!group) groups.set(depth, group = []);
+    if (!group) {
+      group = [];
+      groups.set(depth, group);
+    }
     group.push(index);
   }
   return [...groups.entries()].sort((a, b) => a[0] - b[0]).map(([depth, nodes]) => ({ depth, nodes }));
@@ -391,7 +394,10 @@ export function buildTree(view: ImpactView, nameOf: (index: number) => string = 
       return;
     }
     let part = parts.get(uses);
-    if (!part) parts.set(uses, part = item(null, uses));
+    if (!part) {
+      part = item(null, uses);
+      parts.set(uses, part);
+    }
     part.children.push(items[index]);
   });
   root.children.push(...parts.values());
@@ -422,7 +428,7 @@ export function buildTree(view: ImpactView, nameOf: (index: number) => string = 
 export function csvField(value: string | number) {
   const text = String(value);
   const cell = typeof value === "string" && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-  return /[",\r\n]|^\s|\s$/.test(text) ? `"${cell.replace(/"/g, '""')}"` : cell;
+  return /[",\r\n]|^\s|\s$/.test(text) ? `"${cell.replaceAll('"', '""')}"` : cell;
 }
 
 /** [rows] as CSV text: fields joined by commas, records by CRLF (RFC 4180). */

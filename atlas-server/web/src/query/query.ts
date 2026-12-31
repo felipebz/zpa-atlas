@@ -54,7 +54,7 @@ function clearAnswer(params: QueryParams, change: UrlChange) {
   markDone(answer);
   answer.innerHTML = modeAhead(state.opened);
   writeUrl(queryHref(params), change);
-  offerExamples();
+  void offerExamples();
 }
 
 /**
@@ -122,7 +122,7 @@ onUrlChange(() => {
   else clearAnswer(params, "replace");
 });
 
-(async () => {
+await (async () => {
   const codes = loadCodes();
   codes.catch(() => {});
   await initI18n();
@@ -131,7 +131,7 @@ onUrlChange(() => {
   const loaded = await codes.catch(e => { failure = errorMessage(e); return NO_CODES; });
   state.dimensions = codesOf(loaded.groupDimensions);
   buildForm(loaded);
-  showBanner();
+  void showBanner();
   const initial = paramsOf(location.search);
   state.opened = initial;
   writeForm(initial);
@@ -146,6 +146,6 @@ onUrlChange(() => {
   if (hasFilter(initial)) run(initial, "replace");
   else {
     answer.innerHTML = modeAhead(initial);
-    offerExamples();
+    void offerExamples();
   }
 })();

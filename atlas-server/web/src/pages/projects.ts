@@ -10,7 +10,7 @@ import {projectMatches, projectsHtml, projectsSummary} from "../shared/projects-
 /** From this many projects on, a filter over them shows. */
 const FILTER_FROM = 6;
 
-(async () => {
+await (async () => {
   await initI18n();
   showBaseBar();
   const target = document.getElementById("projects")!;

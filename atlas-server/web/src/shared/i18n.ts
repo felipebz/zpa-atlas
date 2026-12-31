@@ -6,7 +6,7 @@ import {elapsed, formatMessage, replaceInstants} from "./i18n-format";
 export type { Catalog, Message } from "./i18n-format";
 
 /** Shipped languages; adding one means adding i18n/<lang>.ts and listing it here. */
-const LOCALES = ["en", "pt"];
+const LOCALES = new Set(["en", "pt"]);
 const FALLBACK = "en";
 const CATALOGS: Record<string, Catalog> = {};
 const CATALOG_LOADERS = import.meta.glob<{ default: Catalog }>("../i18n/*.ts");
@@ -15,9 +15,9 @@ const CATALOG_LOADERS = import.meta.glob<{ default: Catalog }>("../i18n/*.ts");
 const LOCALE = (() => {
   const wanted = [new URLSearchParams(location.search).get("lang"), navigator.language].filter((candidate): candidate is string => Boolean(candidate));
   for (const candidate of wanted) {
-    if (LOCALES.includes(candidate)) return candidate;
+    if (LOCALES.has(candidate)) return candidate;
     const base = candidate.split("-")[0];
-    if (LOCALES.includes(base)) return base;
+    if (LOCALES.has(base)) return base;
   }
   return FALLBACK;
 })();
