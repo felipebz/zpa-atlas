@@ -9,7 +9,7 @@ import {filtersOf} from "./query-params";
 import {answer, state} from "./query-state";
 import {roleHint, statusHint} from "../shared/entity-html";
 import {refocus, renderChips} from "../shared/facets";
-import {announce} from "../shared/region";
+import {announce, showFailure} from "../shared/region";
 import {usesBlock} from "../uses/uses";
 
 /** The facets of a list answer and the filter each one sets. */
@@ -37,7 +37,7 @@ export async function runList(params: QueryParams, ran: number) {
   block.append(page.rows);
   const more = document.getElementById("more-rows") as HTMLButtonElement;
   more.hidden = after === null;
-  more.addEventListener("click", async () => {
+  const loadMore = async () => {
     more.disabled = true;
     try {
       const next = (await api<Answer<OccurrencePage>>("api/query", { ...filters, summary: false, after, limit: PAGE })).result;
@@ -45,11 +45,19 @@ export async function runList(params: QueryParams, ran: number) {
       after = next.nextAfter;
       more.hidden = after === null;
     } catch (e) {
-      more.insertAdjacentHTML("afterend", `<p class="muted">${esc(t("error.message", { error: errorMessage(e) }))}</p>`);
+      const failure = document.createElement("p");
+      failure.className = "failure";
+      more.hidden = true;
+      more.after(failure);
+      showFailure(failure, e, () => {
+        failure.remove();
+        void loadMore();
+      });
     } finally {
       more.disabled = false;
     }
-  });
+  };
+  more.addEventListener("click", () => void loadMore());
   summary.then(s => {
     if (ran !== state.generation) return;
     const { total, facets } = s.result;

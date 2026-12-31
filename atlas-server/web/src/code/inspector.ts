@@ -31,7 +31,11 @@ const details = new Map<string, Promise<EntityDetail>>();
 
 /** The entity detail of [key], fetched once for the page. */
 function detail(key: string) {
-  return getOrPut(details, key, () => api<Answer<EntityDetail>>("api/entity", { key }).then(a => a.result));
+  return getOrPut(details, key, () => {
+    const asked = api<Answer<EntityDetail>>("api/entity", { key }).then(a => a.result);
+    asked.catch(() => details.delete(key));
+    return asked;
+  });
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string | null, text?: string | null) {
@@ -60,8 +64,6 @@ export function createInspector(panel: HTMLElement): Inspector {
   title.id = titleId;
   const close = el("button", "insp-close", "×");
   close.type = "button";
-  close.title = t("inspector.close");
-  close.setAttribute("aria-label", close.title);
   head.append(title, close);
   const body = el("div", "insp-body");
   body.setAttribute("aria-live", "polite");
@@ -169,6 +171,9 @@ export function createInspector(panel: HTMLElement): Inspector {
       // A piece may lie under several names (`l_pair.a` is the record's and the field's): the innermost is the one chosen.
       const marked = innermost(view.occurrences, indexes);
       const line = piece.closest<HTMLElement>(".ln")?.dataset.line;
+      // The panel is made before the page's texts load.
+      close.title = t("inspector.close");
+      close.setAttribute("aria-label", close.title);
       title.textContent = line ? t("inspector.title", { line: formatNumber(Number(line)) }) : t("inspector.name");
       body.replaceChildren(...indexes.map(i => occurrenceBlock(view, view.occurrences[i], i, marked)));
       panel.hidden = false;

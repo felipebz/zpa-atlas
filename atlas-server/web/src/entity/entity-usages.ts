@@ -26,9 +26,11 @@ const state: {
   side: Side | null; kind: string; display: string;
   /** How the reader asked to see the uses (null: by routine when they are more than a page), and how they are shown. */
   grouping: "routine" | "list" | null; grouped: boolean;
+  /** Counts the loads from the start: an answer asked for before the last one is dropped. */
+  asked: number;
 } = {
   roles: new Set(), statuses: new Set(), implementations: false, children: false, views: false, after: null,
-  scopes: [], direct: null, ambiguous: null, own: "", side: null, kind: "", display: "", grouping: null, grouped: false
+  scopes: [], direct: null, ambiguous: null, own: "", side: null, kind: "", display: "", grouping: null, grouped: false, asked: 0
 };
 
 /** Whether the header shows the first load's total of "Used by" yet; later loads, with filters, leave it. */
@@ -112,20 +114,28 @@ export async function showUsages(reset: boolean) {
   const pressed = focusedChip("#usage");
   // The first load is part of the page; a later one is said when it comes.
   const later = headerCounted;
+  const question = reset ? ++state.asked : state.asked;
+  const more = document.getElementById("more") as HTMLButtonElement;
+  more.disabled = true;
   markBusy(section);
   try {
-    await loadUsages(reset);
+    await loadUsages(reset, question);
+    if (question !== state.asked) return;
     error.hidden = true;
     if (reset && later) announce(document.getElementById("total")!.textContent ?? "");
   } catch (e) {
+    if (question !== state.asked) return;
     showFailure(error, e, () => { void showUsages(reset); });
   } finally {
-    markDone(section);
+    if (question === state.asked) {
+      markDone(section);
+      more.disabled = false;
+    }
   }
   refocus(pressed);
 }
 
-async function loadUsages(reset: boolean) {
+async function loadUsages(reset: boolean, question: number) {
   const scope = ["SELF"];
   if (state.implementations) scope.push("IMPLEMENTATIONS");
   if (state.children) scope.push("CHILDREN");
@@ -135,6 +145,7 @@ async function loadUsages(reset: boolean) {
   };
   // The rows on screen stay until the new ones come: a failed request leaves them as they were.
   const answer = await api<Answer<OccurrencePage>>("api/occurrences", { ...query, after: reset ? null : state.after, limit: 100 });
+  if (question !== state.asked) return;
   if (reset) {
     state.direct = usesBlock(usesContext());
     state.ambiguous = usesBlock(usesContext());

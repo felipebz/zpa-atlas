@@ -93,6 +93,7 @@ export async function loadValues(title: string) {
 async function loadValueSites(group: ValueGroup, block: UsesBlock, row: Element, after: string | null | undefined) {
   const more = row.querySelector<HTMLButtonElement>("button.more")!;
   let page: OccurrencePage;
+  more.disabled = true;
   try {
     page = (await api<Answer<OccurrencePage>>("api/value-sites", {
       key, kind: group.valueKind, value: group.value, entity: group.entity?.key, field: group.field, column: group.column?.key,
@@ -108,6 +109,8 @@ async function loadValueSites(group: ValueGroup, block: UsesBlock, row: Element,
       void loadValueSites(group, block, row, after);
     });
     return;
+  } finally {
+    more.disabled = false;
   }
   block.append(page.rows);
   more.hidden = page.nextAfter === null;

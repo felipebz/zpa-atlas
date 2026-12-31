@@ -29,6 +29,13 @@ let next: number | null = null;
 /** Reads the first page of what the entity uses, for the count of its tab ([onCount]: the entities listed) and its view. */
 export function setupDependencies(onCount: (count: number) => void) {
   const target = document.getElementById("dependencies")!;
+  target.addEventListener("click", e => {
+    if ((e.target as Element).closest("button.dep-more")) void more(target);
+  });
+  load(target, onCount);
+}
+
+function load(target: HTMLElement, onCount: (count: number) => void) {
   target.innerHTML = head() + `<p class="muted">${esc(t("banner.loading"))}</p>`;
   markBusy(target);
   dependencies(key, 0, ROWS).then(page => {
@@ -40,11 +47,8 @@ export function setupDependencies(onCount: (count: number) => void) {
     render(target);
   }, e => {
     target.innerHTML = head() + `<p class="failure"></p>`;
-    showFailure(target.querySelector<HTMLElement>(".failure")!, e, () => setupDependencies(onCount));
+    showFailure(target.querySelector<HTMLElement>(".failure")!, e, () => load(target, onCount));
   }).finally(() => markDone(target));
-  target.addEventListener("click", e => {
-    if ((e.target as Element).closest("button.dep-more")) void more(target);
-  });
 }
 
 const head = () => sectionHead(t("depends.title"), t("depends.line"));
