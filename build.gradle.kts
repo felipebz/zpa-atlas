@@ -3,6 +3,13 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.spotless) apply false
     alias(libs.plugins.sonarqube)
+    jacoco
+}
+
+val jacocoVersion = "0.8.15"
+
+jacoco {
+    toolVersion = jacocoVersion
 }
 
 sonar {
@@ -49,19 +56,20 @@ allprojects {
     }
 }
 
+val coverageXml = layout.buildDirectory.file("reports/coverage/coverage.xml")
+
 subprojects {
     apply(plugin = "com.diffplug.spotless")
     apply(plugin = "jacoco")
 
     configure<JacocoPluginExtension> {
-        toolVersion = "0.8.15"
+        toolVersion = jacocoVersion
     }
 
-    tasks.withType<Test>().matching { it.name == "test" }.configureEach {
-        finalizedBy(tasks.named("jacocoTestReport"))
-    }
-    tasks.withType<JacocoReport>().configureEach {
-        reports.xml.required.set(true)
+    configure<org.sonarqube.gradle.SonarExtension> {
+        properties {
+            property("sonar.coverage.jacoco.xmlReportPaths", coverageXml.get().asFile.path)
+        }
     }
 
     configure<com.diffplug.gradle.spotless.SpotlessExtension> {
@@ -72,3 +80,26 @@ subprojects {
         }
     }
 }
+
+// One report over the tests of every module: the tests of a module also run the code of the modules it uses.
+val coverageReport = tasks.register<JacocoReport>("coverageReport") {
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    description = "Writes the coverage of all modules by all their unit tests."
+    reports.xml.required.set(true)
+    reports.xml.outputLocation.set(coverageXml)
+}
+
+subprojects {
+    plugins.withId("org.jetbrains.kotlin.jvm") {
+        val main = extensions.getByType<SourceSetContainer>()["main"]
+        coverageReport.configure {
+            val test = tasks.named<Test>("test")
+            dependsOn(test)
+            executionData(test.get())
+            sourceDirectories.from(main.allSource.srcDirs)
+            classDirectories.from(main.output.classesDirs)
+        }
+    }
+}
+
+tasks.named("sonar") { dependsOn(coverageReport) }
