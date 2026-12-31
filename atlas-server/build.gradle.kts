@@ -54,6 +54,7 @@ node {
 
 val WEB_GROUP = "web"
 val webDir = layout.projectDirectory.dir("web")
+val webCoverage = layout.buildDirectory.dir("web-coverage")
 val webBundle = layout.buildDirectory.dir("web-bundle")
 val webSources = webDir.asFileTree.matching {
     include("src/**", "styles/**", "*.html", "*.css", "*.json", "vite.config.ts")
@@ -87,15 +88,14 @@ val webTypecheck = tasks.register<NpmTask>("webTypecheck") {
 
 val webTest = tasks.register<NpmTask>("webTest") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    description = "Runs the web page's unit tests (vitest run); a failure fails the build."
+    description = "Runs the web page's unit tests (vitest run) and writes their coverage; a failure fails the build."
     dependsOn(webInstall)
     npmCommand.set(listOf("run", "test"))
+    args.set(listOf("--", "--coverage"))
     inputs.files(webSources).withPropertyName("webSources").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(webTestSources).withPropertyName("webTestSources").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("nodeVersion", node.version)
-    val stamp = layout.buildDirectory.file("web-test.stamp")
-    outputs.file(stamp)
-    doLast { stamp.get().asFile.writeText("ok") }
+    outputs.dir(webCoverage)
 }
 
 val webBuild = tasks.register<NpmTask>("webBuild") {
@@ -129,5 +129,6 @@ sonar {
         val pages = webDir.asFileTree.matching { include("*.html", "*.css") }.files.sorted()
         properties["sonar.sources"] = existing("sonar.sources") + webDir.dir("src").asFile + pages
         properties["sonar.tests"] = existing("sonar.tests") + webDir.dir("test").asFile
+        properties["sonar.javascript.lcov.reportPaths"] = webCoverage.get().file("lcov.info").asFile.path
     }
 }

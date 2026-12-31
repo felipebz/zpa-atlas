@@ -1,4 +1,4 @@
-import {defineConfig} from "vite";
+import {defineConfig} from "vitest/config";
 
 /** The pages the server also answers by their name alone (`entity?key=…`), as the pages link to them. */
 const PAGES = ["entity", "file", "query", "impact", "text", "coverage", "projects"];
@@ -24,6 +24,14 @@ export default defineConfig({
     assetsInlineLimit: (file) => (/favicon(-dark)?\.svg$/.test(file) ? false : undefined),
     rollupOptions: {
       input: ["index.html", "entity.html", "file.html", "query.html", "impact.html", "text.html", "coverage.html", "projects.html"]
+    }
+  },
+  test: {
+    coverage: {
+      provider: "v8",
+      reportsDirectory: "../build/web-coverage",
+      // Paths from the Gradle module's folder, as SonarQube knows the files.
+      reporter: [["lcovonly", { projectRoot: ".." }]]
     }
   },
   server: {

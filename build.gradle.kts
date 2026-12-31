@@ -11,6 +11,14 @@ sonar {
         property("sonar.projectName", "ZPA Atlas")
         // The scanner runs on the build's JDK instead of downloading its own.
         property("sonar.scanner.skipJreProvisioning", "true")
+        // What the static analysis of a page cannot see: its links, labels and headings get their text from the message
+        // catalog when it opens, and its theme script is one line on purpose.
+        val pageRules = listOf("Web:S6827", "Web:S6850", "Web:S6853", "Web:InputWithoutLabelCheck", "javascript:S2486", "javascript:S2681")
+        property("sonar.issue.ignore.multicriteria", pageRules.indices.joinToString(",") { "page$it" })
+        pageRules.forEachIndexed { index, rule ->
+            property("sonar.issue.ignore.multicriteria.page$index.ruleKey", rule)
+            property("sonar.issue.ignore.multicriteria.page$index.resourceKey", "**/web/*.html")
+        }
     }
 }
 
