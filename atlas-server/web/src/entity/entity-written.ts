@@ -3,7 +3,7 @@ import {api} from "../shared/api";
 import {entityLink, fillHtml, valueKindLabel} from "../shared/entity-html";
 import {esc, lineLink, stackCell} from "../shared/html";
 import {formatNumber, t} from "../shared/i18n";
-import {key, sectionHead} from "./entity-shared";
+import {key, sectionFailure, sectionHead} from "./entity-shared";
 
 // ---- the columns written with a column's value, and those a value comes from -------------------------------------------
 
@@ -38,7 +38,13 @@ const tableHtml = (rows: string[]) => `<div class="scroll"><table class="compact
 export async function loadWritten() {
   const target = document.getElementById("written")!;
   const head = sectionHead(t("written.title"), t("written.line"));
-  const page = (await api<Answer<WrittenColumnsPage>>("api/written-columns", { key, limit: 1000 })).result;
+  let page: WrittenColumnsPage;
+  try {
+    page = (await api<Answer<WrittenColumnsPage>>("api/written-columns", { key, limit: 1000 })).result;
+  } catch (e) {
+    sectionFailure(target, head, e, () => void loadWritten());
+    return;
+  }
   const notFollowed = page.notFollowed.reduce((sum, c) => sum + c.count, 0);
   const note = (page.nextOffset !== null ? `<p class="muted">${esc(t("written.cut", { count: page.rows.length }))}</p>` : "") +
     (notFollowed > 0 ? `<p class="muted">${esc(t("written.notFollowed", { count: notFollowed }))}</p>` : "");
@@ -63,7 +69,13 @@ function countsHtml(line: string, counts: { value: string; count: number }[], na
 export async function loadSources() {
   const target = document.getElementById("sources")!;
   const head = sectionHead(t("sources.title"), t("sources.line"));
-  const page = (await api<Answer<SourceColumnsPage>>("api/source-columns", { key, limit: 1000 })).result;
+  let page: SourceColumnsPage;
+  try {
+    page = (await api<Answer<SourceColumnsPage>>("api/source-columns", { key, limit: 1000 })).result;
+  } catch (e) {
+    sectionFailure(target, head, e, () => void loadSources());
+    return;
+  }
   target.innerHTML = head + (page.rows.length === 0 ? `<p class="muted">${esc(t("sources.none"))}</p>`
     : tableHtml(page.rows.map(row => linkRowHtml(row, sourceHowHtml(row))))) +
     (page.nextOffset !== null ? `<p class="muted">${esc(t("sources.cut", { count: page.rows.length, total: page.total }))}</p>` : "") +

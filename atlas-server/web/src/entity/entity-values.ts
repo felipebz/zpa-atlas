@@ -3,9 +3,10 @@ import {api} from "../shared/api";
 import {entityLink, fillHtml, valueKindLabel} from "../shared/entity-html";
 import {esc, literalText, stackCell} from "../shared/html";
 import {formatNumber, t} from "../shared/i18n";
+import {showFailure} from "../shared/region";
 import type {UsesBlock} from "../uses/uses";
 import {usesBlock} from "../uses/uses";
-import {key, sectionHead} from "./entity-shared";
+import {key, sectionFailure, sectionHead} from "./entity-shared";
 
 // ---- values passed to a parameter or written to a column ----------------------------------------------------------
 
@@ -45,7 +46,13 @@ function valueRowsHtml(groups: ValueGroup[], from: number, to: number) {
 export async function loadValues(title: string) {
   const target = document.getElementById("values")!;
   const head = sectionHead(t(title), t(title.replace(".title.", ".line.")));
-  const groups = (await api<Answer<ValueGroup[]>>("api/values", { key })).result;
+  let groups: ValueGroup[];
+  try {
+    groups = (await api<Answer<ValueGroup[]>>("api/values", { key })).result;
+  } catch (e) {
+    sectionFailure(target, head, e, () => void loadValues(title));
+    return;
+  }
   if (groups.length === 0) {
     target.innerHTML = head + `<p class="muted">${esc(t("values.none"))}</p>`;
     return;
@@ -70,26 +77,39 @@ export async function loadValues(title: string) {
         const block = usesBlock();
         blocks.set(index, block);
         row.firstElementChild!.prepend(block.element);
-        loadValueSites(groups[index], block, row, null);
+        void loadValueSites(groups[index], block, row, null);
       }
       return;
     }
     const more = (e.target as Element).closest<HTMLButtonElement>("tr[data-calls] button.more");
     if (more) {
       const index = Number(more.closest("tr")!.dataset.calls);
-      loadValueSites(groups[index], blocks.get(index)!, more.closest("tr")!, more.dataset.after);
+      void loadValueSites(groups[index], blocks.get(index)!, more.closest("tr")!, more.dataset.after);
     }
   });
 }
 
 /** One page of the calls or writes that give [group]'s value, appended to its "who uses" [block]. */
 async function loadValueSites(group: ValueGroup, block: UsesBlock, row: Element, after: string | null | undefined) {
-  const page = (await api<Answer<OccurrencePage>>("api/value-sites", {
-    key, kind: group.valueKind, value: group.value, entity: group.entity?.key, field: group.field, column: group.column?.key,
-    columnReason: group.columnReason, after, limit: 100
-  })).result;
-  block.append(page.rows);
   const more = row.querySelector<HTMLButtonElement>("button.more")!;
+  let page: OccurrencePage;
+  try {
+    page = (await api<Answer<OccurrencePage>>("api/value-sites", {
+      key, kind: group.valueKind, value: group.value, entity: group.entity?.key, field: group.field, column: group.column?.key,
+      columnReason: group.columnReason, after, limit: 100
+    })).result;
+  } catch (e) {
+    const failure = document.createElement("p");
+    failure.className = "failure";
+    more.hidden = true;
+    more.before(failure);
+    showFailure(failure, e, () => {
+      failure.remove();
+      void loadValueSites(group, block, row, after);
+    });
+    return;
+  }
+  block.append(page.rows);
   more.hidden = page.nextAfter === null;
   if (page.nextAfter !== null) more.dataset.after = String(page.nextAfter);
 }
