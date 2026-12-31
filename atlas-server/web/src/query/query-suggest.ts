@@ -44,7 +44,7 @@ export function setupSuggest(box: HTMLElement) {
     const text = input.value.trim();
     // A pattern or a key is a filter as typed, not a search.
     if (!text || text.includes("*") || isEntityKey(text)) { close(); return; }
-    timer = setTimeout(async () => {
+    timer = window.setTimeout(async () => {
       const ask = ++asked;
       try {
         const found = (await api<Answer<SearchPage>>("api/entities", { q: text, limit: SUGGESTIONS })).result.rows;
